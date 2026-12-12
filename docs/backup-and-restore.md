@@ -25,6 +25,23 @@ Backups never contain downloaded chapters, covers, installed source packages, ru
 - **Automatic backup** creates a backup at every interval (1 to 720 hours) with its own groups and keeps the last ones (5 by default); each new one replaces the oldest. It can use a saved password, kept encrypted with `MANGA_SECRETS_KEY`.
 - Download a file from **Backups on the server** to keep it elsewhere.
 
+### Keep the backup files in a host folder
+
+Backup files live in `data/backups` of the business volume. To keep them in a folder of the host instead, mount that folder exactly there, next to the volume, and set `MANGA_PUID`/`MANGA_PGID` to the host user who should own the files:
+
+```yaml
+services:
+  manga-happiness:
+    environment:
+      MANGA_PUID: '1000'
+      MANGA_PGID: '1000'
+    volumes:
+      - business:/var/lib/manga-business
+      - ./backups:/var/lib/manga-business/data/backups
+```
+
+The server writes each backup in that folder and renames it when it is complete, and it gives the folder to `MANGA_PUID:MANGA_PGID` at every start. The automatic backup's retention and **Delete** remove files from that folder too. A backup with **Internal secrets** and no password holds the secrets in clear text, so keep the host folder readable only by its owner.
+
 ## Restore
 
 **Restore a backup** is a step-by-step wizard. Nothing on the server changes before the confirmation, except the sources whose installation you confirm on the way.
