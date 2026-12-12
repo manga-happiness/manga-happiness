@@ -11,8 +11,6 @@ manga:
   static-directory: '$MANGA_STATIC_DIRECTORY:'
   data-directory: '$MANGA_DATA_DIRECTORY:data/business'
   download-directory: '$MANGA_DOWNLOAD_DIRECTORY:downloads'
-  # Backup files; empty keeps them in `backups` inside data-directory.
-  backup-directory: '$MANGA_BACKUP_DIRECTORY:'
   secrets-key: '$MANGA_SECRETS_KEY:'
   # Development only: replaces the bundled runner launch command (a JSON array of strings or a
   # whitespace-separated line). Never exposed by the API.

@@ -131,7 +131,7 @@ class ApplicationComponents internal constructor(
     val mihon = MihonModule(registry, settings, stores, sources, downloads, trackers, reading)
     val logs = LogModule(registry, stores, logBuffer)
     val opds = OpdsModule(registry, stores, downloads, reading, library)
-    val backups = BackupModule(registry, settings, stores, accounts, dataDirectory, APPLICATION_VERSION)
+    val backups = BackupModule(registry, stores, accounts, dataDirectory, APPLICATION_VERSION)
     val restore =
         RestoreModule(registry, settings, stores, sources, downloads, imports, accounts, backups, dataDirectory, downloadDirectory)
 
