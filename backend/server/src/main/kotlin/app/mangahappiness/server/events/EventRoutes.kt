@@ -43,8 +43,6 @@ fun Route.eventRoutes() {
         call.respond(
             object : OutgoingContent.WriteChannelContent() {
                 override suspend fun writeTo(channel: ByteWriteChannel) {
-                    // The headers go out at once, before the first event.
-                    channel.flush()
                     withTimeoutOrNull(STREAM_MILLIS) { stream(channel) }
                 }
 
@@ -66,6 +64,9 @@ fun Route.eventRoutes() {
                     var maintenanceRevision = -1L
                     var idleTicks = 0
                     var sessionTicks = 0
+                    // The headers go out at once, before the first event, but only once the revisions above are
+                    // taken: a client that sees the stream open never misses a change made after that.
+                    channel.flush()
                     val allowed = { name: String -> role.includes(EVENT_ROLES.getValue(name)) }
 
                     suspend fun send(event: StreamEvent) {
