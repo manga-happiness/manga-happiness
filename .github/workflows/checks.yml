@@ -175,10 +175,71 @@ jobs:
           path: ${{ steps.setup.outputs.playwright-cache-path }}
           key: ${{ steps.setup.outputs.playwright-cache-key }}
 
+  # Builds once what the UI scripts start: the TypeScript packages, the Angular production build
+  # and the executable backend jar (without tests: they run in the gradle jobs).
+  ui-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - id: setup
+        uses: ./.github/actions/setup-project
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25.0.2+10.0.LTS
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - name: TypeScript package builds
+        run: npm run build:packages
+      - name: Angular production build
+        run: npm run build --workspace @manga-happiness/frontend
+      - name: Executable backend jar
+        run: ./gradlew :backend:server:executable
+      - name: Keep the builds for the UI scripts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-build
+          path: |
+            packages/*/dist/
+            frontend/dist/
+            backend/server/build/executable/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Save the npm cache
+        if: always() && steps.setup.outputs.npm-cache-key != '' && steps.setup.outputs.npm-cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.setup.outputs.npm-cache-path }}
+          key: ${{ steps.setup.outputs.npm-cache-key }}
+
+  # One job per UI script on the builds of ui-build, so a failure names its script, the others
+  # still report, and a re-run repeats only the failed script.
   ui:
+    name: ui (${{ matrix.name }})
+    needs: ui-build
     # The pinned libvips packages need Ubuntu 24.04, the base of the application image.
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: application
+            script: test:ui
+          - name: sources and downloads
+            script: test:sources
+          - name: shared SSE
+            script: test:sse
+          - name: reading progress
+            script: test:progress
+          - name: reading API keys
+            script: test:api-keys
+          - name: trackers
+            script: test:trackers
+          - name: outbound proxies
+            script: test:proxies
     steps:
       - uses: actions/checkout@v4
       - id: setup
@@ -191,47 +252,17 @@ jobs:
         with:
           distribution: temurin
           java-version: 25.0.2+10.0.LTS
-      - uses: gradle/actions/setup-gradle@v6
+      - name: Builds of ui-build
+        uses: actions/download-artifact@v4
         with:
-          cache-provider: basic
-      - name: TypeScript package builds
-        run: npm run build:packages
-      - name: Angular production build
-        run: npm run build --workspace @manga-happiness/frontend
-      # Only the jar the UI tests start; the backend tests run in the gradle jobs.
-      - name: Executable backend jar
-        id: ui-jar
-        run: ./gradlew :backend:server:executable
-      - name: Angular application UI integration
-        run: npm run test:ui --workspace @manga-happiness/frontend
-      - name: Source lifecycle UI and local HTTP downloads
-        if: (success() || failure()) && steps.ui-jar.outcome == 'success'
-        run: npm run test:sources --workspace @manga-happiness/frontend
-      - name: Shared SSE over HTTP/1.1
-        if: (success() || failure()) && steps.ui-jar.outcome == 'success'
-        run: npm run test:sse --workspace @manga-happiness/frontend
-      - name: Reading progress UI
-        if: (success() || failure()) && steps.ui-jar.outcome == 'success'
-        run: npm run test:progress --workspace @manga-happiness/frontend
-      - name: Reading API keys UI
-        if: (success() || failure()) && steps.ui-jar.outcome == 'success'
-        run: npm run test:api-keys --workspace @manga-happiness/frontend
-      - name: Trackers UI
-        if: (success() || failure()) && steps.ui-jar.outcome == 'success'
-        run: npm run test:trackers --workspace @manga-happiness/frontend
-      - name: Outbound proxies UI
-        if: (success() || failure()) && steps.ui-jar.outcome == 'success'
-        run: npm run test:proxies --workspace @manga-happiness/frontend
+          name: ui-build
+      - name: UI script
+        run: npm run ${{ matrix.script }} --workspace @manga-happiness/frontend
       - name: Ensure checks did not rewrite tracked files
         run: git diff --exit-code
-      - name: Save the npm cache
-        if: always() && steps.setup.outputs.npm-cache-key != '' && steps.setup.outputs.npm-cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ steps.setup.outputs.npm-cache-path }}
-          key: ${{ steps.setup.outputs.npm-cache-key }}
+      # Every job restores the same browsers; one of them saves them.
       - name: Save the Playwright browsers
-        if: always() && steps.setup.outputs.playwright-cache-key != '' && steps.setup.outputs.playwright-cache-hit != 'true'
+        if: always() && matrix.script == 'test:ui' && steps.setup.outputs.playwright-cache-key != '' && steps.setup.outputs.playwright-cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: ${{ steps.setup.outputs.playwright-cache-path }}
@@ -240,7 +271,7 @@ jobs:
   # A push to master publishes :edge and a vX.Y.Z tag publishes the version, only after every check
   # above passed. Re-running a failed job also runs this one again.
   image:
-    needs: [static, node, gradle, ui]
+    needs: [static, node, gradle, ui-build, ui]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
     permissions:
       contents: write

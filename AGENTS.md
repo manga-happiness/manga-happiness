@@ -680,9 +680,11 @@ architecture, localization, contracts, package notices, `verify:style -- --check
 with `build:workspaces`/`test:workspaces`; Windows: `build:packages`/
 `test:packages`; both run `runner-release:test`), `gradle` (Linux:
 `toolchains ktlintCheck check build`, then `verify:style -- --kotlin --check-only`
-on the same daemon; Windows: `test`) and `ui` (packages, frontend, the
-`:backend:server:executable` jar without tests and the UI scripts), followed by the
-`image` job described below. Windows stays
+on the same daemon; Windows: `test`), `ui-build` (packages, frontend and the
+`:backend:server:executable` jar without tests, kept as a one-day artifact) and `ui`
+(one job per UI script on those builds, without fail-fast, so a failure names its script
+and a re-run repeats only that script), followed by the `image` job described below.
+Windows stays
 on every push, but runs only checks whose result depends on the operating system
 (paths, processes, links, short names); the rest runs once, on Linux. A check runs
 once per job and each package compiles at most once; the `*:workspaces` and
@@ -854,7 +856,6 @@ Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcomm
 a final period. Mark an incompatible change with `!` after the type or scope and a
 `BREAKING CHANGE:` footer. One commit holds one kind of change; split a fix, a refactor and
 a CI change into separate commits. Pull request titles use the same format.
-
 
 Public documentation is in English and covers only installing, configuring, using and
 contributing: a short `README.md`, guides in `docs/`, `CONTRIBUTING.md`, `SECURITY.md` and
