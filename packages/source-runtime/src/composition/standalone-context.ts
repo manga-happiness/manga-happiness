@@ -11,6 +11,8 @@ export interface StandaloneContext extends SourceContext {
     cancelOperation(operationId: string): void;
     /** True while the operation waits for or takes part in an automatic challenge resolution. */
     waitingForSolver(operationId: string): boolean;
+    /** True while the operation waits for a person, whose intervention has its own deadline. */
+    waitingForHuman(operationId: string): boolean;
     configure(command: IdentityUpdate): Promise<void>;
     retrySession(expectedGeneration: number): Promise<void>;
   };

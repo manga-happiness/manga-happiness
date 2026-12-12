@@ -114,6 +114,9 @@ export async function createStandaloneContext(options: {
       waitingForSolver(operationId) {
         return recovery.waitingForSolver(operationId);
       },
+      waitingForHuman(operationId) {
+        return recovery.waitingForHuman(operationId);
+      },
       async configure(command) {
         assertOpen();
         await identity.update(session, command);

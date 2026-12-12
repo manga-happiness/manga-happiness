@@ -189,6 +189,33 @@ describe('correlated shared interventions', () => {
     expect(JSON.stringify(recovery.snapshot())).not.toMatch(/cookies|userAgent|cdpEndpoint|chrome\.exe/i);
   });
 
+  it('reports an operation as waiting for a person only during the human phase', async () => {
+    const session = await sessionFor(new SessionManager(new InMemorySessionStore()), 'test.human');
+    const browser = new ControlledBrowsers();
+    const recovery = new StandaloneRecovery(browser, undefined, {
+      pollIntervalMs: 5,
+      timeoutMs: 150,
+    });
+    const pending = recovery.recover(
+      session,
+      blocked,
+      async () => {
+        throw blocked;
+      },
+      { operationId: 'search' },
+    );
+    const expired = expect(pending).rejects.toMatchObject({ code: 'INTERVENTION_EXPIRED' });
+
+    // The automatic phase comes first; its waits keep following the operation's deadline.
+    expect(recovery.waitingForHuman('search')).toBe(false);
+    await expect.poll(() => recovery.waitingForHuman('search')).toBe(true);
+    expect(recovery.snapshot()[0]?.state).toMatch(/^(WAITING_FOR_HUMAN|VALIDATING)$/);
+    expect(recovery.waitingForHuman('another')).toBe(false);
+    await expired;
+    expect(recovery.waitingForHuman('search')).toBe(false);
+    await recovery.close();
+  });
+
   it('expires bounded waits and permits explicit cancellation by intervention ID', async () => {
     const session = await sessionFor(new SessionManager(new InMemorySessionStore()), 'test.timeout');
     const browser = new ControlledBrowsers();

@@ -250,6 +250,20 @@ export class StandaloneRecovery {
     return false;
   }
 
+  /**
+   * True while the operation waits for the human phase of an intervention. That phase has its own
+   * deadline (armed when the automatic phase ends), so the operation must not end it sooner.
+   */
+  waitingForHuman(id: string): boolean {
+    for (const entry of this.entries.values()) {
+      if (!entry.automatic && !entry.controller.signal.aborted && entry.waiters.has(id)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   cancelOperation(id: string): void {
     for (const entry of this.entries.values()) {
       const waiter = entry.waiters.get(id);

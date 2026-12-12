@@ -377,8 +377,11 @@ export class SourceOperationService {
     }
 
     const solving = record.binding.context.controls.waitingForSolver?.(id) ?? false;
+    // A person has the intervention's own deadline: ending the operation now would cancel the
+    // intervention under them, often seconds after it opened, since the automatic phase spent the rest.
+    const human = record.binding.context.controls.waitingForHuman?.(id) ?? false;
 
-    if (solving && record.command.wait === 'background') {
+    if ((solving && record.command.wait === 'background') || human) {
       const timeout = record.command.timeoutMs ?? this.options.defaultTimeoutMs ?? 120000;
 
       clearTimeout(record.timer);

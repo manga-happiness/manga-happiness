@@ -208,7 +208,8 @@ add APK execution, Suwayomi, or automatic source updates.
   interactive waits go first and consume their operation deadline, background
   waits have no queue deadline, a running resolution is never interrupted, a limit
   change applies without restart, and Kotlin cancels the runner operation when it
-  stops waiting.
+  stops waiting. Once an intervention reaches its human phase, the operations
+  waiting on it follow the intervention's own deadline, never their own.
 - Never run install scripts, dependency installation or compilation of source
   packages on the server. Sources may bundle pure-JS npm dependencies at publish
   time (with their notices) but get the SDK from the host, and native addons
