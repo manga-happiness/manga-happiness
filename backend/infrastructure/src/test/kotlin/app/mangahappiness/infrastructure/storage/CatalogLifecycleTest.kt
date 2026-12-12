@@ -5,6 +5,8 @@ import app.mangahappiness.application.SourceFailure
 import app.mangahappiness.application.SourceRuntime
 import app.mangahappiness.application.models.RuntimeState
 import app.mangahappiness.application.models.SourceImage
+import app.mangahappiness.application.models.SourceWork
+import app.mangahappiness.application.models.SourceWorkState
 import app.mangahappiness.application.services.DownloadService
 import app.mangahappiness.application.services.LibraryCoverService
 import app.mangahappiness.application.services.ManagementService
@@ -88,6 +90,11 @@ class CatalogLifecycleTest {
 
                 "state" -> {
                     RuntimeState(liveSessions, emptyList())
+                }
+
+                "work" -> {
+                    val id = args!![0] as String
+                    SourceWork(id, if (id == "request-verifying") SourceWorkState.WAITING else SourceWorkState.RUNNING, "", 0)
                 }
 
                 "cancel" -> {
@@ -455,6 +462,8 @@ class CatalogLifecycleTest {
         sources.cancelSearch("request-1")
         cancelFails = true
         sources.cancelSearch("request-2")
+        // A search waiting for a person keeps its operation, and so the verification.
+        sources.cancelSearch("request-verifying")
         assertEquals(listOf("request-1", "request-2"), cancelled)
         assertEquals("INVALID_ARGUMENT", assertThrows(SourceFailure::class.java) { sources.cancelSearch("bad id") }.code)
         assertEquals(

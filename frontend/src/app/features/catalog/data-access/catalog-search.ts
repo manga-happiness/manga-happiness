@@ -291,8 +291,12 @@ export class CatalogSearch {
     }
 
     const source = this.source();
-    const { token, signal, requestId } = this.begin();
+    const { token, signal } = this.begin();
+    const requestId = crypto.randomUUID();
 
+    // Only while its answer is pending: a search that answered, even with an error, may have left an
+    // operation waiting for a person, and cancelling it would end that verification.
+    this.readsRequestId = requestId;
     this.searchPendingState.set(true);
 
     try {
@@ -302,7 +306,6 @@ export class CatalogSearch {
         return;
       }
 
-      this.readsRequestId = undefined;
       this.resultsState.set(result.items);
       this.pageState.set(result.page);
       this.hasNextState.set(result.hasNextPage);
@@ -315,6 +318,7 @@ export class CatalogSearch {
       }
     } finally {
       if (this.current(token)) {
+        this.readsRequestId = undefined;
         this.finish();
       }
     }
@@ -574,9 +578,7 @@ export class CatalogSearch {
     this.invalidate(false);
     const token = this.operation;
     const reads = (this.reads = new AbortController());
-    const requestId = crypto.randomUUID();
 
-    this.readsRequestId = requestId;
     this.busyState.set(true);
     this.errorState.set('');
 
@@ -584,7 +586,7 @@ export class CatalogSearch {
       this.updatedState.set(false);
     }
 
-    return { token, signal: reads.signal, requestId };
+    return { token, signal: reads.signal };
   }
 
   private current(token: number) {

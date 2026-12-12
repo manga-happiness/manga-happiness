@@ -7,6 +7,7 @@ import app.mangahappiness.application.SourceRuntime
 import app.mangahappiness.application.models.LibraryCandidate
 import app.mangahappiness.application.models.RuntimeState
 import app.mangahappiness.application.models.SourceIdentity
+import app.mangahappiness.application.models.SourceWorkState
 import app.mangahappiness.application.repositories.LibraryRepository
 import app.mangahappiness.application.stores.CatalogCacheSettingsStore
 import app.mangahappiness.application.stores.QueueStore
@@ -382,9 +383,14 @@ class SourceService(
         }
     }
 
-    /** Cancels the runner operation of a catalog search; unknown or finished searches are ignored. */
+    /**
+     * Cancels the runner operation of a catalog search; unknown or finished searches are ignored. A search waiting for
+     * a person already answered `INTERVENTION_REQUIRED`: its operation stays, since cancelling it would end the
+     * verification the person is about to solve.
+     */
     fun cancelSearch(requestId: String) {
         SearchQueries.requireRequestId(requestId)
+        if (runCatching { runtime.work(requestId).state }.getOrNull() == SourceWorkState.WAITING) return
         runCatching { runtime.cancel(requestId) }
     }
 

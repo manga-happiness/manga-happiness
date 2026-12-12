@@ -136,6 +136,25 @@ describe('search visits and concurrency', () => {
     }
   });
 
+  it('never cancels a search that already answered, so a verification it waits for outlives the page', async () => {
+    const { search, searches, api, injector } = setup();
+
+    search.startVisit({ source: 'pt.source' });
+    search.setQuery('title');
+    const failed = search.search(1);
+
+    // The source needs a verification: the runner keeps the operation waiting for a person.
+    searches[0]!.reply.reject(
+      new HttpErrorResponse({ status: 502, error: { code: 'INTERVENTION_REQUIRED' }, url: '/api/catalog/pt.source/search' }),
+    );
+    await failed;
+    expect(search.error()).not.toBe('');
+    // Opening a result or leaving to solve the verification leaves that operation alone.
+    await search.open(manga('one'));
+    injector.destroy();
+    expect(api.cancelSearch).not.toHaveBeenCalled();
+  });
+
   it('keeps an executed search in the URL and runs it again from the URL', async () => {
     const { search, searches, router, api, injector } = setup();
 
