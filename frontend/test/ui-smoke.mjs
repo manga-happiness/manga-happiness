@@ -1833,6 +1833,9 @@ try {
   await page.getByRole('heading', { name: 'Usuários', exact: true }).waitFor();
   const createUser = async (username, password, role) => {
     await page.locator('#new-user-username').fill(username);
+    // Leaving the password field closes the meter. Focusing the field again while it is still
+    // closing can leave it hidden for good, so the field is focused only once it closed.
+    await page.locator('.p-password-overlay').waitFor({ state: 'hidden' });
     await page.locator('#new-user-password').fill('');
     await page.locator('#new-user-password').pressSequentially(password);
     await page.locator('.p-password-overlay').waitFor();
