@@ -18,6 +18,7 @@ import {
   search,
   storePackage,
   TestServer,
+  FIXTURE_USER_AGENT,
 } from '../../../test/stdio-fixtures.js';
 
 const dist = (path: string) => fileURLToPath(new URL(`../../../dist/${path}`, import.meta.url));
@@ -84,7 +85,7 @@ describe('solver process', () => {
       level: '1.0',
       generation: 1,
       packagesRoot: root,
-      settings: { workers: 1, heartbeatMs: 1000, maxChunkBytes: 65536 },
+      settings: { workers: 1, heartbeatMs: 1000, maxChunkBytes: 65536, userAgent: FIXTURE_USER_AGENT },
     });
     runner.send({
       t: 'request',
@@ -162,6 +163,59 @@ describe('solver process', () => {
       solver.child.kill();
       proxy.closeAllConnections();
       await new Promise<void>((done) => proxy.close(() => done()));
+    }
+  }, 60000);
+
+  it("reports FlareSolverr's User-Agent, and its own Chromium's without FlareSolverr", async () => {
+    const flareSolverr = createServer((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ msg: 'FlareSolverr is ready!', version: '3.5.2', userAgent: 'FlareSolverrTest/3 Chrome/150.0.0.0' }));
+    });
+
+    await new Promise<void>((done) => flareSolverr.listen(0, '127.0.0.1', done));
+    const seen: Record<string, unknown>[] = [];
+    const reply = (rid: number) => seen.find((header) => header.rid === rid) as { t: string; data?: Record<string, unknown> } | undefined;
+    const solver = processOf('solver', dist('composition/solver/main.js'), await mkdtemp(join(tmpdir(), 'solver-ua-runtime-')), (header) =>
+      seen.push(header),
+    );
+    const flareSolverrUrl = `http://127.0.0.1:${(flareSolverr.address() as AddressInfo).port}`;
+
+    try {
+      await expect.poll(() => seen[0], { timeout: 10000 }).toMatchObject({ t: 'hello', role: 'solver' });
+      solver.send({ t: 'welcome', level: '1.0', settings: { flareSolverrUrl, flareSolverrTimeoutMs: 5000 } });
+      solver.send({ t: 'request', rid: 1, of: 'user-agent' });
+      await expect
+        .poll(() => reply(1), { timeout: 15000 })
+        .toMatchObject({ t: 'reply', data: { userAgent: 'FlareSolverrTest/3 Chrome/150.0.0.0', origin: 'flaresolverr' } });
+    } finally {
+      solver.child.kill();
+      flareSolverr.closeAllConnections();
+      await new Promise<void>((done) => flareSolverr.close(() => done()));
+    }
+
+    const browserSeen: Record<string, unknown>[] = [];
+    const browserOnly = processOf(
+      'solver',
+      dist('composition/solver/main.js'),
+      await mkdtemp(join(tmpdir(), 'solver-ua-runtime-')),
+      (header) => browserSeen.push(header),
+    );
+
+    try {
+      await expect.poll(() => browserSeen[0], { timeout: 10000 }).toMatchObject({ t: 'hello', role: 'solver' });
+      browserOnly.send({ t: 'welcome', level: '1.0', settings: { flareSolverrTimeoutMs: 5000 } });
+      browserOnly.send({ t: 'request', rid: 1, of: 'user-agent' });
+      await expect
+        .poll(() => browserSeen.find((header) => header.rid === 1), { timeout: 30000 })
+        .toMatchObject({
+          t: 'reply',
+          data: {
+            origin: 'browser',
+            userAgent: expect.stringMatching(/^Mozilla\/5\.0 \(X11; Linux x86_64\).* Chrome\/\d+\.0\.0\.0 Safari\/537\.36$/),
+          },
+        });
+    } finally {
+      browserOnly.child.kill();
     }
   }, 60000);
 
@@ -277,7 +331,7 @@ describe('solver process', () => {
       level: '1.0',
       generation: 1,
       packagesRoot: root,
-      settings: { workers: 1, heartbeatMs: 1000, maxChunkBytes: 65536 },
+      settings: { workers: 1, heartbeatMs: 1000, maxChunkBytes: 65536, userAgent: FIXTURE_USER_AGENT },
     });
     runner.send({
       t: 'request',

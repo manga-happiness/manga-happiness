@@ -10,7 +10,16 @@ import { encodeFrame } from './frames.js';
 import { ProtocolOutput } from './protocol-output.js';
 import { StdioHost } from './stdio-host.js';
 import { Runner } from '../runner.js';
-import { controlledModule, image, manifest, search, storePackage, TestServer, workerScript } from '../../../test/stdio-fixtures.js';
+import {
+  controlledModule,
+  FIXTURE_USER_AGENT,
+  image,
+  manifest,
+  search,
+  storePackage,
+  TestServer,
+  workerScript,
+} from '../../../test/stdio-fixtures.js';
 
 const main = fileURLToPath(new URL('../../../dist/composition/main.js', import.meta.url));
 let server: TestServer;
@@ -68,7 +77,7 @@ async function host() {
   }).start();
   const send = (header: object) => input.write(encodeFrame(header));
   const welcome = (settings = { workers: 2, heartbeatMs: 100, maxChunkBytes: 64 * 1024 }, level = '1.0', withRoutes = true) => {
-    send({ t: 'welcome', level, generation: 1, packagesRoot: root, settings });
+    send({ t: 'welcome', level, generation: 1, packagesRoot: root, settings: { userAgent: FIXTURE_USER_AGENT, ...settings } });
 
     if (withRoutes) send({ t: 'request', rid: 50, of: 'configure-network', routes: [{ sourceId: manifest.id, routeId: 'direct' }] });
   };
@@ -253,7 +262,7 @@ describe('runner process', () => {
         level: '1.0',
         generation: 1,
         packagesRoot: root,
-        settings: { workers: 1, heartbeatMs: 1000, maxChunkBytes: 65536 },
+        settings: { workers: 1, heartbeatMs: 1000, maxChunkBytes: 65536, userAgent: FIXTURE_USER_AGENT },
       });
       send({
         t: 'request',

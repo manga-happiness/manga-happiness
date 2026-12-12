@@ -18,6 +18,9 @@ data class RunnerSettingsBody(
     val stalledClientSeconds: Int,
     val updatePolicy: String,
     val onlineImagesPerReading: Int,
+    /** Read only: the User-Agent sessions share with FlareSolverr and the challenge browser, and where it came from. */
+    val browserUserAgent: String?,
+    val browserUserAgentOrigin: String?,
 ) {
     companion object {
         fun of(view: RunnerSettingsView): RunnerSettingsBody {
@@ -36,6 +39,8 @@ data class RunnerSettingsBody(
                 value.stalledClientSeconds,
                 value.updatePolicy.name,
                 value.onlineImagesPerReading,
+                view.browserUserAgent?.userAgent,
+                view.browserUserAgent?.origin?.name,
             )
         }
     }

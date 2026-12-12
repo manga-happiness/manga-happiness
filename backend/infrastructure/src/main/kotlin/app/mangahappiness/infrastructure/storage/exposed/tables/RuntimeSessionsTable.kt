@@ -11,6 +11,7 @@ internal object RuntimeSessionsTable : Table("runtime_sessions") {
     val revision = long("revision")
     val status = text("status")
     val sourceRevision = text("source_revision").nullable()
+    val ownUserAgent = integer("own_identity")
 
     override val primaryKey = PrimaryKey(id)
 

@@ -62,6 +62,11 @@ class RunnerSupervisor(
     private val availableProcessors: () -> Int = { Runtime.getRuntime().availableProcessors() },
     private val host: Map<String, String> = System.getenv(),
     private val sourceRoutes: () -> Map<String, OutboundNetworkRoute> = { emptyMap() },
+    /**
+     * The User-Agent sessions share with FlareSolverr and the challenge browser; while null the runner refuses source
+     * operations. [userAgentChanged] sends a new one to the running generation.
+     */
+    private val userAgent: () -> String? = { null },
 ) : RunnerLeases,
     RunnerAdministration,
     AutoCloseable {
@@ -83,6 +88,7 @@ class RunnerSupervisor(
     private var lastFailure: String? = null
     private var idleSince = 0L
     private var workersSent = 0
+    private var userAgentSent: String? = null
     private var closed = false
     private var watchdog = 0L
     private val starts = HashMap<Long, RunnerStart>()
@@ -256,7 +262,7 @@ class RunnerSupervisor(
             connection.close()
             return
         }
-        syncWorkers(connection, config)
+        syncSettings(connection, config)
         val idle =
             lock.withLock {
                 if (active > 0 || leases.isNotEmpty()) {
@@ -349,6 +355,7 @@ class RunnerSupervisor(
 
     private fun launchGeneration() {
         val config = settings()
+        val agent = userAgent()
         val generation = lock.withLock { ++generations }
         val start =
             try {
@@ -373,7 +380,7 @@ class RunnerSupervisor(
                     contract,
                     operations,
                     solver,
-                    welcome = { level -> welcome(level, generation, config) },
+                    welcome = { level -> welcome(level, generation, config, agent) },
                     clock = clock,
                     ended = ::ended,
                 )
@@ -413,6 +420,7 @@ class RunnerSupervisor(
             lastFailure = null
             idleSince = clock()
             workersSent = config.effectiveWorkers(availableProcessors())
+            userAgentSent = agent
             changed.signalAll()
         }
         runCatching { launch.started(start) }
@@ -468,6 +476,7 @@ class RunnerSupervisor(
         level: String,
         generation: Long,
         config: RunnerProcessSettings,
+        agent: String?,
     ) = buildJsonObject {
         put("t", "welcome")
         put("level", level)
@@ -477,7 +486,14 @@ class RunnerSupervisor(
             put("workers", config.effectiveWorkers(availableProcessors()))
             put("heartbeatMs", config.heartbeat.toMillis())
             put("maxChunkBytes", ProcessFrames.CHUNK_MAX_BYTES)
+            agent?.let { put("userAgent", it) }
         }
+    }
+
+    /** Sends a new shared User-Agent to the running generation; the next one gets it in its welcome. */
+    fun userAgentChanged() {
+        val connection = current() ?: return
+        syncSettings(connection, settings())
     }
 
     private fun failStart(
@@ -528,13 +544,19 @@ class RunnerSupervisor(
         }
     }
 
-    private fun syncWorkers(
+    /** Sends the workers and the shared User-Agent to the running generation when either changed. */
+    private fun syncSettings(
         connection: RunnerConnection,
         config: RunnerProcessSettings,
     ) {
         val wanted = config.effectiveWorkers(availableProcessors())
-        if (wanted == lock.withLock { workersSent }) return
-        lock.withLock { workersSent = wanted }
+        val agent = userAgent()
+        val unchanged = lock.withLock { wanted == workersSent && (agent == null || agent == userAgentSent) }
+        if (unchanged) return
+        lock.withLock {
+            workersSent = wanted
+            if (agent != null) userAgentSent = agent
+        }
         background.execute {
             runCatching {
                 connection.request(
@@ -544,11 +566,17 @@ class RunnerSupervisor(
                             put("workers", wanted)
                             put("heartbeatMs", config.heartbeat.toMillis())
                             put("maxChunkBytes", ProcessFrames.CHUNK_MAX_BYTES)
+                            agent?.let { put("userAgent", it) }
                         }
                     },
                     Duration.ofSeconds(30),
                 )
-            }.onFailure { lock.withLock { if (workersSent == wanted) workersSent = 0 } }
+            }.onFailure {
+                lock.withLock {
+                    if (workersSent == wanted) workersSent = 0
+                    if (agent != null && userAgentSent == agent) userAgentSent = null
+                }
+            }
         }
     }
 

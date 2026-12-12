@@ -16,7 +16,8 @@ class SqliteBusinessSchemaCompatibilityTest {
         assertEquals(listOf("1"), baseline.info().pending().map { it.version.version })
         assertEquals(1, baseline.migrate().migrationsExecuted)
         assertEquals(0, database("1", "classpath:db/migration").migrate().migrationsExecuted)
-        // V90 checks the schema and changes preferences.
+        // The migrations after the baseline, then V90 checks the schema and changes preferences.
+        database("latest", "classpath:db/migration").migrate()
         assertEquals(1, database("90").migrate().migrationsExecuted)
         assertEquals(0, database("90").migrate().migrationsExecuted)
         assertEquals(1, database("91").migrate().migrationsExecuted)

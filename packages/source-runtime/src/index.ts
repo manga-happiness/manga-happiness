@@ -32,6 +32,7 @@ export type { SessionScope } from './domain/models/session/session-scope.js';
 export type { SessionStatus } from './domain/models/session/session-status.js';
 export type { StoredSession } from './domain/models/session/stored-session.js';
 export { solverCookieInput } from './domain/services/solver-cookies.js';
+export { chromeUserAgent } from './domain/services/user-agents.js';
 export type { SolverCookie } from './domain/models/solver/solver-cookie.js';
 export type { SolverRequest } from './domain/models/solver/solver-request.js';
 export type { SolverWaitClass } from './domain/models/solver/solver-wait-class.js';
@@ -39,5 +40,6 @@ export { AtomicFileSessionStore } from './infrastructure/sessions/atomic-file-se
 export { FlareSolverrClient } from './infrastructure/solver/flare-solverr-client.js';
 export { assertPrivateCdpEndpoint } from './infrastructure/browser/cdp-endpoints.js';
 export { browserCookieInput } from './infrastructure/browser/browser-cookies.js';
+export { chromiumUserAgent } from './infrastructure/browser/chromium-user-agent.js';
 export { PlaywrightBrowserController } from './infrastructure/browser/playwright-browser-controller.js';
 export { inspectChallenge } from '@manga-happiness/extractor-sdk';

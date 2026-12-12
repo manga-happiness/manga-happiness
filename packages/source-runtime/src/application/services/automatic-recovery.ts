@@ -36,6 +36,13 @@ export class AutomaticRecovery {
     }
 
     const result = (async (): Promise<AutomaticRecoveryResult> => {
+      // The solver only answers with its own User-Agent, whose cookies never work with another one.
+      if (session.identity.policy === 'fixed') {
+        await session.setStatus('WAITING_FOR_BROWSER');
+
+        return { state: 'INTERVENTION_REQUIRED', reason: 'OWN_USER_AGENT' };
+      }
+
       if (!this.solver) {
         await session.setStatus('WAITING_FOR_BROWSER');
 

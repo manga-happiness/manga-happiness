@@ -3,6 +3,7 @@ import type { SerializedSession } from './serialized-session.js';
 import type { SessionCookieInput } from '../../domain/models/http/session-cookie-input.js';
 import type { SessionIdentity } from '../../domain/models/http/session-identity.js';
 import { SourceError } from '../../domain/models/source/source-error.js';
+import { DEFAULT_USER_AGENT } from '../../domain/services/user-agents.js';
 
 export class MemorySession {
   private cookieJar: CookieJar;
@@ -11,7 +12,7 @@ export class MemorySession {
   private currentIdentity: SessionIdentity;
 
   constructor(
-    identity: SessionIdentity = { userAgent: 'MangaHappiness/0.1', policy: 'fixed' },
+    identity: SessionIdentity = { userAgent: DEFAULT_USER_AGENT, policy: 'fixed' },
     restored?: SerializedSession,
   ) {
     const selected = restored?.identity ?? identity;

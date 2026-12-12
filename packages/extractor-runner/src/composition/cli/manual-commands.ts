@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DEFAULT_USER_AGENT } from '@manga-happiness/extractor-sdk';
 import type { JsonObject, OperationSnapshot, RunnerUpMessage } from '@manga-happiness/runtime-protocol';
 import { CliArguments } from './cli-arguments.js';
 import { Runner } from '../runner.js';
@@ -22,6 +23,8 @@ export async function runManualCommand(command: string, args: string[], print: (
     packagesRoot: resolve(process.env.MANGA_PACKAGES_ROOT ?? options.required('packages-root')),
     runtimeDirectory,
     workers: 1,
+    // Without a backend there is no solver to share a User-Agent with; `--user-agent` sets the one to use.
+    userAgent: options.optional('user-agent') ?? DEFAULT_USER_AGENT,
     log: (line) => processLog.write({ level: 'info', message: line }),
     records: processLog,
     events: {

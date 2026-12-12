@@ -572,6 +572,9 @@
             "CANCELLED",
             "BROWSER_LOST"
           ]
+        },
+        "ownUserAgent": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1837,6 +1840,11 @@
           "type": "integer",
           "minimum": 1024,
           "maximum": 262144
+        },
+        "userAgent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -2353,6 +2361,11 @@
                   "type": "integer",
                   "minimum": 1024,
                   "maximum": 262144
+                },
+                "userAgent": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
                 }
               },
               "required": [
@@ -5327,6 +5340,28 @@
             "request"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "t": {
+              "const": "request"
+            },
+            "rid": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "of": {
+              "const": "user-agent"
+            }
+          },
+          "required": [
+            "t",
+            "rid",
+            "of"
+          ],
+          "additionalProperties": false
         }
       ]
     },
@@ -5498,6 +5533,50 @@
                 }
               },
               "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "t",
+            "rid",
+            "of",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "t": {
+              "const": "reply"
+            },
+            "rid": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "of": {
+              "const": "user-agent"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "userAgent": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "origin": {
+                  "enum": [
+                    "flaresolverr",
+                    "browser"
+                  ]
+                }
+              },
+              "required": [
+                "userAgent",
+                "origin"
+              ],
               "additionalProperties": false
             }
           },

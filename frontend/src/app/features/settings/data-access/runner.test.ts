@@ -20,6 +20,8 @@ const settings: RunnerSettings = {
   stalledClientSeconds: 60,
   updatePolicy: 'NOTIFY',
   onlineImagesPerReading: 4,
+  browserUserAgent: null,
+  browserUserAgentOrigin: null,
 };
 const releases: RunnerReleases = {
   unavailable: null,

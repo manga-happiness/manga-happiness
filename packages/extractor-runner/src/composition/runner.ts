@@ -50,6 +50,7 @@ export class Runner {
       ...(options.relay ? { solver: new RelaySolverClient(options.relay, deliveries, now) } : {}),
       ...(options.openContext ? { openContext: options.openContext } : {}),
       waitOf: (operationId) => this.operations.waitOf(operationId),
+      ...(options.userAgent ? { userAgent: options.userAgent } : {}),
       onBinding: (binding) => this.sessions.track(binding),
       onClosed: (binding) => this.sessions.forget(binding),
       onRevoking: (sourceId, revision) => this.operations.revoke(sourceId, revision),
@@ -118,8 +119,13 @@ export class Runner {
         return this.preferences(request.sourceId, request.revision);
       case 'save-preferences':
         return this.preferences(request.sourceId, request.revision, request.values);
-      case 'configure-session':
-        return (await this.sessions.configure(request)) as unknown as JsonValue;
+      case 'configure-session': {
+        // Following the shared User-Agent again takes the one the runner has, whatever the request carries.
+        const shared = request.identity.policy === 'allow-joint-update' ? this.registry.userAgent : undefined;
+        const command = shared ? { ...request, identity: { ...request.identity, userAgent: shared } } : request;
+
+        return (await this.sessions.configure(command)) as unknown as JsonValue;
+      }
       case 'retry-session':
         return (await this.sessions.retry(request)) as unknown as JsonValue;
       case 'retry-source': {
@@ -148,6 +154,11 @@ export class Runner {
         return { revisions: await this.registry.usage() };
       case 'configure':
         this.pool.resize(request.settings.workers);
+
+        if (request.settings.userAgent) {
+          await this.registry.configureUserAgent(request.settings.userAgent);
+          this.sessions.refresh();
+        }
 
         return request.settings as unknown as JsonValue;
       case 'configure-network':

@@ -1,5 +1,6 @@
 package app.mangahappiness.infrastructure.runtime
 
+import app.mangahappiness.application.models.BrowserUserAgentOrigin
 import app.mangahappiness.application.models.OutboundNetworkRoute
 import app.mangahappiness.infrastructure.runtime.client.RunnerClient
 import app.mangahappiness.infrastructure.runtime.client.RunnerOperations
@@ -13,6 +14,7 @@ import app.mangahappiness.infrastructure.runtime.process.RunnerProcessLauncher
 import app.mangahappiness.infrastructure.runtime.process.RunnerSupervisor
 import app.mangahappiness.infrastructure.runtime.process.SystemRunnerProcessLauncher
 import app.mangahappiness.infrastructure.runtime.solver.ProcessSolverBridge
+import app.mangahappiness.infrastructure.runtime.solver.SolverProcessSettings
 import com.sun.net.httpserver.HttpServer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -82,6 +84,49 @@ class SolverBridgeIntegrationTest {
     }
 
     @Test
+    fun `a solver reports FlareSolverr's User-Agent, or its own Chromium's without FlareSolverr`() {
+        val flareSolverr = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        flareSolverr.createContext("/") { exchange ->
+            exchange.use {
+                val body =
+                    """{"msg":"FlareSolverr is ready!","version":"3.5.2","userAgent":"FlareSolverrTest/3 Chrome/150.0.0.0"}"""
+                        .toByteArray()
+                it.responseHeaders.add("Content-Type", "application/json")
+                it.sendResponseHeaders(200, body.size.toLong())
+                it.responseBody.write(body)
+            }
+        }
+        flareSolverr.start()
+        val environment = mapOf("MANGA_SOLVER_HEADLESS" to "true", "PLAYWRIGHT_BROWSERS_PATH" to browsersPath())
+        try {
+            val address = "http://127.0.0.1:${flareSolverr.address.port}"
+            ProcessSolverBridge(
+                RunnerHarness.launch,
+                SystemRunnerProcessLauncher(),
+                directory.resolve("runtime"),
+                settings = { SolverProcessSettings(flareSolverrUrl = address) },
+                extraEnvironment = environment,
+            ).use { bridge ->
+                val reported = bridge.probe()
+                assertEquals("FlareSolverrTest/3 Chrome/150.0.0.0", reported.userAgent)
+                assertEquals(BrowserUserAgentOrigin.FLARESOLVERR, reported.origin)
+            }
+        } finally {
+            flareSolverr.stop(0)
+        }
+        ProcessSolverBridge(
+            RunnerHarness.launch,
+            SystemRunnerProcessLauncher(),
+            directory.resolve("runtime"),
+            extraEnvironment = environment,
+        ).use {
+            val reported = it.probe()
+            assertEquals(BrowserUserAgentOrigin.BROWSER, reported.origin)
+            assertTrue(CHROME.matches(reported.userAgent), "the challenge browser's own Chrome User-Agent")
+        }
+    }
+
+    @Test
     fun `a browser collection runs through the bridge without cookie values in any frame`() {
         val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
         val base = "http://127.0.0.1:${server.address.port}"
@@ -144,6 +189,7 @@ class SolverBridgeIntegrationTest {
                     operations,
                     solver = solver,
                     sourceRoutes = { mapOf("test.browser" to OutboundNetworkRoute.DIRECT) },
+                    userAgent = { RunnerHarness.USER_AGENT },
                 ).also { closeables += it }
             val manifest = Json.parseToJsonElement(MANIFEST) as JsonObject
             val client =
@@ -194,6 +240,11 @@ class SolverBridgeIntegrationTest {
         }
 
         const val COOKIE = "COOKIEVALUE123"
+
+        val CHROME =
+            Regex(
+                "Mozilla/5\\.0 \\(X11; Linux x86_64\\) AppleWebKit/537\\.36 \\(KHTML, like Gecko\\) Chrome/\\d+\\.0\\.0\\.0 Safari/537\\.36",
+            )
 
         const val MANIFEST =
             """{"manifestVersion":1,"id":"test.browser","name":"Browser source","language":"en-us","version":"1.0.0",""" +

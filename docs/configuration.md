@@ -79,6 +79,8 @@ location = /manga {
 
 The runner and its browser run inside the application container and are started when needed. In **Server settings > Runner**, set the FlareSolverr address (`http://flaresolverr:8191` with the example Compose file) and adjust idle times, workers, memory recycling and runner updates. When a site still asks for a verification, curators and administrators solve it in a remote browser from **Verifications**.
 
+A verification cookie only works with the User-Agent that obtained it, and FlareSolverr always uses its own. So source requests, FlareSolverr and the verification browser all use FlareSolverr's User-Agent, which the server asks FlareSolverr for when it starts and when you change the address; without FlareSolverr they use the verification browser's. **Server settings > Runner** shows the one in use. An administrator can give one source a User-Agent of its own in **Sources**: that source then uses it for its requests and its verification browser and skips FlareSolverr, so every verification it needs is solved by hand.
+
 ## Outbound proxies
 
 In **Server settings > Proxies**, add HTTP proxies (`http://host:port`, with an optional user and password) and choose what each one covers: sources, webhooks, trackers, source repositories and runner releases. The first enabled proxy that covers a category is used; without one the connection is direct. Each source can inherit the sources proxy, use its own or use none. Changing the route of a source discards its cookies and browser profile. Basic authentication reaches the proxy without TLS; HTTPS destinations stay encrypted through the tunnel.

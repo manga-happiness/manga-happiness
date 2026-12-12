@@ -10,6 +10,8 @@ import { Runner } from '../src/composition/runner.js';
 import type { RunnerOptions } from '../src/composition/runner-options.js';
 
 export const workerScript = new URL('../dist/composition/worker/source-worker.js', import.meta.url);
+/** The User-Agent the backend shares with the runner in these tests. */
+export const FIXTURE_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36';
 
 export const manifest: PackageManifest = {
   manifestVersion: 1,
@@ -145,6 +147,8 @@ export const IMAGE_BYTES = 600 * 1024;
 
 export class TestServer {
   readonly requests: string[] = [];
+  /** The User-Agent of each request, in order. */
+  readonly userAgents: string[] = [];
   private held: (() => void)[] = [];
   private server: Server;
   base = '';
@@ -186,6 +190,7 @@ export class TestServer {
     const url = new URL(request.url ?? '/', this.base);
 
     this.requests.push(url.pathname + url.search);
+    this.userAgents.push(request.headers['user-agent'] ?? '');
 
     if (url.pathname === '/search') {
       if (url.searchParams.get('q')?.startsWith('slow')) {
@@ -240,6 +245,7 @@ export async function fixtureRunner(server: TestServer, options: Partial<RunnerO
     packagesRoot: root,
     runtimeDirectory: runtime,
     workers: 2,
+    userAgent: FIXTURE_USER_AGENT,
     workerScript,
     log: () => {},
     events: { publish: (message) => messages.push(structuredClone(message)) },

@@ -117,6 +117,7 @@ internal class PublicStatePersistence(
                         it[revision] = session.revision
                         it[status] = session.status
                         it[sourceRevision] = session.sourceRevision
+                        it[ownUserAgent] = session.ownUserAgent.bit()
                     }
                 if (changed == 0) return@write
             } else {
@@ -127,6 +128,7 @@ internal class PublicStatePersistence(
                     it[revision] = session.revision
                     it[status] = session.status
                     it[sourceRevision] = session.sourceRevision
+                    it[ownUserAgent] = session.ownUserAgent.bit()
                 }
             }
             events.append("session", null)
@@ -142,6 +144,7 @@ internal class PublicStatePersistence(
                     it[RuntimeSessionsTable.revision],
                     it[RuntimeSessionsTable.status],
                     it[RuntimeSessionsTable.sourceRevision],
+                    it[RuntimeSessionsTable.ownUserAgent] == 1,
                 )
             }
         }

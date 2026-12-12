@@ -144,7 +144,53 @@ describe('single TypeScript session authority', () => {
     expect(restored.cookieHeader('https://source.test/other')).toBe('');
     expect(restored.cookieHeader('https://unrelated.test/area')).toBe('');
     expect(restored.status).toBe('UNVALIDATED');
-    expect(JSON.stringify(restored.publicSnapshot())).not.toMatch(/private|token|userAgent|cookies/i);
+    // Only whether the User-Agent is the session's own goes public, never the User-Agent itself.
+    const { ownUserAgent, ...visible } = restored.publicSnapshot();
+
+    expect(ownUserAgent).toBe(true);
+    expect(JSON.stringify(visible)).not.toMatch(/private|token|userAgent|cookies/i);
+  });
+
+  it('follows the shared User-Agent unless the session has one of its own', async () => {
+    const store = new AtomicFileSessionStore(directory);
+    const shared = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/150.0.0.0';
+    const fresh = await new SessionManager(store).open(scope, { managedUserAgent: shared });
+
+    expect(fresh.identity).toMatchObject({ userAgent: shared, policy: 'allow-joint-update' });
+    expect(fresh.ownUserAgent).toBe(false);
+    await fresh.mergeCookies('https://source.test/', ['cf_clearance=one; Path=/'], fresh.generation);
+
+    // The same User-Agent keeps the cookies across a restart; another one starts a new generation without them.
+    const kept = await new SessionManager(store).open(scope, { managedUserAgent: shared });
+
+    expect(kept.cookieHeader('https://source.test/')).toBe('cf_clearance=one');
+    const updated = await new SessionManager(store).open(scope, { managedUserAgent: 'Mozilla/5.0 Chrome/151.0.0.0' });
+
+    expect(updated.identity.userAgent).toBe('Mozilla/5.0 Chrome/151.0.0.0');
+    expect(updated.generation).toBe(kept.generation + 1);
+    expect(updated.cookieHeader('https://source.test/')).toBe('');
+  });
+
+  it('moves sessions of the retired MangaHappiness User-Agent to the shared one and keeps an own User-Agent', async () => {
+    const store = new AtomicFileSessionStore(directory);
+    const shared = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/150.0.0.0';
+    const retired = await new SessionManager(store).open(scope, { identity: { userAgent: 'MangaHappiness/0.1', policy: 'fixed' } });
+    const ownScope = { ...scope, sourceId: 'test.own' };
+    const own = await new SessionManager(store).open(ownScope, { identity: { userAgent: 'Configured/1', policy: 'fixed' } });
+
+    await retired.mergeCookies('https://source.test/', ['cf_clearance=old; Path=/'], retired.generation);
+    await own.mergeCookies('https://source.test/', ['cf_clearance=own; Path=/'], own.generation);
+    const migrated = await new SessionManager(store).open(scope, { managedUserAgent: shared });
+    const kept = await new SessionManager(store).open(ownScope, { managedUserAgent: shared });
+
+    expect(migrated.identity).toMatchObject({ userAgent: shared, policy: 'allow-joint-update' });
+    expect(migrated.generation).toBe(retired.generation + 1);
+    expect(migrated.cookieHeader('https://source.test/')).toBe('');
+    expect(kept.identity).toMatchObject({ userAgent: 'Configured/1', policy: 'fixed' });
+    expect(kept.ownUserAgent).toBe(true);
+    expect(kept.cookieHeader('https://source.test/')).toBe('cf_clearance=own');
+    expect(await readFile(join(directory, `${migrated.id}.json`), 'utf8')).not.toMatch(/MangaHappiness/);
+    expect((await store.read(migrated.id))!.state.identity.userAgent).toBe(shared);
   });
 
   it('deduplicates opens, isolates scopes and prevents implicit identity replacement', async () => {

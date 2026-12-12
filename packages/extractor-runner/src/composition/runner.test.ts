@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { SessionSnapshot } from '@manga-happiness/runtime-protocol';
 import {
   controlledModule,
   fixtureRunner,
@@ -65,6 +66,60 @@ describe('runner over the worker pool', () => {
       proxy.closeAllConnections();
       await runner.close();
       await new Promise<void>((done) => proxy.close(() => done()));
+    }
+  }, 15000);
+
+  it('waits for the shared User-Agent, follows a new one and keeps a session User-Agent of its own', async () => {
+    const { runner, load, operation, messages } = await fixtureRunner(server, { userAgent: '' });
+    const settings = { workers: 2, heartbeatMs: 1000, maxChunkBytes: 65536 };
+    const session = () =>
+      [...messages].reverse().find((message) => message.t === 'session') as { t: 'session'; session: SessionSnapshot } | undefined;
+    const run = async (id: string) => {
+      await runner.submit(search(id, id));
+      await expect.poll(() => operation(id)?.operation.state).toBe('SUCCEEDED');
+
+      return server.userAgents.at(-1);
+    };
+
+    try {
+      await load();
+      await expect(runner.submit(search('early', 'x'))).rejects.toMatchObject({ code: 'RUNTIME_UNAVAILABLE' });
+      await runner.request({ t: 'request', rid: 3, of: 'configure', settings: { ...settings, userAgent: 'Shared/1' } });
+      expect(await run('first')).toBe('Shared/1');
+      expect(session()?.session.ownUserAgent).toBe(false);
+      const before = session()!.session.generation;
+
+      // A new shared User-Agent changes the session in place, with a new generation.
+      await runner.request({ t: 'request', rid: 4, of: 'configure', settings: { ...settings, userAgent: 'Shared/2' } });
+      expect(await run('second')).toBe('Shared/2');
+      expect(session()!.session.generation).toBe(before + 1);
+
+      // A User-Agent of its own stays when the shared one changes, until the session follows it again.
+      await runner.request({
+        t: 'request',
+        rid: 5,
+        of: 'configure-session',
+        sessionId: session()!.session.id,
+        expectedGeneration: session()!.session.generation,
+        identity: { userAgent: 'Own/1', policy: 'fixed' },
+        cookies: [],
+      });
+      expect(session()?.session.ownUserAgent).toBe(true);
+      await runner.request({ t: 'request', rid: 6, of: 'configure', settings: { ...settings, userAgent: 'Shared/3' } });
+      expect(await run('own')).toBe('Own/1');
+      await runner.request({
+        t: 'request',
+        rid: 7,
+        of: 'configure-session',
+        sessionId: session()!.session.id,
+        expectedGeneration: session()!.session.generation,
+        identity: { userAgent: 'Ignored/1', policy: 'allow-joint-update' },
+        cookies: [],
+      });
+      expect(await run('shared')).toBe('Shared/3');
+      expect(session()?.session.ownUserAgent).toBe(false);
+    } finally {
+      await runner.close();
     }
   }, 15000);
 

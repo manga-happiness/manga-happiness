@@ -3,6 +3,7 @@ package app.mangahappiness.application.services
 import app.mangahappiness.application.RunnerAdministration
 import app.mangahappiness.application.RunnerReleaseFailure
 import app.mangahappiness.application.RunnerReleases
+import app.mangahappiness.application.models.BrowserUserAgent
 import app.mangahappiness.application.models.RunnerProcessStatus
 import app.mangahappiness.application.models.RunnerReleaseOverview
 import app.mangahappiness.application.models.RunnerSettingsView
@@ -25,6 +26,10 @@ class RunnerAdministrationService(
     private val availableProcessors: () -> Int = { Runtime.getRuntime().availableProcessors() },
     private val now: () -> Long = System::currentTimeMillis,
     private val random: Random = Random.Default,
+    /** The User-Agent sessions share with FlareSolverr and the challenge browser. */
+    private val browserUserAgent: () -> BrowserUserAgent? = { null },
+    /** Another FlareSolverr address was saved: its User-Agent is asked again, outside the request. */
+    private val flareSolverrChanged: () -> Unit = {},
 ) {
     @Volatile private var nextCheckAt: Long? = null
 
@@ -44,6 +49,7 @@ class RunnerAdministrationService(
         settings.checkWorkers(availableProcessors(), previous.workers)
         store.saveRunnerSettings(settings)
         if (settings.updatePolicy != previous.updatePolicy) afterCommit { nextCheckAt = null }
+        if (settings.flareSolverrUrl != previous.flareSolverrUrl) afterCommit(flareSolverrChanged)
         return view(settings)
     }
 
@@ -88,7 +94,7 @@ class RunnerAdministrationService(
 
     private fun view(settings: RunnerSettings): RunnerSettingsView {
         val processors = availableProcessors().coerceAtLeast(1)
-        return RunnerSettingsView(settings, settings.workersInUse(processors), processors)
+        return RunnerSettingsView(settings, settings.workersInUse(processors), processors, browserUserAgent())
     }
 
     companion object {

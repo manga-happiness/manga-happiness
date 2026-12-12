@@ -83,6 +83,7 @@ export type { SearchInput } from './domain/models/catalog/search-input.js';
 export type { OperationOptions } from './domain/models/source/operation-options.js';
 export type { SessionCookieInput } from './domain/models/http/session-cookie-input.js';
 export type { SessionIdentity } from './domain/models/http/session-identity.js';
+export { DEFAULT_USER_AGENT } from './domain/services/user-agents.js';
 export { resolveFilters, resolvePreferences } from './domain/services/settings.js';
 export { positivePage, readSourceJson, sourceIdText } from './domain/services/source-json.js';
 export { systemClock } from './infrastructure/time/system-clock.js';

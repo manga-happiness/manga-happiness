@@ -11,6 +11,7 @@ import type {
   SolverUpMessage,
 } from '@manga-happiness/runtime-protocol';
 import {
+  chromiumUserAgent,
   FlareSolverrClient,
   InMemorySessionStore,
   networkKeyForProxy,
@@ -139,7 +140,32 @@ export class SolverHost {
         return this.call(message.browser, message.request);
       case 'close-browser':
         return this.close(message.browser, message.collectCookies);
+      case 'user-agent':
+        return this.userAgent();
     }
+  }
+
+  /**
+   * The User-Agent the runner, FlareSolverr and the challenge browser share: FlareSolverr's own (it ignores any
+   * other, and its cookies only work with it), or this process's Chromium when FlareSolverr is not configured or
+   * does not answer.
+   */
+  private async userAgent(): Promise<{ userAgent: string; origin: 'flaresolverr' | 'browser' }> {
+    if (this.settings?.flareSolverrUrl) {
+      try {
+        const solver = new FlareSolverrClient({
+          endpoint: this.settings.flareSolverrUrl,
+          networkKey: 'direct',
+          timeoutMs: this.settings.flareSolverrTimeoutMs,
+        });
+
+        return { userAgent: await solver.userAgent(), origin: 'flaresolverr' };
+      } catch {
+        this.options.log("FlareSolverr did not report its User-Agent; using the challenge browser's");
+      }
+    }
+
+    return { userAgent: await chromiumUserAgent(), origin: 'browser' };
   }
 
   private async session(sourceId: string, solverIdentity: SolverIdentity, seed?: string): Promise<RuntimeSession> {

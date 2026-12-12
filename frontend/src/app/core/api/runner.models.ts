@@ -19,10 +19,16 @@ export interface RunnerSettingsDraft {
   onlineImagesPerReading: number;
 }
 
-/** Saved settings with the workers in use and the processors available now. */
+/** Where the shared User-Agent came from. */
+export type BrowserUserAgentOrigin = 'FLARESOLVERR' | 'BROWSER' | 'IMAGE';
+
+/** Saved settings with the workers in use, the processors available now and the shared User-Agent. */
 export interface RunnerSettings extends RunnerSettingsDraft {
   workersInUse: number;
   maxWorkers: number;
+  /** The User-Agent sources share with FlareSolverr and the verification browser; null while unknown. */
+  browserUserAgent: string | null;
+  browserUserAgentOrigin: BrowserUserAgentOrigin | null;
 }
 
 /** Limits the server enforces, mirrored for immediate validation. */

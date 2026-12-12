@@ -1,6 +1,9 @@
 package app.mangahappiness.server.composition.modules
 
+import app.mangahappiness.application.models.BrowserUserAgent
+import app.mangahappiness.application.models.BrowserUserAgentOrigin
 import app.mangahappiness.application.services.BrowserAccessService
+import app.mangahappiness.application.services.BrowserUserAgentService
 import app.mangahappiness.application.services.ChallengeSolverService
 import app.mangahappiness.application.services.LibraryCoverService
 import app.mangahappiness.application.services.OutboundProxyService
@@ -18,12 +21,14 @@ import app.mangahappiness.application.stores.RunnerReleaseStore
 import app.mangahappiness.application.stores.RunnerSettingsStore
 import app.mangahappiness.domain.models.proxies.ProxyCategory
 import app.mangahappiness.domain.models.runner.InstalledManifestVersion
+import app.mangahappiness.domain.services.BrowserUserAgentBusinessService
 import app.mangahappiness.infrastructure.distribution.FileSourcePackageStore
 import app.mangahappiness.infrastructure.distribution.HttpSourceRepositoryDistribution
 import app.mangahappiness.infrastructure.distribution.PackageArchiveStaging
 import app.mangahappiness.infrastructure.distribution.RepositoryHeaderRecords
 import app.mangahappiness.infrastructure.distribution.SqliteRepositoryHeaderStore
 import app.mangahappiness.infrastructure.http.HttpOutboundProxyProbe
+import app.mangahappiness.infrastructure.runtime.FileBrowserUserAgentStore
 import app.mangahappiness.infrastructure.runtime.RunnerTunables
 import app.mangahappiness.infrastructure.runtime.RuntimeSourceAdapter
 import app.mangahappiness.infrastructure.runtime.RuntimeSourcePackageAdapter
@@ -39,6 +44,7 @@ import app.mangahappiness.infrastructure.runtime.process.RunnerSupervisor
 import app.mangahappiness.infrastructure.runtime.process.SystemRunnerProcessLauncher
 import app.mangahappiness.infrastructure.runtime.releases.RunnerReleaseHttp
 import app.mangahappiness.infrastructure.runtime.releases.RunnerReleaseManager
+import app.mangahappiness.infrastructure.runtime.releases.RunnerReleaseManifests
 import app.mangahappiness.infrastructure.runtime.solver.ProcessSolverBridge
 import app.mangahappiness.infrastructure.runtime.solver.SolverProcessSettings
 import app.mangahappiness.infrastructure.storage.MemoryTransientCatalog
@@ -158,11 +164,32 @@ class SourceModule(
      * The challenge solver queue: one solver process per slot, started with the runner's command
      * plus `solver`. Its slot limit follows the saved challenge-solver limit (1 until one is applied).
      */
-    val solver =
+    val solver: ProcessSolverBridge =
         registry
-            .add(ProcessSolverBridge(runnerReleases, SystemRunnerProcessLauncher(), runtimeDirectory, settings = { solverSettings() }))
-            .also { it.start() }
-    val supervisor =
+            .add(
+                ProcessSolverBridge(
+                    runnerReleases,
+                    SystemRunnerProcessLauncher(),
+                    runtimeDirectory,
+                    settings = { solverSettings() },
+                    solvedUserAgent = { browserUserAgent.observe(BrowserUserAgent(it, BrowserUserAgentOrigin.FLARESOLVERR, 0)) },
+                ),
+            ).also { it.start() }
+
+    /**
+     * The one User-Agent the runner, FlareSolverr and the challenge browser share: FlareSolverr's own (it ignores
+     * any other and its cookies only work with it), or the challenge browser's Chromium without FlareSolverr.
+     */
+    val browserUserAgent: BrowserUserAgentService =
+        BrowserUserAgentService(
+            FileBrowserUserAgentStore(runtimeDirectory.resolve("browser-user-agent.json")),
+            probe = solver,
+            fallback = {
+                RunnerReleaseManifests.engines(releaseConfiguration.engines)?.let { BrowserUserAgentBusinessService.chrome(it.chromium) }
+                    ?: BrowserUserAgentBusinessService.FALLBACK
+            },
+        )
+    val supervisor: RunnerSupervisor =
         registry
             .add(
                 RunnerSupervisor(
@@ -175,8 +202,14 @@ class SourceModule(
                     solver = solver,
                     settings = runnerTunables::process,
                     sourceRoutes = proxies::sourceRoutes,
+                    userAgent = browserUserAgent::userAgent,
                 ),
-            ).also { it.start() }
+            ).also { supervisor ->
+                browserUserAgent.onChange { supervisor.userAgentChanged() }
+                supervisor.start()
+                // Without FlareSolverr the challenge browser takes whatever the sessions share, so there is nothing to ask.
+                if (runnerTunables.solver().flareSolverrUrl != null) refreshBrowserUserAgent()
+            }
     private val verifier =
         RunnerPackageVerifier(
             runnerReleases,
@@ -193,6 +226,7 @@ class SourceModule(
                 packageRuntime::installedSources,
                 supervisor::compatibility,
                 solverLimitChanged = solver::limit,
+                sharedUserAgent = browserUserAgent::userAgent,
             ),
         )
     val repositories =
@@ -236,11 +270,26 @@ class SourceModule(
 
     /** The "Runner" tab: settings, process state and restart, releases and the update policy. */
     val runnerAdministration =
-        registry.add(RunnerAdministrationService(stores.stored<RunnerSettingsStore>(), runnerReleases, supervisor))
+        registry.add(
+            RunnerAdministrationService(
+                stores.stored<RunnerSettingsStore>(),
+                runnerReleases,
+                supervisor,
+                browserUserAgent = browserUserAgent::current,
+                flareSolverrChanged = ::refreshBrowserUserAgent,
+            ),
+        )
 
     // Human intervention: noVNC bridged straight to the RFB unix socket of the solver's display.
     val browserTransport = registry.add(VncBrowserTransport(solver))
     val browserAccess = registry.add(BrowserAccessService(service, runtime, browserTransport))
+
+    /** Asks a solver for the shared User-Agent outside the caller: at startup and when the FlareSolverr address changes. */
+    private fun refreshBrowserUserAgent() {
+        Thread.ofVirtual().name("browser-user-agent").start {
+            if (!browserUserAgent.refresh()) logger.info("The solver did not report its User-Agent; the current one stays")
+        }
+    }
 
     private companion object {
         val logger = LoggerFactory.getLogger(SourceModule::class.java)

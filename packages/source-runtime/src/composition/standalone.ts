@@ -27,6 +27,11 @@ export async function createStandaloneContext(options: {
   sessionId?: string;
   identity?: SessionIdentity;
   managedNetwork?: { proxy?: string };
+  /**
+   * The User-Agent the host shares with its challenge solver and browser; the session follows it unless it has
+   * one of its own.
+   */
+  managedUserAgent?: string;
   store?: SessionStore;
   manager?: SessionManager;
   preferences?: Record<string, JsonValue>;
@@ -54,6 +59,7 @@ export async function createStandaloneContext(options: {
       ...(options.sessionId ? { id: options.sessionId } : {}),
       ...(options.identity ? { identity: options.identity } : {}),
       ...(options.managedNetwork ? { managedNetwork: options.managedNetwork } : {}),
+      ...(options.managedUserAgent ? { managedUserAgent: options.managedUserAgent } : {}),
     },
   );
   const browser = options.browser ?? new PlaywrightBrowserController();

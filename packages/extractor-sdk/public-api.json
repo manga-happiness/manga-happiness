@@ -17,6 +17,7 @@
     "ContextHttpPolicies": "value",
     "ContractParseOptions": "type",
     "createDefaultContext": "value",
+    "DEFAULT_USER_AGENT": "value",
     "DefaultHttpTransport": "value",
     "defineSource": "value",
     "fetchImage": "value",

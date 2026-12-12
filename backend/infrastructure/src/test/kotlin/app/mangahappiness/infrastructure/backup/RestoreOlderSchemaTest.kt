@@ -28,12 +28,12 @@ class RestoreOlderSchemaTest {
 
     private val ana = "00000000-0000-4000-8000-000000000001"
 
-    /** The server's schema: the baseline plus a test migration `V2` the backup does not have, and its accounts. */
+    /** The server's schema: the migrations plus a test migration `V3` the backup does not have, and its accounts. */
     private val locations = listOf(BusinessPersistence.MIGRATIONS, "classpath:db/restore-older-schema", "classpath:db/backup-fixture")
 
     @Test
     fun `a settings backup of the previous schema is migrated before it is restored`() {
-        // The live server saved its own value after its V2 ran.
+        // The live server saved its own value after its V3 ran.
         val fixture = PersistenceFixture(directory.resolve("business.sqlite"), locations)
         fixture.bean<RunnerSettingsStore>().saveRunnerSettings(RunnerSettings(workers = 2, onlineImagesPerReading = 7))
 

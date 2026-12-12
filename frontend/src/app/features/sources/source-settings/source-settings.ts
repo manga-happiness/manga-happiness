@@ -136,9 +136,10 @@ export class SourceSettings {
 
     this.busy.set(true);
     this.error.set('');
+    const userAgent = this.userAgent().trim();
+    // An empty User-Agent shares FlareSolverr's again; one of its own makes this source skip FlareSolverr.
     const identity: Identity = {
-      userAgent: this.userAgent().trim(),
-      policy: 'fixed',
+      ...(userAgent ? { userAgent } : {}),
       cookies: cookies.map((cookie) => ({ url: this.cookieUrl().trim(), cookie })),
     };
 

@@ -45,8 +45,48 @@ export class RevisionRegistry implements SourceBindings {
   private routes = new Map<string, SourceNetworkRoute>();
   private updatingNetwork = Promise.resolve();
   private closed = false;
+  private sharedUserAgent: string | undefined;
 
-  constructor(private readonly options: RegistryOptions) {}
+  constructor(private readonly options: RegistryOptions) {
+    this.sharedUserAgent = options.userAgent;
+  }
+
+  /** The User-Agent sessions without one of their own share with FlareSolverr and the challenge browser. */
+  get userAgent(): string | undefined {
+    return this.sharedUserAgent;
+  }
+
+  /**
+   * Applies a new shared User-Agent: open sessions that follow it change their identity in place (a new
+   * generation without cookies, which only worked with the old one); sessions with their own keep it.
+   */
+  async configureUserAgent(userAgent: string): Promise<void> {
+    if (userAgent === this.sharedUserAgent) {
+      return;
+    }
+
+    this.sharedUserAgent = userAgent;
+
+    for (const binding of [...this.settled.values()]) {
+      const session = binding.context.session;
+
+      if (session.identity.policy === 'fixed' || session.identity.userAgent === userAgent) {
+        continue;
+      }
+
+      try {
+        await binding.context.controls.configure({
+          expectedGeneration: session.generation,
+          userAgent,
+          policy: 'allow-joint-update',
+          replaceCookies: true,
+        });
+        binding.references.clear();
+      } catch {
+        // A session changing its identity right now takes the shared User-Agent when it opens again.
+      }
+    }
+  }
 
   configureNetwork(routes: SourceNetworkRoute[], invalidate: (sourceId: string) => void): Promise<void> {
     const next = new Map(routes.map((route) => [route.sourceId, route]));
@@ -208,6 +248,10 @@ export class RevisionRegistry implements SourceBindings {
 
     if (!route) {
       throw new RunnerError('RUNTIME_UNAVAILABLE', 503, 'Source network route is unavailable');
+    }
+
+    if (!this.sharedUserAgent) {
+      throw new RunnerError('RUNTIME_UNAVAILABLE', 503, 'Shared User-Agent is unavailable');
     }
 
     if (this.changing.has(sourceId)) {
@@ -382,6 +426,7 @@ export class RevisionRegistry implements SourceBindings {
       sourceId,
       networkKey: route.routeId,
       managedNetwork: { ...(route.proxy ? { proxy: proxyUrl(route.proxy) } : {}) },
+      ...(this.sharedUserAgent ? { managedUserAgent: this.sharedUserAgent } : {}),
       browserAdmission: this.browserAdmission,
       solverQueue: this.solverQueue,
       ...(this.options.waitOf ? { waitOf: this.options.waitOf } : {}),

@@ -73,6 +73,7 @@ internal class RunnerHarness(
             settings = settings,
             clock = clock,
             sourceRoutes = sourceRoutes,
+            userAgent = { USER_AGENT },
         )
     val packageRuntime =
         RuntimeSourcePackageAdapter(
@@ -101,6 +102,9 @@ internal class RunnerHarness(
     }
 
     companion object {
+        /** The User-Agent the backend shares with the runner in these tests. */
+        const val USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"
+
         val projectRoot: Path = Path.of(System.getProperty("manga.project.root"))
 
         val launch: RunnerLaunch by lazy {

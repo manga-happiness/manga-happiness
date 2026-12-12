@@ -134,6 +134,7 @@ class RuntimeWaitClassTest {
             directory.resolve("runtime"),
             directory.resolve("packages"),
             operations,
+            userAgent = { RunnerHarness.USER_AGENT },
         ).use { supervisor ->
             val manifest =
                 buildJsonObject {

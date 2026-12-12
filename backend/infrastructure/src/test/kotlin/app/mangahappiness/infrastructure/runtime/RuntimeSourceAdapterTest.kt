@@ -170,7 +170,10 @@ class RuntimeSourceAdapterTest {
                         cookies = listOf(InitialCookie("https://fixture.invalid/", "private=identity-not-for-business; Path=/; HttpOnly")),
                     )
                 assertFalse(identity.toString().contains("identity-not-for-business"))
-                assertEquals(2L, service.configure(session.id, session.generation, identity).generation)
+                val configured = service.configure(session.id, session.generation, identity)
+                assertEquals(2L, configured.generation)
+                // A User-Agent of its own skips FlareSolverr, whose cookies only work with its own.
+                assertTrue(configured.ownUserAgent)
                 assertEquals(
                     "INVALID_PREFERENCE",
                     assertThrows(SourceFailure::class.java) {

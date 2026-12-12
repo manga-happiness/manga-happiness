@@ -5,6 +5,8 @@ export interface Session {
   sourceId: string;
   generation: number;
   revision: number;
+  /** The source uses a User-Agent of its own instead of FlareSolverr's, and skips FlareSolverr. */
+  ownUserAgent?: boolean;
 }
 
 export interface Intervention {
@@ -26,9 +28,9 @@ export interface Snapshot {
   interventions: Intervention[];
 }
 
+/** A source's access identity: a User-Agent of its own (absent to share FlareSolverr's) and initial cookies. */
 export interface Identity {
-  userAgent: string;
-  policy: 'fixed';
+  userAgent?: string;
   cookies: { url: string; cookie: string }[];
 }
 

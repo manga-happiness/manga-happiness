@@ -311,11 +311,11 @@ private data class InitialCookieBody(
 
 @Serializable
 private data class SourceIdentityBody(
-    val userAgent: String,
-    val policy: String = "fixed",
+    /** A User-Agent of the source's own; blank or absent shares FlareSolverr's again. */
+    val userAgent: String? = null,
     val cookies: List<InitialCookieBody> = emptyList(),
 ) {
-    fun identity() = SourceIdentity(userAgent, policy, cookies.map { InitialCookie(it.url, it.cookie) })
+    fun identity() = SourceIdentity(userAgent?.trim()?.ifEmpty { null }, cookies.map { InitialCookie(it.url, it.cookie) })
 
     override fun toString(): String = "SourceIdentityBody(redacted)"
 }

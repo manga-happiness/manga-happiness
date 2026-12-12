@@ -242,6 +242,8 @@ const session = object(
         'BROWSER_LOST',
       ],
     },
+    /** The source uses a User-Agent of its own instead of the shared one, and skips the automatic solver. */
+    ownUserAgent: boolean,
   },
   ['id', 'sourceId', 'generation', 'revision', 'status'],
 );
@@ -320,14 +322,22 @@ const revisionLoad = {
   packageVersion: positive,
   manifest: ref('PackageManifest'),
 };
-const runnerSettings = object({
-  /** Worker threads in use, already clamped by the backend to the processors available. */
-  workers: { type: 'integer', minimum: 1, maximum: 1024 },
-  /** Heartbeat period the backend's watchdog expects. */
-  heartbeatMs: { type: 'integer', minimum: 100, maximum: 60000 },
-  /** Largest image chunk the backend accepts. */
-  maxChunkBytes: { type: 'integer', minimum: 1024, maximum: CHUNK_MAX_BYTES },
-});
+const runnerSettings = object(
+  {
+    /** Worker threads in use, already clamped by the backend to the processors available. */
+    workers: { type: 'integer', minimum: 1, maximum: 1024 },
+    /** Heartbeat period the backend's watchdog expects. */
+    heartbeatMs: { type: 'integer', minimum: 100, maximum: 60000 },
+    /** Largest image chunk the backend accepts. */
+    maxChunkBytes: { type: 'integer', minimum: 1024, maximum: CHUNK_MAX_BYTES },
+    /**
+     * The User-Agent every session without one of its own shares with FlareSolverr and the challenge
+     * browser. Until the runner has one it refuses source operations.
+     */
+    userAgent: { ...text, maxLength: 1024 },
+  },
+  ['workers', 'heartbeatMs', 'maxChunkBytes'],
+);
 const solverSettings = object(
   {
     flareSolverrUrl: url,
@@ -410,6 +420,8 @@ const solverReplies: Record<(typeof SOLVER_REQUEST_KINDS)[number], Schema> = {
   'open-browser': object({ browser: id, vnc: boolean }),
   'close-browser': object({ browser: id, delivery: { anyOf: [delivery, { type: 'null' }] } }),
   browser: object({ urls: list(text, 2000), delivery }, []),
+  /** FlareSolverr's own User-Agent, or the challenge browser's when FlareSolverr is not configured or not reachable. */
+  'user-agent': object({ userAgent: { ...text, maxLength: 1024 }, origin: { enum: ['flaresolverr', 'browser'] } }),
 };
 
 /** Manifest of a revision to load. Since level 4.1 it may declare `acceptedUpstreamSourceIds`. */
@@ -614,6 +626,7 @@ export const definitions: Record<string, Schema> = {
       message('request', { rid, of: { const: 'open-browser' }, ...browserSession }, ['rid', 'of', ...browserSessionRequired]),
       message('request', { rid, of: { const: 'close-browser' }, browser: id, collectCookies: boolean }),
       message('request', { rid, of: { const: 'browser' }, browser: id, request: browserCall }),
+      message('request', { rid, of: { const: 'user-agent' } }),
     ],
   },
   SolverReply: {

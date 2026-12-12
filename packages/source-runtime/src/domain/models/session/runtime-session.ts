@@ -1,9 +1,12 @@
-import { MemorySession, systemClock } from '@manga-happiness/extractor-sdk';
+import { DEFAULT_USER_AGENT, MemorySession, systemClock } from '@manga-happiness/extractor-sdk';
 import type { Clock, SessionIdentity } from '@manga-happiness/extractor-sdk';
 import type { SessionScope } from './session-scope.js';
 import type { SessionStatus } from './session-status.js';
 import type { SessionWriter } from './session-writer.js';
 import type { StoredSession } from './stored-session.js';
+
+/** The User-Agent sessions had before they shared one with the challenge solver; a stored one follows the shared User-Agent. */
+const RETIRED_DEFAULT_USER_AGENT = 'MangaHappiness/0.1';
 
 export class RuntimeSession extends MemorySession {
   status: SessionStatus;
@@ -17,11 +20,23 @@ export class RuntimeSession extends MemorySession {
     restored?: StoredSession,
     private clock: Clock = systemClock,
     private readonly managedNetwork?: { proxy?: string },
+    /**
+     * The User-Agent the host shares with its challenge solver and browser. A session follows it unless it has a
+     * User-Agent of its own (policy `fixed`).
+     */
+    managedUserAgent?: string,
   ) {
     const restoredIdentity = restored?.state.identity;
+    const retired = restoredIdentity?.userAgent === RETIRED_DEFAULT_USER_AGENT;
     const networkChanged =
       managedNetwork && restored && (restored.scope.networkKey !== scope.networkKey || restoredIdentity?.proxy !== undefined);
-    const selected = restoredIdentity ?? identity ?? { userAgent: 'MangaHappiness/0.1', policy: 'fixed' };
+    const stored = retired ? undefined : restoredIdentity;
+    const base = stored ?? identity ?? { userAgent: DEFAULT_USER_AGENT, policy: 'allow-joint-update' };
+    const selected: SessionIdentity =
+      managedUserAgent && base.policy !== 'fixed' ? { ...base, userAgent: managedUserAgent, policy: 'allow-joint-update' } : base;
+    // A challenge cookie only works with the User-Agent it was issued to: another one starts without cookies.
+    const userAgentChanged = restoredIdentity !== undefined && restoredIdentity.userAgent !== selected.userAgent;
+    const identityChanged = Boolean(networkChanged) || userAgentChanged;
     const effectiveIdentity: SessionIdentity = managedNetwork
       ? {
           userAgent: selected.userAgent,
@@ -30,14 +45,19 @@ export class RuntimeSession extends MemorySession {
         }
       : selected;
 
-    super(effectiveIdentity, restored && !networkChanged ? { ...restored.state, identity: effectiveIdentity } : undefined);
+    super(effectiveIdentity, restored && !identityChanged ? { ...restored.state, identity: effectiveIdentity } : undefined);
 
-    if (networkChanged) this.generation = restored.state.generation + 1;
+    if (restored && identityChanged) this.generation = restored.state.generation + 1;
     // A restarted process has no proof that its stored cookies still grant access.
     this.status =
-      restored && !networkChanged && ['AUTO_SOLVING', 'VALIDATING', 'WAITING_FOR_BROWSER', 'WAITING_FOR_HUMAN'].includes(restored.status)
+      restored && !identityChanged && ['AUTO_SOLVING', 'VALIDATING', 'WAITING_FOR_BROWSER', 'WAITING_FOR_HUMAN'].includes(restored.status)
         ? 'BROWSER_LOST'
         : 'UNVALIDATED';
+  }
+
+  /** The session uses a User-Agent of its own instead of the shared one, so the automatic solver cannot help it. */
+  get ownUserAgent(): boolean {
+    return this.identity.policy === 'fixed';
   }
 
   snapshot(): StoredSession {
@@ -78,6 +98,7 @@ export class RuntimeSession extends MemorySession {
     generation: number;
     revision: number;
     status: SessionStatus;
+    ownUserAgent: boolean;
   } {
     return {
       id: this.id,
@@ -85,6 +106,7 @@ export class RuntimeSession extends MemorySession {
       generation: this.generation,
       revision: this.revision,
       status: this.status,
+      ownUserAgent: this.ownUserAgent,
     };
   }
 }

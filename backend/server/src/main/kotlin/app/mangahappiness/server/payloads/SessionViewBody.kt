@@ -59,8 +59,10 @@ data class SessionViewBody(
     val generation: Long,
     val revision: Long,
     val sourceRevision: String?,
+    val ownUserAgent: Boolean,
 ) {
     companion object {
-        fun of(value: SessionView) = SessionViewBody(value.id, value.sourceId, value.generation, value.revision, value.sourceRevision)
+        fun of(value: SessionView) =
+            SessionViewBody(value.id, value.sourceId, value.generation, value.revision, value.sourceRevision, value.ownUserAgent)
     }
 }

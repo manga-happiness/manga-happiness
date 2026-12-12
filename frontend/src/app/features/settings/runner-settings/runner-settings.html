@@ -227,6 +227,22 @@
           />
           <small id="runner-flaresolverr-hint">{{ 'runner.solver.addressHint' | translate }}</small>
         </div>
+        <dl class="runner-facts mt-4 grid gap-4">
+          <div>
+            <dt>{{ 'runner.solver.userAgent' | translate }}</dt>
+            <dd>
+              @if (state.settings(); as saved) {
+                @if (saved.browserUserAgent) {
+                  <code class="break-all">{{ saved.browserUserAgent }}</code>
+                  <small class="block text-muted">{{ 'runner.solver.userAgentOrigin.' + saved.browserUserAgentOrigin | translate }}</small>
+                } @else {
+                  <span class="text-muted">{{ 'runner.solver.userAgentUnknown' | translate }}</span>
+                }
+              }
+            </dd>
+          </div>
+        </dl>
+        <small class="block">{{ 'runner.solver.userAgentHint' | translate }}</small>
         <app-challenge-solver-settings />
       </app-settings-section>
 

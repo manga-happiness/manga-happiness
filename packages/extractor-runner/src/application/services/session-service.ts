@@ -73,10 +73,17 @@ export class SessionService {
         generation: current.generation,
         revision: prior?.revision ?? 0,
         status: current.status,
+        ownUserAgent: current.ownUserAgent,
       };
       const cookieChanged = this.cookieRevisions.get(id) !== current.revision;
 
-      if (!prior || prior.generation !== value.generation || prior.status !== value.status || cookieChanged) {
+      if (
+        !prior ||
+        prior.generation !== value.generation ||
+        prior.status !== value.status ||
+        prior.ownUserAgent !== value.ownUserAgent ||
+        cookieChanged
+      ) {
         value.revision = (prior?.revision ?? 0) + 1;
         // Track the private comparison separately from the wire projection.
         this.cookieRevisions.set(id, current.revision);

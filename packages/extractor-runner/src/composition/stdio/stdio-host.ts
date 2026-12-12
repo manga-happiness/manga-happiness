@@ -154,6 +154,7 @@ export class StdioHost {
       // A development runner in a container sees the store at its own mount point.
       packagesRoot: process.env.MANGA_PACKAGES_ROOT ?? message.packagesRoot,
       workers: message.settings.workers,
+      ...(message.settings.userAgent ? { userAgent: message.settings.userAgent } : {}),
       relay: this.relay,
       events: { publish: (event) => this.send(event) },
       images: { stream: (operationId, interactive, next, signal) => this.stream(operationId, interactive, next, signal) },

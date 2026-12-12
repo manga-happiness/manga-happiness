@@ -11,6 +11,8 @@
     "BrowserIdentityBinding": "type",
     "BrowserOpening": "type",
     "ChallengeAwareTransport": "value",
+    "chromeUserAgent": "value",
+    "chromiumUserAgent": "value",
     "createEphemeralStandaloneContextFromFile": "value",
     "createStandaloneContext": "value",
     "createStandaloneContextFromFile": "value",

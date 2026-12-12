@@ -75,6 +75,8 @@ class RuntimeSourceAdapter(
     private val interactiveTimeout: Duration = INTERACTIVE_TIMEOUT,
     /** Applies a saved challenge-solver limit to the backend's solver queue at once. */
     private val solverLimitChanged: (Int) -> Unit = {},
+    /** The User-Agent sessions share with FlareSolverr and the challenge browser, when known. */
+    private val sharedUserAgent: () -> String? = { null },
 ) : SourceRuntime {
     /** Challenge-solver limit last applied to the backend's solver queue (the runner never receives it). */
     private val solverLimit = AtomicReference<RuntimeChallengeSolver?>(null)
@@ -217,7 +219,10 @@ class RuntimeSourceAdapter(
         identity: SourceIdentity,
     ): SourceSession =
         guarded {
-            val values = mapOf("userAgent" to identity.userAgent, "policy" to identity.policy)
+            val own = identity.userAgent?.trim()?.ifEmpty { null }
+            // A session of its own keeps its User-Agent (`fixed`); one that shares follows the runner's shared copy.
+            val userAgent = own ?: sharedUserAgent() ?: throw SourceFailure("RUNTIME_UNAVAILABLE", true)
+            val values = mapOf("userAgent" to userAgent, "policy" to if (own != null) "fixed" else "allow-joint-update")
             session(
                 client.request(
                     "configure-session",
@@ -692,6 +697,7 @@ class RuntimeSourceAdapter(
             long(value.path("revision")),
             text(value, "status"),
             optional(value, "sourceRevision"),
+            flag(value.path("ownUserAgent")),
         )
 
     private fun choices(value: JsonElement?): List<Choice> =

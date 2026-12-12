@@ -80,12 +80,15 @@
             <label for="user-agent"> {{ 'sources.text20' | translate }} </label><input
               id="user-agent"
               name="userAgent"
-              required
               autocomplete="off"
+              aria-describedby="user-agent-help"
               [ngModel]="userAgent()"
               (ngModelChange)="userAgent.set($event)"
-            />
+            /><small id="user-agent-help"> {{ 'sources.userAgentHelp' | translate }} </small>
           </div>
+          <p class="notice" role="status">
+            {{ (session.ownUserAgent ? 'sources.userAgentOwn' : 'sources.userAgentShared') | translate }}
+          </p>
           <div class="form-grid">
             <div class="field">
               <label for="cookie-url"> {{ 'sources.text21' | translate }} </label><input
@@ -111,13 +114,7 @@
             ></textarea
             ><small> {{ 'sources.text26' | translate }} </small>
           </div>
-          <p-button
-            [label]="'sources.text27' | translate"
-            type="submit"
-            severity="secondary"
-            [disabled]="busy() || !userAgent().trim()"
-            [loading]="busy()"
-          >
+          <p-button [label]="'sources.text27' | translate" type="submit" severity="secondary" [disabled]="busy()" [loading]="busy()">
             <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
           </p-button>
         </form>

@@ -35,6 +35,30 @@ export class FlareSolverrClient implements SolverClient {
     }
   }
 
+  /** The User-Agent FlareSolverr's browser sends, from its index (`GET /`); its cookies only work with it. */
+  async userAgent(signal?: AbortSignal): Promise<string> {
+    const timeout = AbortSignal.timeout(this.options.timeoutMs ?? 60000);
+    const response = await (this.options.fetch ?? globalThis.fetch)(new URL('/', this.options.endpoint), {
+      headers: { accept: 'application/json' },
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+
+    if (!response.ok) {
+      await response.body?.cancel();
+
+      throw new SourceError('HTTP_ERROR', 'FlareSolverr is unavailable', { status: response.status });
+    }
+
+    const data = (await response.json()) as { userAgent?: unknown };
+    const userAgent = typeof data.userAgent === 'string' ? data.userAgent.trim() : '';
+
+    if (!userAgent || userAgent.length > 1024) {
+      throw new SourceError('INVALID_RESPONSE', 'FlareSolverr did not report its User-Agent');
+    }
+
+    return userAgent;
+  }
+
   async solve(session: RuntimeSession, request: SolverRequest): Promise<SolverIdentityResult> {
     const generation = session.generation;
     const identity = session.identity;

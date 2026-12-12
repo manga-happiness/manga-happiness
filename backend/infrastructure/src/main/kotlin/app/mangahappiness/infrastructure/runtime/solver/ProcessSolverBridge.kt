@@ -1,5 +1,8 @@
 package app.mangahappiness.infrastructure.runtime.solver
 
+import app.mangahappiness.application.models.BrowserUserAgent
+import app.mangahappiness.application.models.BrowserUserAgentOrigin
+import app.mangahappiness.application.ports.BrowserUserAgentProbe
 import app.mangahappiness.domain.models.source.ChallengeSolverSettings
 import app.mangahappiness.infrastructure.runtime.browser.VncBrowserTransport
 import app.mangahappiness.infrastructure.runtime.channel.ProcessContract
@@ -53,6 +56,10 @@ import kotlin.concurrent.withLock
  * one-use delivery file names. The end of a runner generation drops its waiting entries and kills
  * the solver processes serving it; the end of a solver process fails its resolution or reports its
  * browser lost.
+ *
+ * It also answers which User-Agent the runner and the challenge browser share ([probe]): a background
+ * entry that holds a slot only while its solver process asks FlareSolverr (or reads its Chromium), and
+ * every FlareSolverr solution reports the User-Agent it came with to [solvedUserAgent].
  */
 class ProcessSolverBridge(
     /** The runner's launch source: solvers run the same command (bundled, release or development) plus `solver`. */
@@ -66,11 +73,14 @@ class ProcessSolverBridge(
     /** Added to the solver environment; only tests use it (`MANGA_SOLVER_HEADLESS`). */
     private val extraEnvironment: Map<String, String> = emptyMap(),
     initialLimit: Int = ChallengeSolverSettings.DEFAULT_CONCURRENCY,
+    /** Receives the User-Agent of every FlareSolverr solution: FlareSolverr's own, which may have changed. */
+    private val solvedUserAgent: (String) -> Unit = {},
 ) : SolverBridge,
+    BrowserUserAgentProbe,
     SolverProcessListener,
     VncBrowserTransport.VncTargets,
     AutoCloseable {
-    private enum class Kind { SOLVE, BROWSER }
+    private enum class Kind { SOLVE, BROWSER, PROBE }
 
     private enum class Phase { WAITING, RUNNING, DONE }
 
@@ -102,6 +112,9 @@ class ProcessSolverBridge(
         var process: SolverProcess? = null
         var entry: Entry? = null
         var idleSince = 0L
+
+        /** The FlareSolverr address and timeout its process got in its welcome. */
+        var flareSolverr: Pair<String?, Duration>? = null
     }
 
     private val lock = ReentrantLock()
@@ -289,6 +302,10 @@ class ProcessSolverBridge(
                 Kind.BROWSER -> {
                     closeConnections(entry)
                     finish(entry, browserClosed(entry.key, null, lost = true))
+                }
+
+                Kind.PROBE -> {
+                    finish(entry, buildJsonObject { put("t", "probe-failed") })
                 }
             }
         }
@@ -529,6 +546,15 @@ class ProcessSolverBridge(
 
     private fun run(entry: Entry) {
         val slot = checkNotNull(entry.slot)
+        val config = settings()
+        // A process welcomed with another FlareSolverr address or timeout is replaced before it serves anything.
+        val stale =
+            lock.withLock {
+                slot.process?.takeIf { slot.flareSolverr != config.flareSolverrUrl to config.flareSolverrTimeout }?.also {
+                    slot.process = null
+                }
+            }
+        stale?.let { execute { it.stop(config.stopTimeout) } }
         val process = lock.withLock { slot.process } ?: start(slot) ?: return
         if (entry.answered.get()) {
             // Released or dropped while its solver process started.
@@ -538,6 +564,7 @@ class ProcessSolverBridge(
         when (entry.kind) {
             Kind.SOLVE -> solve(entry, process)
             Kind.BROWSER -> open(entry, process)
+            Kind.PROBE -> probe(entry, process)
         }
     }
 
@@ -571,7 +598,10 @@ class ProcessSolverBridge(
             return null
         }
         val process = SolverProcess(slot.id, child, contract, { level -> welcome(level, config) }, this, clock)
-        lock.withLock { slot.process = process }
+        lock.withLock {
+            slot.process = process
+            slot.flareSolverr = config.flareSolverrUrl to config.flareSolverrTimeout
+        }
         process.start()
         val started =
             try {
@@ -621,8 +651,73 @@ class ProcessSolverBridge(
                 lock.withLock { browsers.remove(entry.key) }
                 finish(entry, browserClosed(entry.key, null, lost = true))
             }
+
+            Kind.PROBE -> {
+                finish(entry, buildJsonObject { put("t", "probe-failed") })
+            }
         }
         lock.withLock { entry.phase = Phase.DONE }
+    }
+
+    /**
+     * The User-Agent to share, from a solver process: FlareSolverr's own, or its Chromium's without a reachable
+     * FlareSolverr. It waits in the queue as background work; blocks until answered or [PROBE_TIMEOUT].
+     */
+    override fun probe(): BrowserUserAgent {
+        val answer = CompletableFuture<JsonObject>()
+        val entry =
+            lock.withLock {
+                check(!closed) { "The solver bridge is closed" }
+                Entry(
+                    Kind.PROBE,
+                    "probe-${++sequence}",
+                    PROBE_GENERATION,
+                    JsonObject(emptyMap()),
+                    { answer.complete(it) },
+                    false,
+                    null,
+                    sequence,
+                ).also { waiting += it }
+            }
+        dispatch()
+        val header =
+            try {
+                answer.get(PROBE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+            } catch (_: TimeoutException) {
+                lock.withLock { if (waiting.remove(entry)) entry.phase = Phase.DONE }
+                throw SolverFailure.of(SolverFailure.TIMEOUT, "The solver did not report its User-Agent")
+            } catch (_: ExecutionException) {
+                throw unavailable()
+            }
+        val data = header["data"] as? JsonObject ?: throw unavailable()
+        val origin =
+            if ((data["origin"] as? JsonPrimitive)?.content ==
+                "flaresolverr"
+            ) {
+                BrowserUserAgentOrigin.FLARESOLVERR
+            } else {
+                BrowserUserAgentOrigin.BROWSER
+            }
+        return BrowserUserAgent((data["userAgent"] as JsonPrimitive).content, origin, observedAt = clock())
+    }
+
+    private fun probe(
+        entry: Entry,
+        process: SolverProcess,
+    ) {
+        process
+            .request("user-agent", JsonObject(emptyMap()))
+            .orTimeout(PROBE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+            .whenComplete { data, _ ->
+                finish(
+                    entry,
+                    buildJsonObject {
+                        put("t", if (data != null) "user-agent" else "probe-failed")
+                        data?.let { put("data", it) }
+                    },
+                )
+                release(entry)
+            }
     }
 
     private fun solve(
@@ -656,6 +751,7 @@ class ProcessSolverBridge(
         answer.whenComplete { data, error ->
             watchdog?.cancel(false)
             if (data != null) {
+                (data["userAgent"] as? JsonPrimitive)?.content?.let { userAgent -> execute { solvedUserAgent(userAgent) } }
                 finish(
                     entry,
                     buildJsonObject {
@@ -922,6 +1018,12 @@ class ProcessSolverBridge(
         private val OPEN_TIMEOUT: Duration = Duration.ofSeconds(90)
         private val CALL_TIMEOUT: Duration = Duration.ofSeconds(120)
         private val CLOSE_TIMEOUT: Duration = Duration.ofSeconds(30)
+
+        /** A probe asks FlareSolverr or launches Chromium once, after its solver process starts. */
+        private val PROBE_TIMEOUT: Duration = Duration.ofSeconds(120)
+
+        /** Probes belong to no runner generation, so the end of one never drops them. */
+        private const val PROBE_GENERATION = -1L
         private val UNSAFE = Regex("[^A-Za-z0-9_-]")
         private val logger = LoggerFactory.getLogger(ProcessSolverBridge::class.java)
     }

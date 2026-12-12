@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SourceError } from '@manga-happiness/extractor-sdk';
 import {
   AutomaticRecovery,
+  chromeUserAgent,
   FlareSolverrClient,
   inspectChallenge,
   isSourceBlock,
@@ -52,6 +53,15 @@ describe('bounded FlareSolverr recovery', () => {
     mode = 'ok';
     server = createServer(async (request, response) => {
       calls++;
+
+      // FlareSolverr's index reports the User-Agent of its browser.
+      if (request.method === 'GET' && request.url === '/') {
+        response.writeHead(mode === 'unavailable' ? 503 : 200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ msg: 'FlareSolverr is ready!', version: '3.5.2', userAgent: 'Solver/3 Chrome/150.0.0.0' }));
+
+        return;
+      }
+
       const parts: Buffer[] = [];
 
       for await (const chunk of request) {
@@ -102,7 +112,7 @@ describe('bounded FlareSolverr recovery', () => {
 
   it('shares one attempt and requires real validation after compatible cookies arrive', async () => {
     const session = await new SessionManager(new InMemorySessionStore()).open(scope, {
-      identity: { userAgent: 'Configured/1', proxy: 'http://proxy-user:proxy-pass%40local@proxy.test:8888', policy: 'fixed' },
+      identity: { userAgent: 'Configured/1', proxy: 'http://proxy-user:proxy-pass%40local@proxy.test:8888', policy: 'allow-joint-update' },
     });
     const recovery = new AutomaticRecovery(new FlareSolverrClient({ endpoint, networkKey: scope.networkKey, timeoutMs: 1000 }));
     const request = { interventionId: 'one-intervention', url: 'https://source.test/reader' };
@@ -120,6 +130,21 @@ describe('bounded FlareSolverr recovery', () => {
     expect(session.jar.getCookiesSync(request.url)[0]?.httpOnly).toBe(true);
     await recovery.tryOnce(session, request);
     expect(calls).toBe(1);
+  });
+
+  it('reads the User-Agent FlareSolverr reports and fails when it is unavailable', async () => {
+    const solver = new FlareSolverrClient({ endpoint, networkKey: scope.networkKey, timeoutMs: 1000 });
+
+    expect(await solver.userAgent()).toBe('Solver/3 Chrome/150.0.0.0');
+    mode = 'unavailable';
+    await expect(solver.userAgent()).rejects.toMatchObject({ code: 'HTTP_ERROR' });
+  });
+
+  it('formats the User-Agent Chrome sends for a Chromium version', () => {
+    expect(chromeUserAgent('159.0.8154.6')).toBe(
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+    );
+    expect(() => chromeUserAgent('HeadlessChrome')).toThrow(RangeError);
   });
 
   it('does not loop when the service is unavailable', async () => {
@@ -152,7 +177,7 @@ describe('bounded FlareSolverr recovery', () => {
     expect(calls).toBe(1);
   });
 
-  it('keeps incompatible solver cookies out of a fixed-identity session', async () => {
+  it('never asks the solver for a session with a User-Agent of its own', async () => {
     mode = 'mismatch';
     const session = await new SessionManager(new InMemorySessionStore()).open(scope, {
       identity: { userAgent: 'Configured/1', policy: 'fixed' },
@@ -161,11 +186,29 @@ describe('bounded FlareSolverr recovery', () => {
 
     expect(
       await recovery.tryOnce(session, {
-        interventionId: 'incompatible',
+        interventionId: 'own-user-agent',
         url: 'https://source.test',
       }),
-    ).toEqual({ state: 'INTERVENTION_REQUIRED', reason: 'USER_AGENT_MISMATCH' });
+    ).toEqual({ state: 'INTERVENTION_REQUIRED', reason: 'OWN_USER_AGENT' });
+    expect(calls).toBe(0);
+    expect(session.status).toBe('WAITING_FOR_BROWSER');
     expect(session.cookieHeader('https://source.test')).toBe('');
     expect(session.identity.userAgent).toBe('Configured/1');
+  });
+
+  it('adopts the solver User-Agent together with its cookies in a session that shares it', async () => {
+    mode = 'mismatch';
+    const session = await new SessionManager(new InMemorySessionStore()).open(scope, {
+      identity: { userAgent: 'Configured/1', policy: 'allow-joint-update' },
+    });
+    const generation = session.generation;
+    const recovery = new AutomaticRecovery(new FlareSolverrClient({ endpoint, networkKey: scope.networkKey }));
+
+    expect(await recovery.tryOnce(session, { interventionId: 'updated-solver', url: 'https://source.test' })).toEqual({
+      state: 'VALIDATION_REQUIRED',
+    });
+    expect(session.identity).toMatchObject({ userAgent: 'Different/2', policy: 'allow-joint-update' });
+    expect(session.generation).toBe(generation + 1);
+    expect(session.cookieHeader('https://source.test')).toBe('cf_clearance=controlled-clearance');
   });
 });

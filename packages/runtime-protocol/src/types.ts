@@ -21,7 +21,7 @@ export const REQUEST_KINDS = [
   'configure-network',
 ] as const;
 export type RequestKind = (typeof REQUEST_KINDS)[number];
-export const SOLVER_REQUEST_KINDS = ['solve', 'open-browser', 'close-browser', 'browser'] as const;
+export const SOLVER_REQUEST_KINDS = ['solve', 'open-browser', 'close-browser', 'browser', 'user-agent'] as const;
 export type SolverRequestKind = (typeof SOLVER_REQUEST_KINDS)[number];
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | JsonObject;
@@ -101,6 +101,8 @@ export interface SessionSnapshot {
   generation: number;
   revision: number;
   status: string;
+  /** The source uses a User-Agent of its own instead of the shared one, and skips the automatic solver. */
+  ownUserAgent?: boolean;
 }
 export interface InterventionSnapshot {
   sourceRevision?: string;
@@ -151,6 +153,8 @@ export interface RunnerSettings {
   workers: number;
   heartbeatMs: number;
   maxChunkBytes: number;
+  /** The User-Agent every session without one of its own shares with FlareSolverr and the challenge browser. */
+  userAgent?: string;
 }
 export interface SolverSettings {
   flareSolverrUrl?: string;
@@ -256,6 +260,7 @@ export type SolverRequestMessage = { t: 'request'; rid: number } & (
   | ({ of: 'open-browser' } & BrowserSessionRequest)
   | { of: 'close-browser'; browser: string; collectCookies: boolean }
   | { of: 'browser'; browser: string; request: BrowserCall }
+  | { of: 'user-agent' }
 );
 
 /** Every JSON frame header the backend writes to the runner. */

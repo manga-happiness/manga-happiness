@@ -17,7 +17,7 @@ export class SessionManager {
 
   async open(
     scope: SessionScope,
-    options: { id?: string; identity?: SessionIdentity; managedNetwork?: { proxy?: string } } = {},
+    options: { id?: string; identity?: SessionIdentity; managedNetwork?: { proxy?: string }; managedUserAgent?: string } = {},
   ): Promise<RuntimeSession> {
     if (!scope.sourceId || !scope.accountId || !scope.networkKey) {
       throw new SourceError('INVALID_RESPONSE', 'Session scope requires source, account and network key');
@@ -75,6 +75,7 @@ export class SessionManager {
         stored,
         this.clock,
         options.managedNetwork,
+        options.managedUserAgent,
       );
 
       this.assertIdentity(session, options);

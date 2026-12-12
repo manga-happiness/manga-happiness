@@ -210,6 +210,17 @@ add APK execution, Suwayomi, or automatic source updates.
   change applies without restart, and Kotlin cancels the runner operation when it
   stops waiting. Once an intervention reaches its human phase, the operations
   waiting on it follow the intervention's own deadline, never their own.
+- Source requests, FlareSolverr and the challenge browser share one User-Agent:
+  FlareSolverr's own, from its `GET /` (it ignores any other and its cookies only
+  work with it), or without a reachable FlareSolverr the challenge browser's
+  Chromium. Only a solver process asks (`user-agent`); Kotlin keeps the last one
+  in the runtime volume, never business SQLite or backups, falls back to the
+  image's Chromium, and sends it in `RunnerSettings`, without which the runner
+  refuses source operations. A FlareSolverr solution with another User-Agent
+  updates it. Sessions follow it (`allow-joint-update`) unless an administrator
+  gives a source a User-Agent of its own (`fixed`), which its requests and
+  challenge browser use and which skips FlareSolverr. No `MangaHappiness`
+  User-Agent exists.
 - Never run install scripts, dependency installation or compilation of source
   packages on the server. Sources may bundle pure-JS npm dependencies at publish
   time (with their notices) but get the SDK from the host, and native addons
