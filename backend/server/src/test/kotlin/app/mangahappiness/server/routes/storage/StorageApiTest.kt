@@ -69,7 +69,8 @@ class StorageApiTest {
                     assertTrue(empty.noStore())
                     assertEquals(listOf(0L, 0L, 0L), figures(empty.tree()))
 
-                    assertEquals(200, call(app, "/catalog/test.kotlin/search", "POST", """{"query":"Controlled"}""").statusCode())
+                    val searched = call(app, "/catalog/test.kotlin/search", "POST", """{"query":"Controlled"}""")
+                    assertEquals(200, searched.statusCode(), searched.body().decodeToString())
                     assertEquals(200, call(app, "/catalog/test.kotlin/9007199254740993/details", "POST").statusCode())
                     val saved = call(app, "/library/test.kotlin/9007199254740993", "PUT").tree()
                     val libraryId = saved.path("manga").path("libraryId").asString()

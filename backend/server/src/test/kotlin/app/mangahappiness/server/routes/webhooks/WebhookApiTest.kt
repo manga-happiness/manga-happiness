@@ -87,16 +87,14 @@ class WebhookApiTest {
             val fixture = ReadingLibraryFixture(app, Files.createDirectories(directory.resolve("downloads")).toRealPath())
             RunnerFixture.install(app, directory.resolve("business"))
             val mangaId = "9007199254740993"
-            assertEquals(
-                200,
-                app
-                    .call(
-                        "/catalog/test.kotlin/search",
-                        bia,
-                        "POST",
-                        """{"query":"Wire","requestId":"personal-library"}""",
-                    ).statusCode(),
-            )
+            val searched =
+                app.call(
+                    "/catalog/test.kotlin/search",
+                    bia,
+                    "POST",
+                    """{"query":"Wire","requestId":"personal-library"}""",
+                )
+            assertEquals(200, searched.statusCode(), searched.body())
             val admitted = app.call("/library/test.kotlin/$mangaId", bia, "PUT")
             assertEquals(200, admitted.statusCode(), admitted.body())
             val work = json.readTree(admitted.body()).path("manga")
