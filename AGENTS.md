@@ -846,6 +846,16 @@ through Angular.
 
 Always write pull request descriptions and commit messages in English.
 
+Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):
+`<type>[optional scope]: <description>`, then an optional body and footers. Use the types
+`feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` and
+`revert`; the scope, when useful, names the area (`backend`, `frontend`, `runner`, `sdk`,
+`image`, `ui`, ...). Write the description in the imperative mood, in lower case and without
+a final period. Mark an incompatible change with `!` after the type or scope and a
+`BREAKING CHANGE:` footer. One commit holds one kind of change; split a fix, a refactor and
+a CI change into separate commits. Pull request titles use the same format.
+
+
 Public documentation is in English and covers only installing, configuring, using and
 contributing: a short `README.md`, guides in `docs/`, `CONTRIBUTING.md`, `SECURITY.md` and
 `CHANGELOG.md`, whose `## [Unreleased]` section collects the changes users notice. Never add

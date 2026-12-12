@@ -68,6 +68,7 @@ The CI runs the same checks on every push and pull request, on Linux and, for wh
 ## Pull requests
 
 - Keep each pull request focused, with tests for the behavior it changes.
+- Write commit messages and the pull request title as [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), in English: `fix(frontend): keep the reader position after a reload`.
 - Describe what changed and why; link the issue it closes.
 - Add an entry under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for changes users notice.
 - Never commit credentials, cookies, browser profiles, databases or downloads.
