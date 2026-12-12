@@ -607,12 +607,21 @@ try {
   // "Atualizar fontes" brings the new session into the page, as the page's notice tells a user.
   assert.equal((await api('/api/sources/test.kotlin/filters')).status, 200);
   await page.getByRole('button', { name: 'Atualizar fontes', exact: true }).click();
-  await page.getByLabel('User-Agent', { exact: true }).fill('MangaHappinessUITest/1');
+  const ownUserAgent = page.getByLabel('User-Agent próprio (opcional)', { exact: true });
+  const identityStatus = (text) => page.getByRole('status').filter({ hasText: text });
+
+  await identityStatus('Esta fonte usa o User-Agent do FlareSolverr').waitFor();
+  await ownUserAgent.fill('UITest/1');
   await page.getByLabel('Origem dos cookies (opcional)').fill('https://fixture.invalid');
   await page.getByLabel('Cookies iniciais (opcional)').fill('private-ui=value; Path=/; Secure');
   await page.getByRole('button', { name: 'Aplicar identidade' }).click();
   await page.getByText('Identidade aplicada.', { exact: false }).waitFor();
   assert.equal(await page.getByLabel('Cookies iniciais (opcional)').inputValue(), '');
+  // A User-Agent of its own skips FlareSolverr; applying an empty one shares FlareSolverr's again.
+  await identityStatus('Esta fonte usa um User-Agent próprio').waitFor();
+  await ownUserAgent.fill('');
+  await page.getByRole('button', { name: 'Aplicar identidade' }).click();
+  await identityStatus('Esta fonte usa o User-Agent do FlareSolverr').waitFor();
   let failedFilters = false;
 
   await page.route('**/api/sources/test.kotlin/filters', (route) => {
