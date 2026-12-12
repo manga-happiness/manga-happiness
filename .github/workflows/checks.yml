@@ -12,7 +12,8 @@ concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
 
-# Jobs run in parallel and independently. Windows runs only what depends on the operating system
+# Jobs run in parallel and independently; the final `image` job publishes the Docker image only
+# when all of them passed. Windows runs only what depends on the operating system
 # (paths, processes, links, short names): the TypeScript package tests, `runner-release:test`
 # and the backend tests. Everything else runs once, on Linux.
 jobs:
@@ -235,3 +236,14 @@ jobs:
         with:
           path: ${{ steps.setup.outputs.playwright-cache-path }}
           key: ${{ steps.setup.outputs.playwright-cache-key }}
+
+  # A push to master publishes :edge and a vX.Y.Z tag publishes the version, only after every check
+  # above passed. Re-running a failed job also runs this one again.
+  image:
+    needs: [static, node, gradle, ui]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/docker-publish.yml
+    secrets: inherit

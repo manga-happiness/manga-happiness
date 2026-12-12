@@ -74,7 +74,7 @@ The CI runs the same checks on every push and pull request, on Linux and, for wh
 
 ## Releases
 
-Maintainers release by tagging `vX.Y.Z` on `master` after moving the `Unreleased` notes of the changelog to a `## [X.Y.Z] - date` section. The Docker workflow publishes `X.Y.Z`, `X.Y`, `X` and `latest` and creates the GitHub Release from that section. Every push to `master` publishes `edge`.
+Maintainers release by tagging `vX.Y.Z` on `master` after moving the `Unreleased` notes of the changelog to a `## [X.Y.Z] - date` section. Once every check of the tag passed, the Docker workflow publishes `X.Y.Z`, `X.Y`, `X` and `latest` and creates the GitHub Release from that section. Every push to `master` whose checks passed publishes `edge`; if a check failed for an outside reason, re-running the failed jobs publishes it afterwards.
 
 ## License
 

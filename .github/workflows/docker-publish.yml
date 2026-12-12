@@ -1,17 +1,15 @@
 name: Docker image
 
+# Pushes reach this workflow only through the `image` job of checks.yml, after every check passed:
 # master          -> ghcr.io/<owner>/manga-happiness:edge and :sha-<short>
 # tag v1.2.3      -> :1.2.3, :1.2, :1 and :latest, plus a GitHub Release with the CHANGELOG.md notes
 #                    (:X.Y from v0.1.0 on, :X from v1.0.0 on)
-# pull request    -> builds and checks the amd64 image without publishing it
+# pull request    -> runs on its own and builds and checks the amd64 image without publishing it
 # Runner releases use `runner-v*` tags (runner-release.yml) and never publish an image.
 on:
-  push:
-    branches: [master]
-    tags: ['v*.*.*']
+  workflow_call:
   pull_request:
     branches: [master]
-  workflow_dispatch:
 
 concurrency:
   group: docker-${{ github.ref }}
@@ -36,6 +34,15 @@ jobs:
       contents: read
       packages: write
     steps:
+      # Checks runs for every tag; only a version tag may publish (and tag :latest).
+      - name: Refuse a tag that is not a version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          case "$GITHUB_REF_NAME" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::$GITHUB_REF_NAME is not a vX.Y.Z tag; no image is published"; exit 1 ;;
+          esac
+
       - uses: actions/checkout@v4
 
       - name: Image name

@@ -681,7 +681,8 @@ with `build:workspaces`/`test:workspaces`; Windows: `build:packages`/
 `test:packages`; both run `runner-release:test`), `gradle` (Linux:
 `toolchains ktlintCheck check build`, then `verify:style -- --kotlin --check-only`
 on the same daemon; Windows: `test`) and `ui` (packages, frontend, the
-`:backend:server:executable` jar without tests and the UI scripts). Windows stays
+`:backend:server:executable` jar without tests and the UI scripts), followed by the
+`image` job described below. Windows stays
 on every push, but runs only checks whose result depends on the operating system
 (paths, processes, links, short names); the rest runs once, on Linux. A check runs
 once per job and each package compiles at most once; the `*:workspaces` and
@@ -692,11 +693,15 @@ Gradle through `setup-gradle` with the basic provider) are keyed by the versions
 that define them and saved with `if: always()`; a newer push cancels the run in
 progress and the backend jobs keep their test reports when they fail.
 `.github/workflows/docker-publish.yml` builds the application image on native amd64 and
-arm64 runners and runs `infra/image-checks.sh` on it before publishing: every push to
-`master` publishes `ghcr.io/manga-happiness/manga-happiness:edge` and `:sha-<short>`, a
-`vX.Y.Z` tag publishes `X.Y.Z`, `X.Y` (from `0.1.0`), `X` (from `1.0.0`) and `latest` plus a
-GitHub Release whose notes are the `## [X.Y.Z]` section of `CHANGELOG.md`, and pull requests
-build and check amd64 without publishing. `runner-v*` tags publish only runner releases.
+arm64 runners and runs `infra/image-checks.sh` on it before publishing. A push reaches it
+only through the `image` job of `checks.yml` (`workflow_call`), which needs every other job
+of that run, so nothing is published from a commit whose checks failed and re-running a
+failed job publishes afterwards: a push to `master` publishes
+`ghcr.io/manga-happiness/manga-happiness:edge` and `:sha-<short>`, a `vX.Y.Z` tag publishes
+`X.Y.Z`, `X.Y` (from `0.1.0`), `X` (from `1.0.0`) and `latest` plus a GitHub Release whose
+notes are the `## [X.Y.Z]` section of `CHANGELOG.md`, and any other tag publishes nothing.
+Pull requests run it on their own and build and check amd64 without publishing, and it has
+no manual trigger. `runner-v*` tags publish only runner releases.
 `master` is the main branch, and workflows use only standard GitHub-hosted runners.
 Every frontend change MUST run `rtk proxy npm run codestyle:fix`
 (`npm run format && npm run lint:fix && npm run format`) before it is
