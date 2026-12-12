@@ -1,0 +1,47 @@
+// Fixed height: loading, failure, empty state and paging never move the rows below.
+$row-height: 330px;
+
+.source-row {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.row-body {
+  height: $row-height;
+  overflow: hidden;
+  min-width: 0;
+}
+.row-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100%;
+  padding: 16px;
+  border: 1px dashed #dfe6d4;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+// Card width and gap match CARD_WIDTH and CARD_GAP in the component: only whole cards are shown.
+.strip {
+  display: flex;
+  gap: 16px;
+  height: 100%;
+  overflow: hidden;
+}
+.strip .manga-card {
+  flex: 0 0 170px;
+}
+.strip .manga-art {
+  height: 220px;
+}
+// The skeleton keeps the row height and stays on one line.
+.row-body app-catalog-skeleton {
+  display: block;
+  height: 100%;
+  overflow: hidden;
+}

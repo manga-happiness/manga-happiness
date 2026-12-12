@@ -1,0 +1,7 @@
+{
+  "singleQuote": true,
+  "trailingComma": "all",
+  "printWidth": 140,
+  "proseWrap": "preserve",
+  "overrides": [{ "files": "frontend/**/*.html", "options": { "parser": "angular" } }]
+}

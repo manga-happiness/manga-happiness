@@ -1,0 +1,351 @@
+/** Major version of the private process contract; levels refine it inside the major. */
+export const PROTOCOL_MAJOR = 1 as const;
+/** Contract levels this definition declares, oldest first. The handshake picks one of them. */
+export const CONTRACT_LEVELS = ['1.0'] as const;
+export type ContractLevel = (typeof CONTRACT_LEVELS)[number];
+/** Largest binary payload a single `chunk` frame may carry. */
+export const CHUNK_MAX_BYTES = 256 * 1024;
+/** Largest frame, header and payload together. */
+export const FRAME_MAX_BYTES = 2 * 1024 * 1024;
+/** Requests answered by one `reply` or `error` frame with the same `rid`. */
+export const REQUEST_KINDS = [
+  'preferences',
+  'save-preferences',
+  'configure-session',
+  'retry-session',
+  'retry-source',
+  'load-revision',
+  'revoke-revision',
+  'usage',
+  'configure',
+  'configure-network',
+] as const;
+export type RequestKind = (typeof REQUEST_KINDS)[number];
+export const SOLVER_REQUEST_KINDS = ['solve', 'open-browser', 'close-browser', 'browser'] as const;
+export type SolverRequestKind = (typeof SOLVER_REQUEST_KINDS)[number];
+
+export type JsonValue = null | boolean | number | string | JsonValue[] | JsonObject;
+export interface JsonObject {
+  [key: string]: JsonValue;
+}
+export const METHODS = [
+  'getSearchManga',
+  'getPopularManga',
+  'getLatestUpdates',
+  'getMangaUpdate',
+  'getPageList',
+  'getImage',
+  'getCover',
+  'getFilters',
+  'getPreferences',
+  'upstream-identity',
+] as const;
+export type SourceMethod = (typeof METHODS)[number];
+/** Who waits for an operation: a user on screen (bounded) or asynchronous work (unbounded). */
+export const WAIT_CLASSES = ['interactive', 'background'] as const;
+export type WaitClass = (typeof WAIT_CLASSES)[number];
+/** Highest number of concurrent challenge resolutions (solver processes) the backend grants. */
+export const CHALLENGE_SOLVER_MAX_CONCURRENT = 8;
+export interface OperationCommand {
+  t: 'submit';
+  operationId: string;
+  sourceId: string;
+  sourceRevision: string;
+  method: SourceMethod;
+  input: JsonObject;
+  sessionId?: string;
+  generation?: number;
+  timeoutMs?: number;
+  wait: WaitClass;
+}
+export const OPERATION_STATES = [
+  'RUNNING',
+  'WAITING_FOR_HUMAN',
+  'SUCCEEDED',
+  'FAILED',
+  'CANCELLED',
+  'EXPIRED',
+  'STREAMING',
+  'STREAMED',
+  'STREAM_FAILED',
+] as const;
+export type OperationState = (typeof OPERATION_STATES)[number];
+export interface WireError {
+  code: string;
+  message: string;
+  retryable: boolean;
+  httpStatus?: number;
+}
+export interface OperationSnapshot {
+  operationId: string;
+  sourceId: string;
+  sourceRevision: string;
+  method: SourceMethod;
+  sessionId?: string;
+  generation?: number;
+  revision: number;
+  state: OperationState;
+  startedAt: number;
+  updatedAt: number;
+  expiresAt: number;
+  interventionId?: string;
+  result?: JsonValue;
+  error?: WireError;
+  stream?: { contentType: string; contentLength?: number };
+}
+export type OperationSummary = Omit<OperationSnapshot, 'result'>;
+export interface SessionSnapshot {
+  sourceRevision?: string;
+  id: string;
+  sourceId: string;
+  generation: number;
+  revision: number;
+  status: string;
+}
+export interface InterventionSnapshot {
+  sourceRevision?: string;
+  id: string;
+  sessionId: string;
+  sourceId: string;
+  origin: string;
+  reason: string;
+  generation: number;
+  operationIds: string[];
+  state: string;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  expiresAt: number;
+  lastError?: string;
+  resultAvailable?: boolean;
+  sessionValidated?: boolean;
+  browserAvailable?: boolean;
+}
+export interface SourceInfo {
+  id: string;
+  name: string;
+  language: string;
+  version: string;
+  capabilities: Record<string, boolean | 'offline' | 'online'>;
+  sourceRevision: string;
+}
+export interface SessionIdentity {
+  userAgent: string;
+  policy: 'fixed' | 'allow-joint-update';
+}
+export interface NetworkProxy {
+  host: string;
+  port: number;
+  username?: string;
+  password?: string;
+}
+export interface SourceNetworkRoute {
+  sourceId: string;
+  routeId: string;
+  proxy?: NetworkProxy;
+}
+export interface SolverIdentity extends SessionIdentity {
+  proxy?: NetworkProxy;
+}
+export interface RunnerSettings {
+  workers: number;
+  heartbeatMs: number;
+  maxChunkBytes: number;
+}
+export interface SolverSettings {
+  flareSolverrUrl?: string;
+  flareSolverrTimeoutMs: number;
+}
+export interface PackageManifest {
+  manifestVersion: number;
+  nsfw?: boolean;
+  entrypoint: string;
+  id: string;
+  name: string;
+  language: string;
+  version: string;
+  capabilities: {
+    popular: boolean;
+    latestUpdates: boolean;
+    filters: boolean;
+    dynamicFilters: boolean;
+    preferences: boolean;
+    browserVerification: boolean;
+    imageUrlResolution: boolean;
+    upstreamIdentity?: 'offline' | 'online';
+  };
+  upstream?: {
+    repository: string;
+    revision: string;
+    path: string;
+    sourceId?: string;
+    license: string;
+  };
+  /** Accepted Tachiyomi/Mihon source IDs. */
+  acceptedUpstreamSourceIds?: string[];
+}
+export interface RevisionLoad {
+  operationId: string;
+  sourceId: string;
+  revision: string;
+  hash: string;
+  packageVersion: number;
+  manifest: PackageManifest;
+  /** Saved source preferences, applied to new calls of this revision. */
+  preferences?: JsonObject;
+}
+export type BrowserCall =
+  | { action: 'goto'; url: string }
+  | { action: 'imageUrls' }
+  | { action: 'observeResources'; observer: string }
+  | {
+      action: 'observeResponses';
+      observer: string;
+      filter: { urlPrefix: string; maxBodyBytes?: number; maxResponses?: number };
+    }
+  | { action: 'unobserve'; observer: string }
+  | { action: 'cookies' };
+export type BrowserObservationMessage =
+  | { kind: 'resource'; url: string; resourceType: string }
+  | {
+      kind: 'response';
+      url: string;
+      requestUrl: string;
+      requestMethod: string;
+      requestJson?: JsonValue;
+      status: number;
+      json?: JsonValue;
+      error?: 'BODY_TOO_LARGE' | 'INVALID_JSON' | 'NOT_JSON' | 'UNAVAILABLE' | 'RESPONSE_LIMIT';
+    };
+export interface BrowserSessionRequest {
+  browser: string;
+  sourceId: string;
+  sessionId: string;
+  sessionGeneration: number;
+  interventionId: string;
+  url: string;
+  identity: SolverIdentity;
+  human: boolean;
+  timeoutMs: number;
+  seed?: string;
+}
+
+/** Backend → runner requests, answered by one `reply` or `error` frame with the same `rid`. */
+export type RunnerRequest = { t: 'request'; rid: number } & (
+  | { of: 'preferences'; sourceId: string; revision: string }
+  | { of: 'save-preferences'; sourceId: string; revision: string; values: JsonObject }
+  | {
+      of: 'configure-session';
+      sessionId: string;
+      expectedGeneration: number;
+      identity: SessionIdentity;
+      cookies: { url: string; cookie: string }[];
+    }
+  | { of: 'retry-session'; sessionId: string; expectedGeneration: number }
+  /** Opens the source's session in this generation if needed, then retries it like `retry-session`. */
+  | { of: 'retry-source'; sourceId: string; revision: string }
+  | ({ of: 'load-revision' } & RevisionLoad)
+  | { of: 'revoke-revision'; operationId: string; sourceId: string; revision: string; uninstall: boolean }
+  | { of: 'usage' }
+  | { of: 'configure'; settings: RunnerSettings }
+  | { of: 'configure-network'; routes: SourceNetworkRoute[] }
+);
+
+export type SolverRequestMessage = { t: 'request'; rid: number } & (
+  | { of: 'solve'; sourceId: string; url: string; identity: SolverIdentity; timeoutMs: number; seed?: string }
+  | ({ of: 'open-browser' } & BrowserSessionRequest)
+  | { of: 'close-browser'; browser: string; collectCookies: boolean }
+  | { of: 'browser'; browser: string; request: BrowserCall }
+);
+
+/** Every JSON frame header the backend writes to the runner. */
+export type RunnerDownMessage =
+  | { t: 'welcome'; level: ContractLevel; generation: number; packagesRoot: string; settings: RunnerSettings }
+  | OperationCommand
+  | { t: 'cancel' | 'pause' | 'resume'; op: string }
+  | RunnerRequest
+  | { t: 'solver-granted'; request: string; userAgent: string; delivery: string }
+  | { t: 'solver-failed'; request: string; error: WireError }
+  | { t: 'browser-opened'; browser: string }
+  | { t: 'browser-result'; call: string; result: { urls?: string[]; delivery?: string } }
+  | { t: 'browser-error'; call: string; error: WireError }
+  | { t: 'browser-observation'; browser: string; observer: string; observation: BrowserObservationMessage; decision?: string }
+  | { t: 'browser-closed'; browser: string; delivery: string | null; lost: boolean };
+
+/** Every JSON frame header the runner writes to the backend. */
+export type RunnerUpMessage =
+  | { t: 'hello'; role: 'runner'; version: string; contract: ContractLevel[]; manifestVersions: number[] }
+  | { t: 'ready' }
+  | { t: 'heartbeat'; at: number; rss?: number; operations?: number }
+  | { t: 'operation'; operation: OperationSnapshot }
+  | { t: 'chunk'; op: string; n: number }
+  | { t: 'stream-end'; op: string; bytes: number }
+  | { t: 'session'; session: SessionSnapshot }
+  | { t: 'intervention'; intervention: InterventionSnapshot }
+  | { t: 'reply'; rid: number; of: RequestKind; data: JsonValue }
+  | { t: 'error'; rid: number; error: WireError }
+  | {
+      t: 'need-solver';
+      request: string;
+      sourceId: string;
+      sessionId: string;
+      sessionGeneration: number;
+      interventionId: string;
+      url: string;
+      identity: SolverIdentity;
+      wait: WaitClass;
+      deadline?: number;
+      seed?: string;
+    }
+  | { t: 'release-solver'; request: string }
+  | ({ t: 'open-browser' } & BrowserSessionRequest)
+  | { t: 'browser-call'; call: string; browser: string; request: BrowserCall }
+  | { t: 'close-browser'; browser: string }
+  | { t: 'browser-decision'; browser: string; decision: string; abort: boolean };
+
+export type SolverUpMessage =
+  | { t: 'hello'; role: 'solver'; version: string; contract: ContractLevel[] }
+  | { t: 'ready' }
+  | { t: 'heartbeat'; at: number; rss?: number; operations?: number }
+  | { t: 'reply'; rid: number; of: SolverRequestKind; data: JsonValue }
+  | { t: 'error'; rid: number; error: WireError }
+  | { t: 'browser-observation'; browser: string; observer: string; observation: BrowserObservationMessage; decision?: string }
+  | { t: 'browser-lost'; browser: string };
+
+export type SolverDownMessage =
+  | { t: 'welcome'; level: ContractLevel; settings: SolverSettings }
+  | SolverRequestMessage
+  | { t: 'browser-decision'; browser: string; decision: string; abort: boolean };
+
+/** Version of the stderr log line format, independent of the agreed contract level. */
+export const LOG_LINE_VERSION = 1 as const;
+/** Severities of a process log line, lowest first. */
+export const LOG_LEVELS = ['trace', 'debug', 'info', 'warn', 'error'] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+/** Runtime context keys the backend accepts; any other key is discarded. Sources never set them. */
+export const LOG_CONTEXT_KEYS = ['source', 'op', 'worker', 'wait', 'slot', 'job', 'check', 'intervention'] as const;
+export type LogContextKey = (typeof LOG_CONTEXT_KEYS)[number];
+/** Most tags one log line carries. */
+export const LOG_TAGS_MAX = 8;
+/** Longest message of one log line, in characters. */
+export const LOG_MESSAGE_MAX = 16 * 1024;
+/** Format of a tag or context key: a lowercase letter, then lowercase letters, digits or hyphens. */
+export const LOG_KEY_PATTERN = '^[a-z][a-z0-9-]{0,31}$';
+/** Longest tag value, in characters. */
+export const LOG_TAG_VALUE_MAX = 64;
+/** Longest context value, in characters. */
+export const LOG_CONTEXT_VALUE_MAX = 200;
+
+/**
+ * One structured record a process writes to stderr, one JSON object per line. Never a protocol
+ * frame: the backend owns origin and process label, `ctx` comes only from the runtime and `tags`
+ * from the source.
+ */
+export interface ProcessLogLine {
+  v: typeof LOG_LINE_VERSION;
+  t: string;
+  l: LogLevel;
+  m: string;
+  ctx?: Partial<Record<LogContextKey, string>>;
+  tags?: Record<string, string>;
+}

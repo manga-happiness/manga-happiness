@@ -1,0 +1,157 @@
+@if (entry.busy() && !entry.data()) {
+  <p role="status">{{ 'library.loading' | translate }}</p>
+}
+@if (entry.error()) {
+  <div class="notice error" role="alert">
+    {{ entry.error() | translate }}
+    <button type="button" class="text-button ml-2" [disabled]="entry.busy()" (click)="entry.load()">
+      {{ 'library.retry' | translate }}
+    </button>
+  </div>
+}
+@if (entry.updated()) {
+  <p role="status">{{ 'catalog.updated' | translate }}</p>
+}
+@if (entry.revalidatingChapters()) {
+  <p role="status">{{ 'catalog.refreshingChapters' | translate }}</p>
+}
+@if (entry.coverRefreshing()) {
+  <p role="status">{{ 'library.refreshingCover' | translate }}</p>
+} @else if (entry.coverUpdated()) {
+  <p role="status">{{ 'library.coverUpdated' | translate }}</p>
+}
+@if (entry.coverError()) {
+  <div class="notice error" role="alert">
+    {{ 'library.coverRefreshFailed' | translate }} {{ entry.coverError() | translate }}
+    <button type="button" class="text-button ml-2" [disabled]="entry.busy() || entry.coverRefreshing()" (click)="entry.refreshCover()">
+      {{ 'library.retry' | translate }}
+    </button>
+  </div>
+}
+@if (entry.data(); as details) {
+  @if (details.manga.sourceId === 'unknown') {
+    <p class="notice">{{ 'migration.detachedHelp' | translate }}</p>
+  }
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+    <button
+      type="button"
+      class="button subtle"
+      [attr.aria-label]="(fromSearch() ? 'search.text11' : libraryBackLabel()) | translate"
+      (click)="back()"
+    >
+      <svg lucideArrowLeft class="size-4 shrink-0" aria-hidden="true"></svg>
+      {{ 'library.workBack' | translate }}
+    </button>
+    @if (workActions().length) {
+      <div>
+        <button
+          type="button"
+          class="button subtle"
+          aria-haspopup="menu"
+          [attr.aria-expanded]="!!workMenu.visible"
+          [attr.aria-controls]="workMenu.visible ? 'library-work-actions_list' : null"
+          (click)="workMenu.toggle($event)"
+        >
+          <svg lucideEllipsis class="size-4 shrink-0" aria-hidden="true"></svg>
+          {{ 'library.workActions' | translate }}
+        </button>
+        <p-tieredmenu
+          #workMenu
+          id="library-work-actions"
+          [model]="workActions()"
+          [popup]="true"
+          appendTo="body"
+          [ariaLabel]="'library.workActions' | translate"
+        />
+      </div>
+    }
+  </div>
+  @if (personalError(); as reason) {
+    <div class="notice error mb-4" role="alert">
+      {{ reason | translate }}
+      <button type="button" class="text-button ml-2" [disabled]="personalBusy()" (click)="retryPersonal()">
+        {{ 'library.retry' | translate }}
+      </button>
+    </div>
+  }
+  @if (removalError(); as reason) {
+    <div class="notice error mb-4" role="alert">{{ reason | translate }}</div>
+  }
+  @if (migrationOpen()) {
+    <app-library-migration [data]="details" (confirmed)="migrated($event)" (cancelled)="migrationOpen.set(false)" />
+  }
+  <app-manga-details
+    [data]="details"
+    [loading]="entry.busy()"
+    [refreshing]="entry.refreshingPart()"
+    [removable]="true"
+    [showActions]="false"
+    [sourceEnabled]="details.manga.sourceId !== 'unknown'"
+    [backLabel]="fromSearch() ? 'search.text11' : libraryBackLabel()"
+    [readerParams]="originParams()"
+    [submitting]="downloads.submitting()"
+    [sent]="downloads.sent()"
+    [downloadError]="downloads.error()"
+    [coverRefresh]="curator() && details.manga.sourceId !== 'unknown'"
+    [editable]="curator()"
+    [syncOnOpen]="true"
+    [coverRefreshing]="entry.coverRefreshing()"
+    (back)="back()"
+    (remove)="entry.remove()"
+    (refresh)="entry.refresh($event)"
+    (refreshCover)="entry.refreshCover()"
+    (download)="downloads.submit(details.manga, $event)"
+  >
+    <ng-container ngProjectAs="[workCategories]">
+      @if (details.manga.libraryId; as libraryId) {
+        <app-work-categories
+          [libraryId]="libraryId"
+          [assigned]="details.manga.categories ?? []"
+          [editable]="curator()"
+          (saved)="categoriesSaved($event)"
+        />
+        @if (personalMembership(); as membership) {
+          @if (membership.included) {
+            <app-work-categories
+              [libraryId]="libraryId"
+              [assigned]="membership.categoryIds"
+              [personal]="true"
+              [editable]="true"
+              (saved)="personalCategoriesSaved($event)"
+            />
+          }
+        }
+        <app-work-nsfw
+          [libraryId]="libraryId"
+          [classification]="details.manga.nsfwClassification ?? 'INHERIT'"
+          [nsfw]="details.manga.nsfw === true"
+          [editable]="curator()"
+          (saved)="nsfwSaved($event.classification, $event.nsfw)"
+          (stale)="entry.load()"
+        />
+        @if (personalMembership(); as membership) {
+          <button
+            type="button"
+            class="button subtle personal-library-action"
+            [disabled]="personalBusy() || removing()"
+            (click)="togglePersonal()"
+          >
+            {{ (membership.included ? 'library.removePersonal' : 'library.addPersonal') | translate }}
+          </button>
+        }
+      }
+    </ng-container>
+    <ng-container ngProjectAs="[workCheck]">
+      @if (details.manga.libraryId; as libraryId) {
+        @if (curator() && details.manga.sourceId !== 'unknown') {
+          <app-work-check-schedule [libraryId]="libraryId" [editable]="admin()" />
+        }
+      }
+    </ng-container>
+  </app-manga-details>
+} @else if (!entry.busy()) {
+  @if (curator()) {
+    <a routerLink="/sources/search">{{ 'library.search' | translate }}</a>
+  }
+  <a [routerLink]="libraryRoute()">{{ libraryBackLabel() | translate }}</a>
+}

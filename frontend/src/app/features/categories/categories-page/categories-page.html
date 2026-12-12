@@ -1,0 +1,7 @@
+<div class="page-heading">
+  <div>
+    <h1>{{ (personal ? 'categories.personalTitle' : 'categories.pageTitle') | translate }}</h1>
+    <p>{{ (personal ? 'categories.personalDescription' : 'categories.pageDescription') | translate }}</p>
+  </div>
+</div>
+<app-category-manager [personal]="personal" />

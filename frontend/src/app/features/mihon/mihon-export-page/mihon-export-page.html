@@ -1,0 +1,38 @@
+<header class="mb-6">
+  <p class="eyebrow">{{ 'mihon.eyebrowPersonal' | translate }}</p>
+  <h1>{{ 'mihon.export.title' | translate }}</h1>
+  <p class="muted">{{ 'mihon.export.description' | translate }}</p>
+</header>
+@if (error(); as message) {
+  <p class="notice error" role="alert">{{ message | translate }}</p>
+} @else if (items() === null) {
+  <p role="status">{{ 'mihon.export.loading' | translate }}</p>
+} @else {
+  <section class="panel" aria-labelledby="mihon-export-summary">
+    <h2 id="mihon-export-summary" class="mb-3">{{ 'mihon.export.summaryTitle' | translate }}</h2>
+    <p>{{ 'mihon.export.exportable' | translate: { count: (exportable().length | uiNumber) } }}</p>
+    @if (omittedChapters()) {
+      <p class="muted text-sm">{{ 'mihon.export.omittedChapters' | translate: { count: (omittedChapters() | uiNumber) } }}</p>
+    }
+    @if (excluded().length) {
+      <app-chapter-status-filter [(selected)]="statuses.selected" [feedback]="statuses" />
+      <h3 class="mt-4 mb-2">{{ 'mihon.export.excludedTitle' | translate: { count: (excluded().length | uiNumber) } }}</h3>
+      <ul class="m-0 list-none p-0 grid gap-1 text-sm" [attr.aria-label]="'mihon.export.excludedLabel' | translate">
+        @for (item of statuses.matches(); track item.libraryId) {
+          <li>{{ item.title }} · {{ 'mihon.export.reason.' + item.reason | translate }}</li>
+        }
+      </ul>
+    }
+    <div class="mt-4 flex flex-wrap gap-3">
+      @if (exportable().length) {
+        <a class="button primary" [href]="api.exportFile" download="manga-happiness.tachibk">
+          <svg lucideDownload class="size-4" aria-hidden="true"></svg>
+          {{ 'mihon.export.download' | translate }}
+        </a>
+      } @else {
+        <p class="muted" role="status">{{ 'mihon.export.nothing' | translate }}</p>
+      }
+      <a class="text-button" routerLink="/my-library">{{ 'mihon.report.back' | translate }}</a>
+    </div>
+  </section>
+}

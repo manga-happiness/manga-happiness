@@ -1,0 +1,31 @@
+fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+fieldset:disabled {
+  opacity: 0.55;
+}
+
+legend {
+  font-size: 12px;
+  font-weight: 650;
+  margin-bottom: 8px;
+  padding: 0;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.choice input[type='radio'] {
+  accent-color: #58774a;
+  width: 16px;
+  height: 16px;
+}

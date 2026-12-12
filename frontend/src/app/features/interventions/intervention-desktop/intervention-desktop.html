@@ -1,0 +1,15 @@
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">{{ 'browser.text01' | translate }}</p>
+    <h1>{{ 'browser.text02' | translate }}</h1>
+    <p>{{ 'browser.text03' | translate }}</p>
+  </div>
+  <a class="button subtle" [routerLink]="['/interventions', id()]">
+    {{ 'browser.text04' | translate }}
+  </a>
+</div>
+<p role="status" class="notice">{{ status() | translate }}</p>
+<div #screen class="verification-screen" role="group" [attr.aria-label]="'browser.text05' | translate"></div>
+<p class="browser-help">
+  {{ 'browser.text06' | translate }}
+</p>

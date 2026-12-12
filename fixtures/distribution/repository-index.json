@@ -1,0 +1,32 @@
+{
+  "indexVersion": 1,
+  "name": " Distribution fixture ",
+  "sources": [
+    {
+      "manifest": {
+        "manifestVersion": 1,
+        "id": "9223372036854775807",
+        "name": "Fixture source",
+        "language": "pt-BR",
+        "version": "9007199254740993.0.0-rc.1+fixture",
+        "entrypoint": "lib/index.mjs",
+        "nsfw": true,
+        "capabilities": {
+          "popular": true,
+          "latestUpdates": false,
+          "filters": false,
+          "dynamicFilters": false,
+          "preferences": false,
+          "browserVerification": false,
+          "imageUrlResolution": false
+        }
+      },
+      "package": {
+        "packageVersion": 1,
+        "url": "https://example.test/catalog/package.tar.gz",
+        "bytes": 512,
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    }
+  ]
+}

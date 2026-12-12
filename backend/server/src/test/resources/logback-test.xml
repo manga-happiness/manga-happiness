@@ -1,0 +1,13 @@
+<configuration>
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{HH:mm:ss.SSS} %5level %logger{36} : %msg%n</pattern>
+    </encoder>
+  </appender>
+  <!-- Records the log screen tests write and read back from the in-memory buffer. -->
+  <logger name="app.mangahappiness.test" level="INFO"/>
+  <logger name="app.mangahappiness.process" level="WARN"/>
+  <root level="ERROR">
+    <appender-ref ref="CONSOLE"/>
+  </root>
+</configuration>

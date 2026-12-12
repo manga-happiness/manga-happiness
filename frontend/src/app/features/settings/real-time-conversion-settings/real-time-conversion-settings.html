@@ -1,0 +1,200 @@
+<app-settings-section
+  class="real-time-conversion"
+  headingId="real-time-conversion-title"
+  [heading]="'realTimeConversion.title' | translate"
+  [description]="'realTimeConversion.description' | translate"
+>
+  <p-button
+    sectionActions
+    type="button"
+    [label]="'realTimeConversion.add' | translate"
+    [disabled]="!loaded() || busy()"
+    (onClick)="add()"
+  />
+
+  @if (error()) {
+    <div class="notice error" role="alert" data-real-time="error">
+      {{ error() | translate }}
+      @if (!loaded()) {
+        <button type="button" class="text-button ml-2" (click)="load()">{{ 'realTimeConversion.retry' | translate }}</button>
+      }
+    </div>
+  }
+  @if (saved()) {
+    <p class="notice success" role="status">{{ 'realTimeConversion.saved' | translate }}</p>
+  }
+
+  @if (loaded()) {
+    <div class="field narrow mb-0">
+      <label for="real-time-conversion-slots">{{ 'realTimeConversion.slots' | translate }}</label>
+      <p-inputnumber
+        inputId="real-time-conversion-slots"
+        [min]="slotsMin"
+        [max]="maxSlots()"
+        [useGrouping]="false"
+        [fluid]="true"
+        [disabled]="busy()"
+        ariaDescribedBy="real-time-conversion-slots-hint"
+        [ngModel]="slots()"
+        (ngModelChange)="slotLimit($event)"
+      />
+      <small id="real-time-conversion-slots-hint" class="muted">
+        {{ 'realTimeConversion.slotsHint' | translate: { min: slotsMin, max: maxSlots() } }}
+      </small>
+      @if (!slotsValid()) {
+        <small class="field-error" role="alert">
+          {{ 'realTimeConversion.slotsInvalid' | translate: { min: slotsMin, max: maxSlots() } }}
+        </small>
+      }
+    </div>
+
+    <label class="flex items-start gap-2">
+      <input
+        #opdsArchives
+        type="checkbox"
+        data-real-time="opds-archives"
+        [checked]="convertOpdsArchives()"
+        [disabled]="busy()"
+        (change)="archives(opdsArchives)"
+      />
+      <span class="grid gap-1">
+        {{ 'realTimeConversion.convertOpdsArchives' | translate }}
+        <small class="muted">{{ 'realTimeConversion.convertOpdsArchivesHint' | translate }}</small>
+      </span>
+    </label>
+
+    <h3 class="text-base">{{ 'realTimeConversion.rules' | translate }}</h3>
+    <p class="muted m-0">{{ 'realTimeConversion.orderHelp' | translate }}</p>
+    @if (!drafts().length) {
+      <p class="muted m-0" data-real-time="empty">{{ 'realTimeConversion.empty' | translate }}</p>
+    }
+  }
+
+  <div class="rule-list" cdkDropList [cdkDropListData]="drafts()" (cdkDropListDropped)="drop($event)">
+    @for (row of drafts(); track row.key; let index = $index) {
+      <fieldset class="panel rule-entry" cdkDrag [cdkDragDisabled]="busy()" [disabled]="busy()" [attr.aria-labelledby]="row.key + '-title'">
+        <div class="flex flex-wrap items-center gap-2">
+          <span cdkDragHandle class="cursor-grab select-none px-1" aria-hidden="true"><svg lucideGripVertical class="size-4"></svg></span>
+          <h4 class="m-0 mr-auto text-sm" [id]="row.key + '-title'">
+            {{ 'realTimeConversion.rule' | translate: { position: index + 1 } }}
+          </h4>
+          <p-button
+            type="button"
+            severity="secondary"
+            [outlined]="true"
+            [label]="'realTimeConversion.up' | translate"
+            [disabled]="busy() || index === 0"
+            (onClick)="move(index, index - 1)"
+          />
+          <p-button
+            type="button"
+            severity="secondary"
+            [outlined]="true"
+            [label]="'realTimeConversion.down' | translate"
+            [disabled]="busy() || index === drafts().length - 1"
+            (onClick)="move(index, index + 1)"
+          />
+          <p-button
+            type="button"
+            severity="danger"
+            [label]="'realTimeConversion.remove' | translate"
+            [disabled]="busy()"
+            (onClick)="remove(row, index)"
+          />
+        </div>
+
+        @if (row.unused && row.enabled && !changed()) {
+          <p class="notice warning m-0" role="note" data-real-time="unused">{{ 'realTimeConversion.unused' | translate }}</p>
+        }
+
+        <label class="flex items-center gap-2">
+          <input #enabled type="checkbox" [checked]="row.enabled" (change)="update(row.key, { enabled: enabled.checked })" />
+          {{ 'realTimeConversion.enabled' | translate }}
+        </label>
+
+        <fieldset class="rule-consumers">
+          <legend>{{ 'realTimeConversion.consumers' | translate }}</legend>
+          <label class="flex items-center gap-2">
+            <input #all type="checkbox" [checked]="coversAll(row)" (change)="allConsumers(row.key, all.checked)" />
+            {{ 'realTimeConversion.allConsumers' | translate }}
+          </label>
+          @for (consumer of consumers; track consumer) {
+            <label class="flex items-center gap-2">
+              <input
+                #consumerBox
+                type="checkbox"
+                [checked]="row.consumers.includes(consumer)"
+                (change)="toggleConsumer(row.key, consumer, consumerBox.checked)"
+              />
+              {{ 'realTimeConversion.consumerNames.' + consumer | translate }}
+            </label>
+          }
+          <small class="muted basis-full">{{ 'realTimeConversion.allConsumersHint' | translate }}</small>
+        </fieldset>
+
+        <div class="grid max-w-md gap-3">
+          <div class="field mb-0">
+            <label [for]="row.key + '-origin'">{{ 'realTimeConversion.origin' | translate }}</label>
+            <p-select
+              [inputId]="row.key + '-origin'"
+              [options]="origins()"
+              optionLabel="label"
+              optionValue="value"
+              [fluid]="true"
+              [disabled]="busy()"
+              [ngModel]="row.origin"
+              (ngModelChange)="update(row.key, { origin: $event })"
+            >
+              <ng-template #dropdownicon><svg lucideChevronDown class="size-4" aria-hidden="true"></svg></ng-template>
+            </p-select>
+          </div>
+          <div class="field mb-0">
+            <label [for]="row.key + '-target'">{{ 'realTimeConversion.target' | translate }}</label>
+            <p-select
+              [inputId]="row.key + '-target'"
+              [options]="targets()"
+              optionLabel="label"
+              optionValue="value"
+              [fluid]="true"
+              [disabled]="busy()"
+              [ngModel]="row.format"
+              (ngModelChange)="target(row.key, $event)"
+            >
+              <ng-template #dropdownicon><svg lucideChevronDown class="size-4" aria-hidden="true"></svg></ng-template>
+            </p-select>
+          </div>
+          <div class="field mb-0">
+            <label [for]="row.key + '-quality'">{{ 'imageConversion.quality' | translate }}</label>
+            <p-inputnumber
+              [inputId]="row.key + '-quality'"
+              [min]="qualityRange.min"
+              [max]="qualityRange.max"
+              [useGrouping]="false"
+              [fluid]="true"
+              [disabled]="busy() || !takesQuality(row)"
+              [ariaDescribedBy]="row.key + '-quality-help'"
+              [ngModel]="row.quality"
+              (ngModelChange)="update(row.key, { quality: $event })"
+            />
+            @if (!qualityValid(row)) {
+              <small class="field-error" role="alert">
+                {{ 'imageConversion.qualityInvalid' | translate: { min: qualityRange.min, max: qualityRange.max } }}
+              </small>
+            }
+            <app-image-encoding-notes [helpId]="row.key + '-quality-help'" [format]="row.format" />
+          </div>
+          <div class="field mb-0">
+            <app-image-source-formats
+              [fieldId]="row.key + '-source-formats'"
+              [target]="row.format"
+              [locked]="busy()"
+              [selected]="row.sourceFormats"
+              (selectedChange)="filter(row.key, $event)"
+            />
+          </div>
+        </div>
+      </fieldset>
+    }
+  </div>
+</app-settings-section>
+<app-save-bar [busy]="busy()" [disabled]="!loaded()" (save)="save()" />

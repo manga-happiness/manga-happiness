@@ -1,0 +1,317 @@
+import { randomUUID } from 'node:crypto';
+import type { Readable } from 'node:stream';
+import { CONTRACT_LEVELS, validateMessage } from '@manga-happiness/runtime-protocol';
+import type {
+  BrowserCall,
+  ContractLevel,
+  SolverIdentity,
+  SolverDownMessage,
+  SolverRequestMessage,
+  SolverSettings,
+  SolverUpMessage,
+} from '@manga-happiness/runtime-protocol';
+import {
+  FlareSolverrClient,
+  InMemorySessionStore,
+  networkKeyForProxy,
+  PlaywrightBrowserController,
+  SessionManager,
+} from '@manga-happiness/source-runtime';
+import type { RuntimeBrowser, RuntimeSession } from '@manga-happiness/source-runtime';
+import { FrameDecoder } from '../stdio/frame-decoder.js';
+import type { ProtocolOutput } from '../stdio/protocol-output.js';
+import { DeliveryFiles } from '../../infrastructure/deliveries/delivery-files.js';
+import { runtimeIdentity } from '../../infrastructure/relay/proxy-identity.js';
+import { VirtualDisplay } from '../../infrastructure/display/virtual-display.js';
+import { publicError } from '../../domain/services/public-error.js';
+import { RunnerError } from '../../domain/models/runtime/runner-error.js';
+
+interface OpenBrowser {
+  handle: RuntimeBrowser;
+  controller: PlaywrightBrowserController;
+  display?: VirtualDisplay;
+  observers: Map<string, () => void>;
+}
+
+/** How long a held browser request waits for the source's decision before it continues. */
+const DECISION_TIMEOUT_MS = 5000;
+
+/**
+ * The solver process: FlareSolverr, Chromium, the virtual display and human recovery. It never
+ * loads source code; the backend relays the runner's page calls to it, and cookies come in and go
+ * out only as one-use delivery files of the runtime volume.
+ */
+export class SolverHost {
+  private readonly decoder = new FrameDecoder();
+  private readonly deliveries: DeliveryFiles;
+  private readonly sessions = new SessionManager(new InMemorySessionStore());
+  private level?: ContractLevel;
+  private settings?: SolverSettings;
+  private browsers = new Map<string, OpenBrowser>();
+  private decisions = new Map<string, (abort: boolean) => void>();
+  private heartbeat?: ReturnType<typeof setInterval>;
+  private ended = false;
+
+  constructor(
+    private readonly options: {
+      input: Readable;
+      output: ProtocolOutput;
+      version: string;
+      runtimeDirectory: string;
+      log: (line: string) => void;
+      exit: (code: number) => void;
+      /** Runs Chromium without a window when no display is needed (tests, collection). */
+      headless?: boolean;
+    },
+  ) {
+    this.deliveries = new DeliveryFiles(options.runtimeDirectory);
+  }
+
+  start(): void {
+    this.options.input.on('data', (data: Buffer) => this.receive(data));
+    this.options.input.on('end', () => void this.end(0));
+    this.options.input.on('error', () => void this.end(1));
+    this.send({ t: 'hello', role: 'solver', version: this.options.version, contract: [...CONTRACT_LEVELS] });
+  }
+
+  private receive(data: Buffer): void {
+    let frames: unknown[];
+
+    try {
+      frames = this.decoder.push(data);
+    } catch {
+      this.options.log('Backend frame outside the protocol format; ending the solver');
+      void this.end(1);
+
+      return;
+    }
+
+    for (const frame of frames) {
+      let message: SolverDownMessage;
+
+      try {
+        message = validateMessage<SolverDownMessage>(this.level ?? CONTRACT_LEVELS[0], 'solver', 'down', frame);
+      } catch {
+        this.options.log('Backend message outside the agreed contract was refused');
+
+        if (!this.level) {
+          void this.end(1);
+
+          return;
+        }
+
+        continue;
+      }
+
+      if (message.t === 'welcome') {
+        this.level = message.level;
+        this.settings = message.settings;
+        this.heartbeat = setInterval(
+          () => this.send({ t: 'heartbeat', at: Date.now(), rss: process.memoryUsage.rss(), operations: this.browsers.size }),
+          1000,
+        );
+        this.send({ t: 'ready' });
+      } else if (message.t === 'browser-decision') {
+        this.decisions.get(message.decision)?.(message.abort);
+      } else if (this.level) {
+        void this.request(message);
+      }
+    }
+  }
+
+  private async request(message: SolverRequestMessage): Promise<void> {
+    try {
+      const data = await this.answer(message);
+
+      this.send({ t: 'reply', rid: message.rid, of: message.of, data });
+    } catch (error) {
+      this.send({ t: 'error', rid: message.rid, error: publicError(error) });
+    }
+  }
+
+  private async answer(message: SolverRequestMessage) {
+    switch (message.of) {
+      case 'solve':
+        return this.solve(message);
+      case 'open-browser':
+        return this.open(message);
+      case 'browser':
+        return this.call(message.browser, message.request);
+      case 'close-browser':
+        return this.close(message.browser, message.collectCookies);
+    }
+  }
+
+  private async session(sourceId: string, solverIdentity: SolverIdentity, seed?: string): Promise<RuntimeSession> {
+    const identity = runtimeIdentity(solverIdentity);
+    const session = await this.sessions.open(
+      { sourceId, accountId: 'solver', networkKey: networkKeyForProxy(identity.proxy) },
+      { identity },
+    );
+
+    if (seed) {
+      await session.installConfiguration(identity, await this.deliveries.take(seed), { preserveCookies: false, advanceGeneration: false });
+    }
+
+    return session;
+  }
+
+  private async solve(message: Extract<SolverRequestMessage, { of: 'solve' }>) {
+    if (!this.settings?.flareSolverrUrl) {
+      throw new RunnerError('CHALLENGE_SOLVER_UNAVAILABLE', 503, 'No FlareSolverr address is configured');
+    }
+
+    const session = await this.session(message.sourceId, message.identity, message.seed);
+    const solver = new FlareSolverrClient({
+      endpoint: this.settings.flareSolverrUrl,
+      networkKey: session.scope.networkKey,
+      timeoutMs: Math.min(this.settings.flareSolverrTimeoutMs, message.timeoutMs),
+    });
+    const result = await solver.solve(session, { interventionId: 'solver', url: message.url, timeoutMs: message.timeoutMs });
+
+    return { userAgent: result.userAgent, delivery: await this.deliveries.write(result.cookies) };
+  }
+
+  private async open(message: Extract<SolverRequestMessage, { of: 'open-browser' }>) {
+    const session = await this.session(message.sourceId, message.identity, message.seed);
+    const display = message.human
+      ? await VirtualDisplay.start(this.options.runtimeDirectory, message.browser, this.options.log)
+      : undefined;
+
+    if (display) {
+      process.env.DISPLAY = display.display;
+    }
+
+    // A disposable profile: the runner's CookieJar is authoritative and seeds every browser.
+    const controller = new PlaywrightBrowserController({ headless: this.options.headless ?? !display });
+
+    try {
+      const handle = await controller.open(session, AbortSignal.timeout(60000));
+
+      this.browsers.set(message.browser, { handle, controller, observers: new Map(), ...(display ? { display } : {}) });
+      handle.onLost(() => {
+        if (this.browsers.delete(message.browser)) {
+          void display?.stop();
+          this.send({ t: 'browser-lost', browser: message.browser });
+        }
+      });
+
+      return { browser: message.browser, vnc: Boolean(display) };
+    } catch (error) {
+      await display?.stop();
+
+      throw error;
+    }
+  }
+
+  private async call(id: string, call: BrowserCall) {
+    const browser = this.browsers.get(id);
+
+    if (!browser) {
+      throw new RunnerError('BROWSER_LOST', 409, 'The browser is no longer open');
+    }
+
+    const page = browser.handle.page;
+
+    switch (call.action) {
+      case 'goto':
+        await page.goto(call.url);
+
+        return {};
+      case 'imageUrls':
+        return { urls: await page.imageUrls() };
+      case 'observeResources':
+        browser.observers.set(
+          call.observer,
+          (
+            page.observeResources as unknown as (
+              listener: (resource: { url: string; resourceType: string }) => Promise<boolean>,
+            ) => () => void
+          ).call(page, (resource) => this.decide(id, call.observer, resource)),
+        );
+
+        return {};
+      case 'observeResponses':
+        if (!page.observeResponses) {
+          throw new RunnerError('UNSUPPORTED_CAPABILITY', 422, 'Response observation is unavailable');
+        }
+
+        browser.observers.set(
+          call.observer,
+          page.observeResponses(call.filter, (response) =>
+            this.send({ t: 'browser-observation', browser: id, observer: call.observer, observation: { kind: 'response', ...response } }),
+          ),
+        );
+
+        return {};
+      case 'unobserve':
+        browser.observers.get(call.observer)?.();
+        browser.observers.delete(call.observer);
+
+        return {};
+      case 'cookies':
+        return { delivery: await this.deliveries.write(await browser.handle.cookies()) };
+    }
+  }
+
+  /** Holds a browser request until the source decides through the backend, or the wait ends. */
+  private decide(browser: string, observer: string, resource: { url: string; resourceType: string }): Promise<boolean> {
+    const decision = randomUUID();
+
+    return new Promise<boolean>((done) => {
+      const timer = setTimeout(() => finish(false), DECISION_TIMEOUT_MS);
+      const finish = (abort: boolean) => {
+        clearTimeout(timer);
+        this.decisions.delete(decision);
+        done(abort);
+      };
+
+      this.decisions.set(decision, finish);
+      this.send({ t: 'browser-observation', browser, observer, observation: { kind: 'resource', ...resource }, decision });
+    });
+  }
+
+  private async close(id: string, collectCookies: boolean) {
+    const browser = this.browsers.get(id);
+
+    this.browsers.delete(id);
+
+    if (!browser) {
+      return { browser: id, delivery: null };
+    }
+
+    try {
+      const delivery = collectCookies ? await this.deliveries.write(await browser.handle.cookies()) : null;
+
+      return { browser: id, delivery };
+    } finally {
+      for (const stop of browser.observers.values()) {
+        stop();
+      }
+
+      await browser.handle.close().catch(() => {});
+      await browser.display?.stop();
+    }
+  }
+
+  private send(message: SolverUpMessage): void {
+    if (!this.ended) {
+      this.options.output.send(message);
+    }
+  }
+
+  private async end(code: number): Promise<void> {
+    if (this.ended) {
+      return;
+    }
+
+    this.ended = true;
+    clearInterval(this.heartbeat);
+
+    for (const id of [...this.browsers.keys()]) {
+      await this.close(id, false).catch(() => {});
+    }
+
+    this.options.exit(code);
+  }
+}

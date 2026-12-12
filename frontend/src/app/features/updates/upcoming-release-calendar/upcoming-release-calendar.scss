@@ -1,0 +1,64 @@
+.calendar-arrow {
+  padding: 0.4rem;
+}
+
+.calendar-day {
+  position: relative;
+  display: grid;
+  min-height: 2.4rem;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+
+.calendar-day[aria-current='date'] {
+  border-color: currentColor;
+  font-weight: 700;
+}
+
+/* Without a selected date, the days the list covers. */
+.calendar-day.calendar-upcoming {
+  font-weight: 700;
+}
+
+.calendar-day[aria-pressed='true'] {
+  background: var(--p-highlight-background);
+  color: var(--p-highlight-color);
+  font-weight: 700;
+}
+
+.calendar-day[aria-pressed='false']:hover,
+.calendar-work:hover {
+  background: var(--p-content-hover-background);
+}
+
+.calendar-markers {
+  position: absolute;
+  bottom: 0.25rem;
+  display: flex;
+  gap: 0.15rem;
+}
+
+.calendar-marker {
+  width: 0.28rem;
+  height: 0.28rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.calendar-cover {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+@media (min-width: 48rem) {
+  .calendar-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+
+  .calendar-releases {
+    max-height: 22rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}

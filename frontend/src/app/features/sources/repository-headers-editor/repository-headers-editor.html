@@ -1,0 +1,71 @@
+<fieldset class="repository-headers">
+  <legend>{{ 'sourceManager.headers' | translate }}</legend>
+  <p class="muted">{{ 'sourceManager.headersHelp' | translate }}</p>
+  @for (header of headers(); track $index; let i = $index) {
+    <div class="repository-header-row">
+      <div class="field">
+        <label [for]="prefix() + '-name-' + i">{{ 'sourceManager.headerName' | translate }}</label>
+        <input
+          [id]="prefix() + '-name-' + i"
+          class="header-name"
+          type="text"
+          autocomplete="off"
+          maxlength="128"
+          [ngModelOptions]="{ standalone: true }"
+          [ngModel]="header.name"
+          (ngModelChange)="patch(i, 'name', $event)"
+          [disabled]="disabled()"
+        />
+      </div>
+      <div class="field">
+        <label [for]="prefix() + '-value-' + i">{{ 'sourceManager.headerValue' | translate }}</label>
+        <p-password
+          [inputId]="prefix() + '-value-' + i"
+          inputStyleClass="header-value"
+          autocomplete="off"
+          [maxlength]="8192"
+          [fluid]="true"
+          [feedback]="false"
+          [toggleMask]="true"
+          [ngModelOptions]="{ standalone: true }"
+          [ngModel]="header.value"
+          (ngModelChange)="patch(i, 'value', $event)"
+          [disabled]="disabled()"
+        >
+          <ng-template #showicon>
+            <button
+              type="button"
+              class="header-mask-toggle"
+              [disabled]="disabled()"
+              [attr.aria-label]="'sourceManager.showHeaderValue' | translate"
+            >
+              <svg lucideEye></svg>
+            </button>
+          </ng-template>
+          <ng-template #hideicon>
+            <button
+              type="button"
+              class="header-mask-toggle"
+              [disabled]="disabled()"
+              [attr.aria-label]="'sourceManager.hideHeaderValue' | translate"
+            >
+              <svg lucideEyeOff></svg>
+            </button>
+          </ng-template>
+        </p-password>
+      </div>
+      <button
+        class="text-button"
+        type="button"
+        [disabled]="disabled()"
+        (click)="remove(i)"
+        [attr.aria-label]="'sourceManager.removeHeaderLabel' | translate: { number: i + 1 }"
+      >
+        {{ 'sourceManager.removeHeader' | translate }}
+      </button>
+    </div>
+  }
+  <button class="button subtle" type="button" [disabled]="disabled() || headers().length >= 32" (click)="add()">
+    {{ 'sourceManager.addHeader' | translate }}
+  </button>
+</fieldset>

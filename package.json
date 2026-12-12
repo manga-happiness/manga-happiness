@@ -1,0 +1,70 @@
+{
+  "name": "manga-happiness",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "npm@12.2.2",
+  "engines": {
+    "node": "26.13.0",
+    "npm": "12.2.2"
+  },
+  "workspaces": [
+    "packages/extractor-sdk",
+    "packages/source-runtime",
+    "packages/source-packages",
+    "packages/source-distribution",
+    "packages/runtime-protocol",
+    "packages/extractor-runner",
+    "packages/extractor-testkit",
+    "frontend"
+  ],
+  "scripts": {
+    "extractor": "node packages/extractor-testkit/dist/composition/cli.js",
+    "verify:style": "node scripts/verify-style-gates.mjs",
+    "architecture:check": "node --test scripts/architecture.test.mjs scripts/frontend-structure.test.mjs scripts/public-api.test.mjs && node scripts/architecture.mjs && node scripts/frontend-structure.mjs && node scripts/public-api.mjs --check",
+    "public-api:sync": "node scripts/public-api.mjs",
+    "public-api:check": "node scripts/public-api.mjs --check",
+    "format": "prettier . --write",
+    "format:check": "prettier . --check",
+    "lint": "eslint . && npm run localization:check",
+    "codestyle:fix": "npm run format && npm run lint:fix && npm run format",
+    "localization:check": "node scripts/localization.mjs",
+    "localization:test": "node --test scripts/localization.test.mjs",
+    "lint:fix": "eslint . --fix",
+    "toolchains:check": "node scripts/check-toolchains.mjs",
+    "build": "npm run toolchains:check && npm run architecture:check && npm run build --workspaces",
+    "test": "npm run build && npm run test --workspaces && npm run runner-release:test && npm run dev-vips:test",
+    "build:workspaces": "npm run build --workspaces",
+    "build:packages": "npm run build --workspace packages",
+    "test:workspaces": "npm run test --workspaces",
+    "test:packages": "npm run test --workspace packages",
+    "package:notices": "node scripts/package-notices.mjs .build/distribution",
+    "package:contracts": "npm run build --workspace @manga-happiness/extractor-sdk --workspace @manga-happiness/source-runtime --workspace @manga-happiness/extractor-testkit && node scripts/package-contracts.mjs",
+    "contracts:check": "npm run package:contracts && node scripts/verify-contract-packages.mjs",
+    "runner-contract:sync": "node scripts/runner-contract.mjs",
+    "runner-contract:check": "node scripts/runner-contract.mjs --check",
+    "frontend:check": "npm run check --workspace @manga-happiness/frontend",
+    "runner-release": "node scripts/runner-release.mjs",
+    "runner-release:test": "node --test scripts/runner-release.test.mjs",
+    "dev-vips:test": "node --test scripts/dev-vips.test.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@stylistic/eslint-plugin": "6.0.1",
+    "@types/node": "26.6.6",
+    "angular-eslint": "22.8.0",
+    "esbuild": "0.28.2",
+    "eslint": "10.15.0",
+    "eslint-config-prettier": "10.1.8",
+    "globals": "17.14.0",
+    "prettier": "3.10.1",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.73.0",
+    "vitest": "5.1.1"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}

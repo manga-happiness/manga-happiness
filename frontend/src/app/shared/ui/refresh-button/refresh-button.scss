@@ -1,0 +1,35 @@
+.results-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #507246;
+  cursor: pointer;
+}
+.results-refresh.compact {
+  width: 22px;
+  height: 22px;
+  padding: 4px;
+  border-radius: 6px;
+}
+.results-refresh.compact svg {
+  width: 14px;
+  height: 14px;
+}
+.results-refresh:hover:not(:disabled) {
+  border-color: var(--line);
+  background: #edf3e7;
+}
+.results-refresh:focus-visible {
+  outline: 2px solid #507246;
+  outline-offset: 2px;
+}
+.results-refresh:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

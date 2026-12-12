@@ -1,0 +1,57 @@
+<section class="transition" aria-live="polite" aria-labelledby="transition-title">
+  <p class="eyebrow">
+    {{ (kind() === 'next' ? 'reader.transition.finished' : 'reader.transition.start') | translate }}
+  </p>
+  <p class="current">{{ current() }}</p>
+  @switch (state()) {
+    @case ('available') {
+      <h2 id="transition-title">
+        {{ (kind() === 'next' ? 'reader.transition.next' : 'reader.transition.previous') | translate }}
+      </h2>
+      <p class="target">{{ target()?.name }}</p>
+      <p class="muted">{{ 'reader.transition.origin.' + target()?.origin | translate }}</p>
+      <div class="mt-6 flex flex-wrap justify-center gap-3">
+        <button type="button" class="button primary" (click)="open()">
+          {{ (kind() === 'next' ? 'reader.transition.continue' : 'reader.transition.openPrevious') | translate }}
+        </button>
+        <button type="button" class="button subtle" (click)="stay.emit()">{{ 'reader.transition.stay' | translate }}</button>
+        <ng-container [ngTemplateOutlet]="commentsLink" />
+      </div>
+    }
+    @case ('unavailable') {
+      <h2 id="transition-title">{{ 'reader.transition.unavailable' | translate }}</h2>
+      <p class="target">{{ target()?.name }}</p>
+      <p class="muted">{{ 'reader.unavailable.' + (target()?.unavailableReason ?? 'UNKNOWN') | translate }}</p>
+      <div class="mt-6 flex flex-wrap justify-center gap-3">
+        <button type="button" class="button subtle" (click)="stay.emit()">{{ 'reader.transition.stay' | translate }}</button>
+        <button type="button" class="button subtle" (click)="leave.emit()">{{ 'reader.transition.backToWork' | translate }}</button>
+        <ng-container [ngTemplateOutlet]="commentsLink" />
+      </div>
+    }
+    @default {
+      <h2 id="transition-title">
+        {{ (kind() === 'next' ? 'reader.transition.noNext' : 'reader.transition.noPrevious') | translate }}
+      </h2>
+      <div class="mt-6 flex flex-wrap justify-center gap-3">
+        <button type="button" class="button primary" (click)="leave.emit()">{{ 'reader.transition.backToWork' | translate }}</button>
+        <button type="button" class="button subtle" (click)="stay.emit()">{{ 'reader.transition.stay' | translate }}</button>
+        <ng-container [ngTemplateOutlet]="commentsLink" />
+      </div>
+    }
+  }
+</section>
+<ng-template #commentsLink>
+  @if (comments(); as url) {
+    <a
+      class="button subtle comments"
+      [href]="url"
+      target="_blank"
+      rel="noopener noreferrer"
+      [title]="'reader.transition.commentsHint' | translate"
+    >
+      <svg lucideMessageCircle class="size-4" aria-hidden="true"></svg>
+      {{ 'reader.transition.comments' | translate }}
+      <svg lucideExternalLink class="size-3.5" aria-hidden="true"></svg>
+    </a>
+  }
+</ng-template>

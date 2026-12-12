@@ -1,0 +1,34 @@
+@if (error(); as reason) {
+  <div class="notice error" role="alert">
+    {{ reason | translate }}
+    <button type="button" class="text-button ml-2" (click)="load()">{{ 'library.retry' | translate }}</button>
+  </div>
+} @else if (!loaded()) {
+  <p role="status">{{ 'library.loading' | translate }}</p>
+}
+@if (loaded()) {
+  <app-settings-section
+    headingId="personal-library-auto-add-title"
+    [heading]="'preferences.personalLibrary.autoAddTitle' | translate"
+    [description]="'preferences.personalLibrary.autoAddDescription' | translate"
+  >
+    <label class="flex items-start gap-2">
+      <input type="checkbox" [checked]="autoAdd()" (change)="setAutoAdd($any($event.target).checked)" />
+      {{ 'preferences.personalLibrary.autoAdd' | translate }}
+    </label>
+  </app-settings-section>
+  <app-settings-section
+    headingId="personal-library-defaults-title"
+    [heading]="'defaultCategories.personalTitle' | translate"
+    [description]="'defaultCategories.personalDescription' | translate"
+  >
+    <div class="max-w-md">
+      <app-category-multi-select
+        [label]="'defaultCategories.personalLabel'"
+        [categories]="categories.categories()"
+        [selected]="defaults() ?? []"
+        (selectedChange)="selectDefaults($event)"
+      />
+    </div>
+  </app-settings-section>
+}

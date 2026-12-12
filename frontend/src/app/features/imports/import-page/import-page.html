@@ -1,0 +1,74 @@
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">{{ 'imports.eyebrow' | translate }}</p>
+    <h1>{{ 'imports.pageTitle' | translate }}</h1>
+    <p>{{ 'imports.pageDescription' | translate }}</p>
+  </div>
+</div>
+@if (imports.error(); as error) {
+  <div class="notice error" role="alert">{{ error.key | translate: error.params }}</div>
+}
+@if (!imports.loaded()) {
+  <p class="muted flex items-center gap-2" role="status">
+    <svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg>
+    {{ 'imports.loading' | translate }}
+  </p>
+} @else {
+  @let current = imports.step();
+  <ol class="steps mb-4 flex flex-wrap gap-2" [attr.aria-label]="'imports.stepsLabel' | translate">
+    @for (step of steps; track step; let index = $index) {
+      <li
+        class="step"
+        [class.current]="current === step"
+        [class.past]="position(current) > index"
+        [attr.aria-current]="current === step ? 'step' : null"
+      >
+        {{ 'imports.step.' + step | translate }}
+      </li>
+    }
+  </ol>
+  @switch (current) {
+    @case ('upload') {
+      <app-import-upload />
+    }
+    @case ('analysis') {
+      <section class="panel">
+        <p class="flex items-center gap-2" role="status">
+          <svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg>
+          {{ 'imports.analyzing' | translate }}
+        </p>
+      </section>
+    }
+    @case ('review') {
+      <app-import-review />
+    }
+    @case ('confirmation') {
+      <section class="panel">
+        <p class="flex items-center gap-2" role="status">
+          <svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg>
+          {{ 'imports.applying' | translate }}
+        </p>
+      </section>
+    }
+    @case ('report') {
+      <app-import-report />
+      <div class="mt-4 flex flex-wrap gap-3">
+        <p-button
+          [label]="'imports.startAnother' | translate"
+          [loading]="imports.busy()"
+          [disabled]="imports.busy()"
+          (onClick)="imports.newImport()"
+        >
+          <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+        </p-button>
+      </div>
+    }
+  }
+  @if ((current === 'upload' && imports.uploadSession()) || current === 'review') {
+    <div class="mt-4">
+      <button type="button" class="text-button danger" [disabled]="imports.busy()" (click)="discard()">
+        {{ 'imports.discard' | translate }}
+      </button>
+    </div>
+  }
+}

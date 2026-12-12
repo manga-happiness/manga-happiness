@@ -1,0 +1,31 @@
+.reader-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 24px;
+  color: #25352c;
+  background: #fff;
+  box-shadow: 0 18px 50px #0008;
+}
+
+.reader-dialog::backdrop {
+  background: #0009;
+}
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+}
+
+.icon-button:hover,
+.icon-button:focus-visible {
+  background: #eef2e6;
+}

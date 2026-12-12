@@ -1,0 +1,51 @@
+<section class="grid gap-3">
+  <h3>{{ 'proxies.sourceTitle' | translate }}</h3>
+  @if (error()) {
+    <p class="notice error" role="alert">{{ error() | translate }}</p>
+  }
+  @if (saved(); as config) {
+    @if (admin()) {
+      <div class="field">
+        <label for="source-proxy-mode">{{ 'proxies.mode' | translate }}</label>
+        <select id="source-proxy-mode" [disabled]="busy()" [ngModel]="mode()" (ngModelChange)="mode.set($event)">
+          @for (option of modes; track option) {
+            <option [value]="option">{{ 'proxies.modes.' + option | translate }}</option>
+          }
+        </select>
+      </div>
+    } @else {
+      <p>{{ 'proxies.modes.' + mode() | translate }}</p>
+    }
+    @if (mode() === 'INHERIT') {
+      @if (config.inheritedProxyName; as name) {
+        <p>{{ 'proxies.inherited' | translate: { name } }}</p>
+      } @else {
+        <p>{{ 'proxies.direct' | translate }}</p>
+      }
+    } @else {
+      <p class="muted">{{ 'proxies.solverWarning' | translate }}</p>
+    }
+    @if (mode() === 'OVERRIDE') {
+      @if (config.credentialMissing) {
+        <p>{{ 'proxies.credentialMissing' | translate }}</p>
+      }
+      @if (admin()) {
+        <app-proxy-fields
+          fieldId="source-proxy"
+          [sourceId]="sourceId()"
+          [hasCredential]="config.hasCredential"
+          [disabled]="busy()"
+          [draft]="draft()"
+          (draftChange)="draft.set($event)"
+        />
+      } @else {
+        <p>{{ config.address }}</p>
+      }
+    }
+    @if (admin()) {
+      <p-button type="button" [label]="'proxies.save' | translate" [disabled]="busy()" [loading]="busy()" (onClick)="save()">
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+    }
+  }
+</section>

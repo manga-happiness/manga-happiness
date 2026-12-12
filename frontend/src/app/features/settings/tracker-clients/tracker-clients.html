@@ -1,0 +1,158 @@
+<app-settings-section
+  headingId="tracker-clients-title"
+  [heading]="'trackerClients.title' | translate"
+  [description]="'trackerClients.description' | translate"
+>
+  @if (trackers.loadError(); as error) {
+    <div class="notice error mt-4" role="alert">
+      {{ 'trackerClients.loadError' | translate: { reason: (error | translate) } }}
+      <button type="button" class="text-button ml-2" (click)="trackers.load()">{{ 'trackerClients.retry' | translate }}</button>
+    </div>
+  }
+  <p-accordion class="mt-5 block" [multiple]="true">
+    @for (client of trackers.clients(); track client.provider) {
+      @let draft = drafts()[client.provider];
+      @let busy = trackers.busy().has(client.provider);
+      @let notice = trackers.notices().get(client.provider);
+      @if (draft) {
+        <p-accordion-panel [value]="client.provider">
+          <p-accordion-header>
+            <span class="heading">
+              <span [id]="'client-' + client.provider" class="name">{{ client.name }}</span>
+              <p-tag
+                [severity]="!client.required ? 'info' : client.clientId ? 'success' : 'secondary'"
+                [value]="
+                  (!client.required
+                    ? 'trackerClients.notRequired'
+                    : client.clientId
+                      ? 'trackerClients.configured'
+                      : 'trackerClients.notConfigured'
+                  ) | translate
+                "
+              />
+            </span>
+          </p-accordion-header>
+          <p-accordion-content>
+            @if (!client.required) {
+              <p class="client m-0">{{ 'trackerClients.noServerConfig' | translate: { provider: client.name } }}</p>
+            } @else {
+              <form class="client grid gap-4" [attr.aria-labelledby]="'client-' + client.provider">
+                <div class="field">
+                  <span class="label" [id]="'redirects-' + client.provider">{{ 'trackerClients.redirects' | translate }}</span>
+                  <span class="hint">{{ 'trackerClients.redirectHelp' | translate }}</span>
+                  @if (client.provider === 'anilist') {
+                    <span class="hint">{{ 'trackerClients.singleRedirect' | translate }}</span>
+                  }
+                  <ul class="redirects mt-2" [attr.aria-labelledby]="'redirects-' + client.provider">
+                    @for (redirect of redirects(client.provider); track redirect.url) {
+                      <li>
+                        <code>{{ redirect.url }}</code>
+                        @for (kind of redirect.kinds; track kind) {
+                          <span class="origin">{{ 'trackerClients.origin.' + kind | translate }}</span>
+                        }
+                      </li>
+                    }
+                  </ul>
+                  <div class="mt-2">
+                    <button
+                      type="button"
+                      class="button subtle inline-flex items-center gap-2"
+                      [attr.aria-label]="'trackerClients.copyNamed' | translate: { provider: client.name }"
+                      (click)="copy(client.provider)"
+                    >
+                      @if (copied() === client.provider) {
+                        <svg lucideCheck class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'trackerClients.copied' | translate }}
+                      } @else {
+                        <svg lucideCopy class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'trackerClients.copy' | translate }}
+                      }
+                    </button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label [for]="'client-id-' + client.provider">{{ 'trackerClients.clientId' | translate }}</label>
+                  <input
+                    [id]="'client-id-' + client.provider"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                    [name]="'clientId-' + client.provider"
+                    [disabled]="busy || draft.remove"
+                    [ngModel]="draft.clientId"
+                    (ngModelChange)="edit(client.provider, { clientId: $event })"
+                  />
+                </div>
+                <div class="field">
+                  <app-password-field
+                    [inputId]="'client-secret-' + client.provider"
+                    [label]="'trackerClients.clientSecret'"
+                    autocomplete="new-password"
+                    [disabled]="busy || draft.clearSecret || draft.remove"
+                    [value]="draft.secret"
+                    (valueChange)="edit(client.provider, { secret: $event })"
+                  />
+                  <span class="hint">{{
+                    (client.secretSet ? 'trackerClients.secretSet' : 'trackerClients.secretMissing') | translate
+                  }}</span>
+                  @if (client.secretSet) {
+                    <label class="mt-2 inline-flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        [name]="'clearSecret-' + client.provider"
+                        [disabled]="busy || draft.remove"
+                        [ngModel]="draft.clearSecret"
+                        (ngModelChange)="edit(client.provider, { clearSecret: $event, secret: '' })"
+                      />{{ 'trackerClients.clearSecret' | translate }}
+                    </label>
+                  }
+                </div>
+                @if (draft.remove) {
+                  <p role="status" class="notice">{{ 'trackerClients.removePending' | translate }}</p>
+                }
+                @if (invalidClient() === client.provider) {
+                  <p role="alert" class="notice error">{{ 'trackerClients.clientIdRequired' | translate }}</p>
+                }
+                @if (notice; as current) {
+                  <p
+                    class="notice"
+                    [class.success]="
+                      current.kind !== 'error' &&
+                      current.key !== 'trackerClients.test.invalid' &&
+                      current.key !== 'trackerClients.test.unavailable'
+                    "
+                    [class.error]="
+                      current.kind === 'error' ||
+                      current.key === 'trackerClients.test.invalid' ||
+                      current.key === 'trackerClients.test.unavailable'
+                    "
+                    [attr.role]="current.kind === 'error' ? 'alert' : 'status'"
+                  >
+                    {{ current.key | translate: { provider: client.name } }}
+                  </p>
+                }
+                <div class="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    class="button subtle inline-flex items-center gap-2"
+                    [disabled]="busy || !draft.clientId.trim() || draft.remove"
+                    (click)="trackers.test(client.provider, draft.clientId, draft.secret)"
+                  >
+                    <svg lucidePlugZap class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'trackerClients.test.action' | translate }}
+                  </button>
+                  <button
+                    type="button"
+                    class="button subtle danger inline-flex items-center gap-2"
+                    [disabled]="busy || !client.clientId"
+                    [attr.aria-label]="draft.remove ? null : ('trackerClients.remove.named' | translate: { provider: client.name })"
+                    (click)="draft.remove ? edit(client.provider, { remove: false }) : remove(client.provider, client.name)"
+                  >
+                    <svg lucideTrash2 class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'trackerClients.remove.action' | translate }}
+                  </button>
+                </div>
+              </form>
+            }
+          </p-accordion-content>
+        </p-accordion-panel>
+      }
+    }
+  </p-accordion>
+</app-settings-section>

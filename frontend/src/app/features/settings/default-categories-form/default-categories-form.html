@@ -1,0 +1,12 @@
+@if (loaded()) {
+  <div class="grid gap-4">
+    <app-default-category-settings [(selected)]="selected" />
+  </div>
+} @else if (loadError()) {
+  <div class="notice error" role="alert">
+    {{ loadError() | translate }}
+    <button type="button" class="text-button ml-2" (click)="load()">{{ 'categories.retry' | translate }}</button>
+  </div>
+} @else {
+  <p role="status">{{ 'checks.loading' | translate }}</p>
+}

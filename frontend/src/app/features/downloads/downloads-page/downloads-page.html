@@ -1,0 +1,245 @@
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">{{ 'downloads.text01' | translate }}</p>
+    <h1>
+      {{ 'downloads.text02' | translate }}
+      <span class="heading-count">{{ queueSize() | uiNumber }}</span>
+    </h1>
+    <p>{{ 'downloads.text03' | translate }}</p>
+  </div>
+  <a class="button primary" routerLink="/search"> {{ 'downloads.text04' | translate }} </a>
+</div>
+<div class="stats">
+  <div>
+    <span class="stat-dot active"></span><strong>{{ runtime.activeJobs() | uiNumber }}</strong
+    ><span> {{ 'downloads.text05' | translate }} </span>
+  </div>
+  <div>
+    <span class="stat-dot done"></span><strong>{{ history.history()?.completed ?? 0 | uiNumber }}</strong
+    ><span> {{ 'downloads.text06' | translate }} </span>
+  </div>
+  <div>
+    <span class="stat-dot wait"></span><strong>{{ history.history()?.waiting ?? 0 | uiNumber }}</strong
+    ><span> {{ 'downloads.text07' | translate }} </span>
+  </div>
+</div>
+@if (history.error()) {
+  <div role="alert" class="notice error">{{ history.error() | translate }}</div>
+}
+@if (runtime.pending().length) {
+  <a class="attention-banner" routerLink="/interventions"
+    ><svg lucideCircleAlert class="attention-icon"></svg>
+    <div class="grid gap-1">
+      <strong> {{ 'downloads.text08' | translate }} </strong><span>
+        {{ 'downloads.text09' | translate }}
+      </span>
+    </div>
+    <svg lucideArrowRight class="ml-auto size-4 shrink-0"></svg
+  ></a>
+}
+<section class="panel queue">
+  <div class="list-heading">
+    <h2>{{ 'downloads.text10' | translate }}</h2>
+    <app-chapter-status-filter [selected]="history.statuses()" (selectedChange)="history.chooseStatuses($event)" />
+    <app-nsfw-toggle [labelled]="false" [hide]="history.hideNsfw()" (hideChange)="history.chooseHideNsfw($event)" />
+    <label class="flex items-center gap-2 text-sm">
+      <span>{{ 'downloads.originFilter' | translate }}</span>
+      <select [value]="history.origin()" (change)="chooseOrigin($event)">
+        <option value="ALL">{{ 'downloads.origin.ALL' | translate }}</option>
+        @for (origin of origins; track origin) {
+          <option [value]="origin">{{ 'downloads.origin.' + origin | translate }}</option>
+        }
+      </select>
+    </label>
+    <button type="button" class="text-button" (click)="history.load()">
+      {{ 'downloads.text11' | translate }}
+    </button>
+    <button type="button" class="text-button danger" [disabled]="!history.history()?.finished || !!history.busy()" (click)="clear()">
+      {{ 'downloads.clearHistory' | translate }}
+    </button>
+  </div>
+  @for (job of history.jobs(); track job.id) {
+    <article class="job-row">
+      <div class="chapter-art" [class.finished]="job.status.startsWith('COMPLETED')" aria-hidden="true">
+        <app-manga-cover [url]="job.coverUrl" [title]="job.mangaTitle" />
+      </div>
+      <div class="job-content">
+        <div class="job-title flex flex-wrap items-center gap-3 max-lg:gap-2">
+          <h3>
+            @if (job.inLibrary) {
+              <a [routerLink]="route(job.librarySourceId ?? job.sourceId, job.libraryId ?? job.mangaId)">{{ job.mangaTitle }}</a>
+            } @else {
+              {{ job.mangaTitle }}
+            }
+          </h3>
+          <span
+            class="status"
+            [class.waiting]="job.status === 'WAITING_FOR_HUMAN'"
+            [class.failed]="job.status === 'FAILED'"
+            [class.complete]="job.status.startsWith('COMPLETED')"
+            >{{ label(job.status) | translate }}</span
+          >
+          @if (job.origin === 'AUTOMATIC') {
+            <span class="origin-tag">{{ 'downloads.origin.' + job.origin | translate }}</span>
+          }
+        </div>
+        <p class="job-meta">
+          {{ job.chapterName }}
+          <span>·</span> {{ availability.sourceName(job.sourceId) }} <span>·</span>
+          {{ job.saveAsCbz ? ('downloads.cbz' | translate) : ('downloads.folder' | translate)
+          }}{{ job.splitTallImages ? ('downloads.split' | translate) : ('downloads.whole' | translate) }}
+        </p>
+        @if (preparing(job)) {
+          <p class="job-stage">{{ 'downloads.text12' | translate }}</p>
+          <div class="job-processing" role="status">
+            @if (job.status === 'PROCESSING') {
+              <span class="processing-spinner" aria-hidden="true"></span>
+            }
+            <span>{{ preparationText(job) | translate }}</span>
+          </div>
+        } @else {
+          @if (!terminal(job)) {
+            <p class="job-stage">{{ 'downloads.text13' | translate }}</p>
+          }
+          <progress
+            [attr.aria-label]="'downloads.progress' | translate: { title: job.mangaTitle, chapter: job.chapterName }"
+            [max]="job.sourcePageCount || 1"
+            [value]="job.completedPages"
+          ></progress>
+        }
+        <div class="job-progress">
+          <span>
+            {{
+              'downloads.text14'
+                | translate
+                  : {
+                      p0: (job.completedPages | uiNumber),
+                      p1: job.sourcePageCount ? (job.sourcePageCount | uiNumber) : '—',
+                    }
+            }}
+          </span>
+          @if (job.outputFileCount) {
+            <span>
+              {{ 'downloads.text15' | translate: { p0: (job.outputFileCount | uiNumber) } }}
+            </span>
+          }
+        </div>
+        @if (job.warning) {
+          <p class="inline-warning">
+            {{ 'downloads.text16' | translate }}
+          </p>
+          <details class="diagnostic">
+            <summary>{{ 'downloads.text17' | translate }}</summary>
+            {{ job.warning }}
+          </details>
+        }
+        @if (job.errorCode) {
+          <p class="inline-error">
+            {{ 'downloads.text18' | translate }}
+            <span class="diagnostic">{{ job.errorCode }}</span>
+          </p>
+        }
+        @if (job.interventionId && job.status === 'WAITING_FOR_HUMAN') {
+          <a class="inline-flex items-center gap-1 inline-link" [routerLink]="['/interventions', job.interventionId]">
+            {{ 'downloads.text19' | translate }}
+            <svg lucideArrowRight class="size-4 shrink-0"></svg>
+          </a>
+        }
+        @if (job.outputRemoved) {
+          <p class="output-path output-removed" data-output="removed">
+            {{ 'downloads.outputRemoved' | translate }}
+          </p>
+        } @else if (job.outputPath) {
+          <p class="output-path">
+            {{ 'downloads.text20' | translate: { p0: job.outputPath } }}
+          </p>
+        }
+      </div>
+      <div class="job-actions">
+        @if (readable(job)) {
+          <a
+            class="button subtle"
+            [routerLink]="reader(job)"
+            [attr.aria-label]="'reader.readChapter' | translate: { name: job.chapterName }"
+          >
+            <svg lucideBookOpen class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'reader.read' | translate }}
+          </a>
+        }
+        @if (pausable(job)) {
+          <button type="button" class="button subtle" [disabled]="history.busy() === job.id" (click)="action(job, 'pause')">
+            {{ 'downloads.text21' | translate }}
+          </button>
+        }
+        @if (job.status === 'PAUSED') {
+          <p-button
+            [label]="'downloads.text22' | translate"
+            size="small"
+            [disabled]="history.busy() === job.id"
+            (onClick)="action(job, 'resume')"
+          />
+        }
+        @if (redoable(job)) {
+          <button
+            type="button"
+            class="icon-action"
+            [disabled]="!!history.busy()"
+            [attr.aria-label]="'downloads.redoChapter' | translate: { name: job.chapterName }"
+            [pTooltip]="'downloads.redo' | translate"
+            tooltipPosition="top"
+            (click)="action(job, 'redo')"
+          >
+            <svg lucideRotateCcw class="size-4 shrink-0" aria-hidden="true"></svg>
+          </button>
+        }
+        @if (!terminal(job)) {
+          <button type="button" class="text-button danger" [disabled]="history.busy() === job.id" (click)="action(job, 'cancel')">
+            {{ 'downloads.text24' | translate }}
+          </button>
+        } @else {
+          <button
+            type="button"
+            class="icon-action"
+            [disabled]="!!history.busy()"
+            [attr.aria-label]="'downloads.removeChapterFromHistory' | translate: { name: job.chapterName }"
+            [pTooltip]="'downloads.removeFromHistory' | translate"
+            tooltipPosition="top"
+            (click)="remove(job)"
+          >
+            <svg lucideTrash2 class="size-4 shrink-0" aria-hidden="true"></svg>
+          </button>
+        }
+      </div>
+    </article>
+  } @empty {
+    @if (history.pending()) {
+      <p role="status">{{ 'chapterStatus.loading' | translate }}</p>
+    } @else if (history.statuses().length) {
+      @if (history.history()) {
+        <p role="status">{{ 'chapterStatus.noMatches' | translate }}</p>
+      }
+    } @else {
+      <div class="empty-state">
+        <span class="empty-illustration" aria-hidden="true"
+          ><svg lucideInbox></svg><span><svg lucideDownload></svg></span
+        ></span>
+        <h2>{{ 'downloads.text25' | translate }}</h2>
+        <p>{{ 'downloads.text26' | translate }}</p>
+        <a class="inline-flex items-center gap-1 button primary" routerLink="/search">
+          {{ 'downloads.text27' | translate }} <svg lucideArrowRight class="size-4 shrink-0"></svg>
+        </a>
+      </div>
+    }
+  }
+  @if (paginated()) {
+    <nav class="mt-4" [attr.aria-label]="'downloads.pagination' | translate">
+      <p-paginator
+        [first]="(history.page() - 1) * history.size()"
+        [rows]="history.size()"
+        [rowsPerPageOptions]="pageSizes"
+        [totalRecords]="history.history()?.total ?? 0"
+        [locale]="language.locale()"
+        (onPageChange)="changePage($event)"
+      />
+    </nav>
+  }
+</section>

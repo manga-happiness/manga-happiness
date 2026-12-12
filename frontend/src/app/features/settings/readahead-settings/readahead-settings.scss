@@ -1,0 +1,19 @@
+fieldset {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+
+fieldset:disabled {
+  opacity: 0.55;
+}
+
+input[type='radio'] {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  accent-color: #58774a;
+}

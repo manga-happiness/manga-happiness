@@ -1,0 +1,66 @@
+:host {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: block;
+  color: #eef1ea;
+  background: #0f110f;
+}
+
+.reader {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+  touch-action: pan-y;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  background: #0f110fee;
+}
+
+.message {
+  max-width: 460px;
+  margin: 0 16px;
+  text-align: center;
+}
+
+.message h1 {
+  font-size: 22px;
+  letter-spacing: -0.4px;
+}
+
+.message p {
+  margin-top: 10px;
+  color: #c3cbbd;
+}
+
+.loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #c3cbbd;
+}
+
+.image-error {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  z-index: 2;
+  transform: translateX(-50%);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

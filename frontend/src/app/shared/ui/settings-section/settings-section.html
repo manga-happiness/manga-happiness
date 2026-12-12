@@ -1,0 +1,11 @@
+<div class="section-heading">
+  <div class="section-heading-text">
+    <h3 [id]="headingId()">{{ heading() }}</h3>
+    @if (description()) {
+      <p>{{ description() }}</p>
+    }
+    <ng-content select="[sectionHeading]" />
+  </div>
+  <ng-content select="[sectionActions]" />
+</div>
+<ng-content />

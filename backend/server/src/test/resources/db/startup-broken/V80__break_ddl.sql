@@ -1,0 +1,3 @@
+CREATE TABLE intermediate_probe (id INTEGER PRIMARY KEY);
+
+CREATE TABLE settings (id INTEGER PRIMARY KEY);

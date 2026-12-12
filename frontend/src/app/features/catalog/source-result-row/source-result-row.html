@@ -1,0 +1,105 @@
+<section class="source-row" [attr.aria-labelledby]="'row-' + group().sourceId">
+  <header class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-2">
+      <h3 class="text-base" [id]="'row-' + group().sourceId">{{ group().name }}</h3>
+      <app-refresh-button
+        [label]="'search.global.refresh' | translate: { source: group().name }"
+        [busy]="group().pending"
+        (refresh)="refreshed.emit()"
+      />
+    </div>
+    <div class="flex items-center gap-3 text-xs text-muted">
+      <button
+        type="button"
+        class="button subtle"
+        [disabled]="!canPrevious() || group().pending"
+        [attr.aria-label]="'search.global.previous' | translate: { source: group().name }"
+        (click)="previous()"
+      >
+        <svg lucideChevronLeft class="size-4"></svg>
+      </button>
+      <span>{{ 'search.text22' | translate: { p0: (group().page | uiNumber) } }}</span>
+      @if (!group().pending && !group().error && items().length) {
+        <span aria-live="polite">{{
+          'search.global.range'
+            | translate
+              : {
+                  from: (start() + 1 | uiNumber),
+                  to: (end() | uiNumber),
+                  total: (items().length | uiNumber),
+                }
+        }}</span>
+      }
+      <button
+        type="button"
+        class="button subtle"
+        [disabled]="!canNext() || group().pending"
+        [attr.aria-label]="'search.global.next' | translate: { source: group().name }"
+        (click)="next()"
+      >
+        <svg lucideChevronRight class="size-4"></svg>
+      </button>
+    </div>
+  </header>
+  <div #body class="row-body">
+    @if (group().pending) {
+      <app-catalog-skeleton kind="results" [count]="6" />
+    } @else if (group().error) {
+      <div class="row-message" role="alert">
+        <p>{{ group().error | translate }}</p>
+        <div class="flex flex-wrap items-center justify-center gap-3">
+          <button type="button" class="button subtle" (click)="retried.emit()">
+            {{ 'search.global.retry' | translate }}
+          </button>
+          @if (group().errorCode === 'INTERVENTION_REQUIRED' && curator()) {
+            <a class="button subtle" routerLink="/interventions">
+              {{ 'search.global.openInterventions' | translate }}
+            </a>
+          }
+          @if (group().errorCode === 'SOURCE_UPDATE_IN_PROGRESS' && curator()) {
+            <a class="button subtle" routerLink="/sources">
+              {{ 'search.global.followUpdate' | translate }}
+            </a>
+          }
+        </div>
+      </div>
+    } @else if (statusResults.pending()) {
+      <app-catalog-skeleton kind="results" [count]="6" />
+    } @else if (statusResults.failed()) {
+      <div class="row-message" role="alert">
+        <p>{{ 'chapterStatus.error' | translate }}</p>
+        <button type="button" class="button subtle" (click)="statusResults.retry()">{{ 'library.retry' | translate }}</button>
+      </div>
+    } @else if (items().length === 0) {
+      <div class="row-message" role="status">
+        <p>
+          {{
+            (hiddenNsfw() > 0
+              ? 'nsfw.pageHidden'
+              : statuses().length && group().items.length
+                ? 'chapterStatus.noPageMatches'
+                : 'search.global.empty'
+            ) | translate
+          }}
+        </p>
+      </div>
+    } @else {
+      <div class="strip" role="region" [attr.aria-label]="'search.global.rowLabel' | translate: { source: group().name }">
+        @for (manga of visible(); track manga.id) {
+          <a class="panel manga-card block content-center" [href]="resultHref(manga)" (click)="opened.emit({ manga, event: $event })">
+            <div class="manga-art" aria-hidden="true">
+              <app-manga-cover [url]="manga.coverUrl" [title]="manga.title" />
+            </div>
+            <div class="manga-caption">
+              <h3>{{ manga.title }}</h3>
+              <span class="inline-flex items-center gap-1">
+                {{ 'search.text20' | translate }}
+                <svg lucideArrowRight class="size-4 shrink-0"></svg>
+              </span>
+            </div>
+          </a>
+        }
+      </div>
+    }
+  </div>
+</section>

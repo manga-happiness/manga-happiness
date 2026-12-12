@@ -1,0 +1,111 @@
+<header
+  class="bar top"
+  [class.shown]="visible()"
+  (pointerenter)="hovering.emit(true)"
+  (pointerleave)="hovering.emit(false)"
+  (focusin)="hovering.emit(true)"
+  (focusout)="hovering.emit(false)"
+>
+  <button type="button" class="control" [attr.aria-label]="'reader.controls.back' | translate" (click)="run('back', $event)">
+    <svg lucideArrowLeft class="size-5" aria-hidden="true"></svg>
+  </button>
+  <div class="min-w-0 flex-1">
+    <p class="work truncate">{{ work() }}</p>
+    <p class="chapter truncate">{{ chapter() }}</p>
+  </div>
+  <button type="button" class="control" [attr.aria-label]="'reader.controls.preferences' | translate" (click)="run('preferences', $event)">
+    <svg lucideSlidersHorizontal class="size-5" aria-hidden="true"></svg>
+  </button>
+</header>
+<footer
+  class="bar bottom"
+  [class.shown]="visible()"
+  (pointerenter)="hovering.emit(true)"
+  (pointerleave)="hovering.emit(false)"
+  (focusin)="hovering.emit(true)"
+  (focusout)="hovering.emit(false)"
+>
+  <div class="navigation">
+    @let nav = navigation();
+    <button
+      type="button"
+      class="control"
+      [disabled]="!nav.outerLeft.enabled"
+      [attr.aria-label]="nav.outerLeft.label | translate"
+      [title]="nav.outerLeft.label | translate"
+      (click)="run(nav.outerLeft.command, $event)"
+    >
+      <svg lucideSkipBack class="size-5" aria-hidden="true"></svg>
+    </button>
+    <button
+      type="button"
+      class="control"
+      [disabled]="!nav.innerLeft.enabled"
+      [attr.aria-label]="nav.innerLeft.label | translate"
+      [title]="nav.innerLeft.label | translate"
+      (click)="run(nav.innerLeft.command, $event)"
+    >
+      <svg lucideStepBack class="size-5" aria-hidden="true"></svg>
+    </button>
+    <span class="position" aria-live="polite">{{ 'reader.controls.position' | translate: { current: position(), total: total() } }}</span>
+    <button
+      type="button"
+      class="control"
+      [disabled]="!nav.innerRight.enabled"
+      [attr.aria-label]="nav.innerRight.label | translate"
+      [title]="nav.innerRight.label | translate"
+      (click)="run(nav.innerRight.command, $event)"
+    >
+      <svg lucideStepForward class="size-5" aria-hidden="true"></svg>
+    </button>
+    <button
+      type="button"
+      class="control"
+      [disabled]="!nav.outerRight.enabled"
+      [attr.aria-label]="nav.outerRight.label | translate"
+      [title]="nav.outerRight.label | translate"
+      (click)="run(nav.outerRight.command, $event)"
+    >
+      <svg lucideSkipForward class="size-5" aria-hidden="true"></svg>
+    </button>
+  </div>
+  <span class="separator" aria-hidden="true"></span>
+  <button
+    type="button"
+    class="control"
+    [attr.aria-label]="(fit() === 'width' ? 'reader.controls.fitScreen' : 'reader.controls.fitWidth') | translate"
+    (click)="run('toggleFit', $event)"
+  >
+    @if (fit() === 'width') {
+      <svg lucideScan class="size-5" aria-hidden="true"></svg>
+    } @else {
+      <svg lucideMoveHorizontal class="size-5" aria-hidden="true"></svg>
+    }
+  </button>
+  @if (mode() === 'paged') {
+    <button type="button" class="control" [attr.aria-label]="'reader.controls.zoomOut' | translate" (click)="run('zoomOut', $event)">
+      <svg lucideZoomOut class="size-5" aria-hidden="true"></svg>
+    </button>
+    <button type="button" class="control" [attr.aria-label]="'reader.controls.zoomReset' | translate" (click)="run('zoomReset', $event)">
+      <svg lucideRotateCcw class="size-5" aria-hidden="true"></svg>
+    </button>
+    <button type="button" class="control" [attr.aria-label]="'reader.controls.zoomIn' | translate" (click)="run('zoomIn', $event)">
+      <svg lucideZoomIn class="size-5" aria-hidden="true"></svg>
+    </button>
+  }
+  @if (fullscreenAvailable()) {
+    <button
+      type="button"
+      class="control"
+      [attr.aria-label]="(fullscreen() ? 'reader.controls.exitFullscreen' : 'reader.controls.fullscreen') | translate"
+      [attr.aria-pressed]="fullscreen()"
+      (click)="run('fullscreen', $event)"
+    >
+      @if (fullscreen()) {
+        <svg lucideMinimize class="size-5" aria-hidden="true"></svg>
+      } @else {
+        <svg lucideMaximize class="size-5" aria-hidden="true"></svg>
+      }
+    </button>
+  }
+</footer>

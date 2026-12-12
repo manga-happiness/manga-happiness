@@ -1,0 +1,11 @@
+# Every text file is LF in the working tree too, so Windows checkouts match Prettier and the
+# byte-compared outputs.
+* text=auto eol=lf
+
+# The runner contract copy is compared byte by byte with the TypeScript generation.
+backend/infrastructure/src/main/resources/runner-contract/** text eol=lf
+
+# C sources compile in Linux containers.
+infra/launcher/*.c text eol=lf
+infra/*.sh text eol=lf
+infra/launcher/*.sh text eol=lf

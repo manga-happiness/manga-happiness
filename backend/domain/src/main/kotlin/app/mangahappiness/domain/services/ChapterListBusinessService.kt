@@ -1,0 +1,191 @@
+/*
+ * Repost recognition adapted from Komikku's SyncChaptersWithSource
+ * (https://github.com/komikku-app/komikku/blob/290267dd4c99f5b46812240fb0e4bc6b3ee8c562/app/src/main/java/eu/kanade/domain/chapter/interactor/SyncChaptersWithSource.kt),
+ * Copyright Komikku and Tachiyomi contributors, Apache License 2.0
+ * (LICENSES/Komikku-Apache-2.0.txt).
+ *
+ * Modified for Manga Happiness: chapters that disappear are kept as unavailable instead of being
+ * deleted, chapters are identified by their opaque source ID instead of their URL, reposts are
+ * paired one to one by canonical number in source order, the replaced chapter keeps a link to
+ * its replacement and both share the platform chapter key. Read state follows that key; there are
+ * no bookmarks.
+ */
+package app.mangahappiness.domain.services
+
+import app.mangahappiness.domain.models.catalog.Chapter
+import app.mangahappiness.domain.models.catalog.ChapterNumber
+import app.mangahappiness.domain.models.library.ChapterListMerge
+import app.mangahappiness.domain.models.library.LibraryChapter
+import java.util.UUID
+
+/** Compares a work's durable chapter list with a new list from its source. */
+object ChapterListBusinessService {
+    /**
+     * Merges [incoming] (source order, newest first) into [previous] at [now]. With [baseline],
+     * new chapters form the starting list and nothing counts as discovered. Chapters keep their
+     * canonical number recognized with the work [title].
+     *
+     * Chapter keys: a chapter already listed keeps its key, a repost takes the key of the chapter it
+     * replaced and a new chapter draws one from [newKey]. A replaced version listed again while a
+     * later version of its chain is still listed becomes a chapter of its own with a new key; what
+     * was recorded under the old key stays with the chain.
+     */
+    fun merge(
+        previous: List<LibraryChapter>,
+        incoming: List<Chapter>,
+        title: String,
+        now: Long,
+        baseline: Boolean = false,
+        newKey: () -> String = ::randomKey,
+    ): ChapterListMerge {
+        val prior = withKeys(previous, newKey)
+        val known = prior.associateBy { it.id }
+        val listed = incoming.distinctBy { it.reference.id }.map { canonical(it, title) }
+        val listedIds = listed.mapTo(mutableSetOf()) { it.reference.id }
+
+        val appeared = listed.filter { it.reference.id !in known }
+        val vanished = prior.filter { it.availableAtSource && it.id !in listedIds }
+        val reappeared = prior.filter { !it.availableAtSource && it.id in listedIds }.map { it.id }
+        val reposts = if (baseline) emptyMap() else pairReposts(vanished, appeared)
+        val replacedBy = reposts.entries.associate { (old, new) -> new to known.getValue(old) }
+
+        val current =
+            listed.map { chapter ->
+                val before = known[chapter.reference.id]
+                val replaced = replacedBy[chapter.reference.id]
+                LibraryChapter(
+                    chapter,
+                    firstSeenAt = before?.firstSeenAt ?: replaced?.firstSeenAt ?: now,
+                    lastSeenAt = now,
+                    availableAtSource = true,
+                    supersededBy = null,
+                    key =
+                        when {
+                            before != null && laterVersionListed(before, known, listedIds) -> newKey()
+                            before != null -> before.key
+                            replaced != null -> replaced.key
+                            else -> newKey()
+                        },
+                )
+            }
+        val kept =
+            prior
+                .filter { it.id !in listedIds }
+                .map { old ->
+                    old.copy(
+                        availableAtSource = false,
+                        supersededBy = reposts[old.id] ?: old.supersededBy,
+                    )
+                }
+        val discovered = if (baseline) emptyList() else appeared.filter { it.reference.id !in replacedBy }
+        return ChapterListMerge(
+            ordered(prior, current, kept),
+            discovered,
+            reposts,
+            vanished.map { it.id },
+            reappeared,
+        )
+    }
+
+    /**
+     * [chapters] with a key for every chapter stored without one, as by an older server: a superseded
+     * version takes the key at the end of its chain, any other chapter a new key from [newKey].
+     */
+    fun withKeys(
+        chapters: List<LibraryChapter>,
+        newKey: () -> String = ::randomKey,
+    ): List<LibraryChapter> {
+        if (chapters.all { it.key != null }) return chapters
+        val byId = chapters.associateBy { it.id }
+        val keys = mutableMapOf<String, String>()
+
+        fun keyOf(chapter: LibraryChapter): String {
+            chapter.key?.let { return it }
+            keys[chapter.id]?.let { return it }
+            val seen = mutableSetOf(chapter.id)
+            var end = chapter
+            while (end.key == null) {
+                val next = end.supersededBy?.let(byId::get) ?: break
+                if (!seen.add(next.id)) break
+                end = next
+            }
+            val key = end.key ?: keys[end.id] ?: newKey()
+            seen.forEach { keys[it] = key }
+            return key
+        }
+        return chapters.map { if (it.key != null) it else it.copy(key = keyOf(it)) }
+    }
+
+    /** A new opaque chapter key. */
+    fun randomKey(): String = UUID.randomUUID().toString()
+
+    /** The canonical number of [chapter] recognized with the work [title]. */
+    fun canonical(
+        chapter: Chapter,
+        title: String,
+    ): Chapter = chapter.withCanonicalNumber(ChapterNumber.recognize(chapter.number, chapter.name, title))
+
+    /** Whether a later version of the chain [chapter] was replaced into is still [listed]. */
+    private fun laterVersionListed(
+        chapter: LibraryChapter,
+        known: Map<String, LibraryChapter>,
+        listed: Set<String>,
+    ): Boolean {
+        val seen = mutableSetOf(chapter.id)
+        var next = chapter.supersededBy
+        while (next != null && seen.add(next)) {
+            if (next in listed) return true
+            next = known[next]?.supersededBy
+        }
+        return false
+    }
+
+    /**
+     * Each vanished chapter is replaced by a chapter that appeared with the same canonical number,
+     * one to one, both sides in source order. Chapters without a number are never paired.
+     */
+    private fun pairReposts(
+        vanished: List<LibraryChapter>,
+        appeared: List<Chapter>,
+    ): Map<String, String> {
+        val candidates =
+            appeared
+                .filter { it.canonicalNumber != null }
+                .groupBy { checkNotNull(it.canonicalNumber) }
+                .mapValues { it.value.toMutableList() }
+        val pairs = linkedMapOf<String, String>()
+        for (old in vanished) {
+            val number = ChapterNumber.of(old.chapter) ?: continue
+            val replacement = candidates[number]?.removeFirstOrNull() ?: continue
+            pairs[old.id] = replacement.reference.id
+        }
+        return pairs
+    }
+
+    /**
+     * The new list in source order, with every chapter no longer listed placed right after its
+     * replacement, or else right after the chapter that preceded it in the previous list, or
+     * first when none did.
+     */
+    private fun ordered(
+        previous: List<LibraryChapter>,
+        current: List<LibraryChapter>,
+        kept: List<LibraryChapter>,
+    ): List<LibraryChapter> {
+        val result = current.toMutableList()
+        val keptById = kept.associateBy { it.id }
+        var anchor: String? = null
+        for (old in previous) {
+            val stale = keptById[old.id]
+            if (stale == null) {
+                anchor = old.id
+                continue
+            }
+            val replacement = stale.supersededBy?.let { id -> result.indexOfFirst { it.id == id } }?.takeIf { it >= 0 }
+            val at = replacement ?: anchor?.let { id -> result.indexOfFirst { it.id == id } } ?: -1
+            result.add(at + 1, stale)
+            anchor = old.id
+        }
+        return result
+    }
+}

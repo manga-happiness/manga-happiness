@@ -1,0 +1,44 @@
+<div class="mb-4 flex items-center gap-2">
+  <p-button
+    severity="secondary"
+    [outlined]="true"
+    [ariaLabel]="'search.text11' | translate"
+    [attr.title]="'search.text11' | translate"
+    (onClick)="back()"
+  >
+    <svg lucideArrowLeft class="size-[18px]"></svg>
+  </p-button>
+  @if (entry.data() && curator()) {
+    <div class="ml-auto flex items-center gap-2">
+      <p-button [label]="'library.add' | translate" [disabled]="entry.busy() || downloads.submitting()" (onClick)="entry.add()" />
+    </div>
+  }
+</div>
+@if (entry.busy() && !entry.data()) {
+  <p role="status">{{ 'library.loading' | translate }}</p>
+}
+@if (entry.error()) {
+  <div class="notice error" role="alert">
+    {{ entry.error() | translate }}
+    <button type="button" class="text-button ml-2" [disabled]="entry.busy()" (click)="entry.load()">
+      {{ 'library.retry' | translate }}
+    </button>
+  </div>
+}
+@if (entry.updated()) {
+  <p role="status">{{ 'catalog.updated' | translate }}</p>
+}
+@if (entry.data(); as details) {
+  <app-manga-details
+    [data]="details"
+    [loading]="entry.busy()"
+    [refreshing]="entry.refreshingPart()"
+    [showActions]="false"
+    [editable]="curator()"
+    [submitting]="downloads.submitting()"
+    [sent]="downloads.sent()"
+    [downloadError]="downloads.error()"
+    (refresh)="entry.refresh($event)"
+    (download)="downloads.submit(details.manga, $event)"
+  />
+}

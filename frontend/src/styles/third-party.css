@@ -1,0 +1,38 @@
+/*
+ * Documented adaptations of Optimus UI internals. Component styles cannot reach elements rendered
+ * by third-party templates (emulated encapsulation), and ::ng-deep is not allowed, so each rule
+ * here names its scope and reason. These rules share the `components` layer with the Optimus
+ * theme, so specificity and order decide between them exactly as before the Tailwind adoption.
+ */
+
+/* Buttons (p-button): match the compact application button typography and radius. */
+.p-button {
+  font-size: 12px !important;
+  font-weight: 550 !important;
+  border-radius: 7px !important;
+  padding: 10px 17px !important;
+}
+.p-button-sm {
+  font-size: 10px !important;
+  padding: 7px 12px !important;
+}
+
+/*
+ * Repository header value (p-password with inputStyleClass="header-value"), rendered inside the
+ * Optimus template: full width in the header grid and room for the show/hide toggle.
+ */
+.repository-header-row .header-value {
+  width: 100%;
+  min-width: 0;
+  padding-inline-end: 2.75rem;
+}
+
+/*
+ * Account passwords (app-password-field, p-password with inputStyleClass="password-value"):
+ * full width and room for the show/hide toggle.
+ */
+.password-value {
+  width: 100%;
+  min-width: 0;
+  padding-inline-end: 2.75rem;
+}

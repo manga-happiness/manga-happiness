@@ -1,0 +1,68 @@
+<div [attr.aria-busy]="loading()">
+  @if (loadError(); as error) {
+    <div class="chapters-notice" role="alert">
+      <p>{{ error | translate }}</p>
+      <button class="button subtle" type="button" (click)="retry.emit()">{{ retryLabel() | translate }}</button>
+    </div>
+  }
+
+  @if (!groups().length) {
+    @if (loading()) {
+      <p class="chapters-notice" role="status">{{ loadingLabel() | translate }}</p>
+    } @else if (!loadError()) {
+      <p class="chapters-notice">{{ emptyLabel() | translate }}</p>
+    }
+  }
+
+  @for (group of groups(); track group.day) {
+    <section class="chapters-day">
+      <h2>{{ group.label }}</h2>
+      <ul>
+        @for (entry of group.entries; track keyOf()(entry)) {
+          @let row = present()(entry);
+          <li [class.read]="row.read">
+            <a class="chapters-entry" [routerLink]="row.route">
+              <span class="chapters-cover" aria-hidden="true">
+                @if (row.coverUrl) {
+                  <img [src]="coverSource(row.coverUrl)" alt="" loading="lazy" />
+                } @else {
+                  <svg lucideBookOpen></svg>
+                }
+              </span>
+              <span class="chapters-details">
+                <strong>{{ row.title }}</strong>
+                <span class="chapters-chapter">
+                  @let chapterName = row.chapterName?.trim();
+                  @if (row.chapterNumber !== null && row.chapterNumber !== undefined) {
+                    @let numberLabel = 'history.chapterNumber' | translate: { number: row.chapterNumber };
+                    @if (chapterName?.toLowerCase() !== numberLabel.toLowerCase()) {
+                      <span>{{ numberLabel }}</span>
+                    }
+                  }
+                  @if (chapterName && chapterName !== row.chapterNumber) {
+                    <span>{{ row.chapterName }}</span>
+                  }
+                </span>
+                <span class="chapters-state">
+                  @if (row.read) {
+                    <svg lucideCheck aria-hidden="true"></svg>
+                  }
+                  {{ row.state | translate: { page: row.page } }}
+                </span>
+              </span>
+            </a>
+            <div class="chapters-actions">
+              <ng-container [ngTemplateOutlet]="actions()" [ngTemplateOutletContext]="{ $implicit: entry }" />
+            </div>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+
+  @if (hasMore()) {
+    <button class="button subtle chapters-more" type="button" [disabled]="loading()" (click)="loadMore.emit()">
+      {{ (loading() ? loadingLabel() : moreLabel()) | translate }}
+    </button>
+  }
+</div>

@@ -1,0 +1,144 @@
+@use 'breakpoints' as bp;
+
+.chapters-day {
+  margin-block: 0 1.75rem;
+
+  h2 {
+    font-size: 1rem;
+    margin: 0 0 0.65rem;
+  }
+
+  ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    background: white;
+  }
+
+  li + li {
+    border-top: 1px solid var(--line);
+  }
+
+  li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  li.read {
+    color: #526258;
+    background: #f8f9f6;
+  }
+
+  li:first-child {
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+  }
+
+  li:last-child {
+    border-end-start-radius: inherit;
+    border-end-end-radius: inherit;
+  }
+}
+
+.chapters-entry {
+  display: grid;
+  grid-template-columns: 2.9rem minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.7rem;
+  border-radius: inherit;
+
+  &:hover strong {
+    text-decoration: underline;
+  }
+}
+
+.chapters-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-inline-end: 0.7rem;
+}
+
+.chapters-cover {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 2 / 3;
+  border-radius: 0.35rem;
+  overflow: hidden;
+  color: var(--accent);
+  background: #e9eee5;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.chapters-details,
+.chapters-chapter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.65rem;
+}
+
+.chapters-details {
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+.chapters-chapter,
+.chapters-state {
+  font-size: 0.875rem;
+}
+
+.chapters-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: #526258;
+
+  svg {
+    width: 1rem;
+    height: 1rem;
+  }
+}
+
+.chapters-notice {
+  margin-block-end: 1.75rem;
+  padding: 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: white;
+}
+
+.chapters-more {
+  display: block;
+  margin-inline: auto;
+}
+
+@media (max-width: bp.$mobile) {
+  .chapters-day li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chapters-entry {
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+    align-items: start;
+    gap: 0.875rem;
+    padding: 0.875rem;
+  }
+
+  .chapters-details {
+    gap: 0.3rem;
+  }
+
+  .chapters-actions {
+    justify-content: space-between;
+    border-top: 1px solid var(--line);
+    padding: 0.125rem 0.875rem;
+  }
+}

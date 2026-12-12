@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Manga Happiness reading API</title>
+    <link rel="stylesheet" href="docs/{{swaggerUiVersion}}/swagger-ui.css" />
+  </head>
+  <body>
+    <div id="swagger-ui"></div>
+    <script src="docs/{{swaggerUiVersion}}/swagger-ui-bundle.js"></script>
+    <script>
+      // The key typed in "Authorize" stays in this page only: it is never persisted in the browser.
+      window.ui = SwaggerUIBundle({ url: 'openapi.json', dom_id: '#swagger-ui', deepLinking: true, persistAuthorization: false });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,75 @@
+<app-settings-section
+  headingId="repository-refresh-title"
+  [heading]="'repositoryRefresh.title' | translate"
+  [description]="'repositoryRefresh.description' | translate"
+>
+  @if (refreshes.error()) {
+    <div class="notice error" role="alert">{{ refreshes.error() | translate }}</div>
+  }
+  @if (refreshes.status()) {
+    <p class="notice success" role="status">{{ refreshes.status() | translate }}</p>
+  }
+  @if (refreshes.refreshes(); as value) {
+    <div class="mt-4 flex flex-wrap items-end gap-3">
+      <div class="field mb-0">
+        <label for="repository-refresh-interval">{{ 'repositoryRefresh.interval' | translate }}</label>
+        <select
+          id="repository-refresh-interval"
+          name="repositoryRefreshInterval"
+          [disabled]="disabled()"
+          [ngModelOptions]="{ standalone: true }"
+          [ngModel]="interval()"
+          (ngModelChange)="interval.set($event)"
+        >
+          <option value="off">{{ 'repositoryRefresh.intervalOff' | translate }}</option>
+          @for (hours of intervals; track hours) {
+            <option [value]="hours.toString()">{{ 'repositoryRefresh.every.' + hours | translate }}</option>
+          }
+        </select>
+      </div>
+      <p-button
+        severity="secondary"
+        [outlined]="true"
+        [label]="'repositoryRefresh.runNow' | translate"
+        [loading]="refreshes.starting() || !!value.running"
+        [disabled]="refreshes.starting() || !!value.running"
+        (onClick)="refreshes.run()"
+      >
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+    </div>
+    <p class="muted mt-2 text-sm">
+      @if (value.nextScheduledAt !== null) {
+        {{ 'repositoryRefresh.nextRun' | translate: { date: (value.nextScheduledAt | uiDate: 'dateTime') } }}
+      } @else {
+        {{ 'repositoryRefresh.scheduleOff' | translate }}
+      }
+    </p>
+    <div class="mt-4" aria-live="polite">
+      @if (value.running; as run) {
+        <h3 class="text-base">{{ 'repositoryRefresh.currentRun' | translate }}</h3>
+        <p class="muted text-sm">
+          {{
+            'repositoryRefresh.runStarted'
+              | translate: { origin: ('repositoryRefresh.origin.' + run.origin | translate), date: (run.startedAt | uiDate: 'dateTime') }
+          }}
+        </p>
+      } @else if (value.latest; as run) {
+        <h3 class="text-base">{{ 'repositoryRefresh.latestRun' | translate }}</h3>
+        <p class="muted text-sm">
+          {{
+            'repositoryRefresh.runStarted'
+              | translate: { origin: ('repositoryRefresh.origin.' + run.origin | translate), date: (run.startedAt | uiDate: 'dateTime') }
+          }}
+        </p>
+        <p class="text-sm">
+          {{ 'repositoryRefresh.runSummary' | translate: { refreshed: run.refreshed, failed: run.failed, updates: run.updatesAvailable } }}
+        </p>
+      } @else {
+        <p class="muted text-sm">{{ 'repositoryRefresh.neverRun' | translate }}</p>
+      }
+    </div>
+  } @else if (!refreshes.error()) {
+    <p role="status">{{ 'repositoryRefresh.loading' | translate }}</p>
+  }
+</app-settings-section>

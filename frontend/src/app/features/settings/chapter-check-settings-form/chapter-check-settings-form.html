@@ -1,0 +1,12 @@
+@if (loaded()) {
+  <div class="grid gap-4">
+    <app-check-settings [(interval)]="interval" [(rule)]="checkRule" />
+  </div>
+} @else if (checks.error()) {
+  <div class="notice error" role="alert">
+    {{ checks.error() | translate }}
+    <button type="button" class="text-button ml-2" (click)="load()">{{ 'categories.retry' | translate }}</button>
+  </div>
+} @else {
+  <p role="status">{{ 'checks.loading' | translate }}</p>
+}

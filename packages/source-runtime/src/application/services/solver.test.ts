@@ -1,0 +1,171 @@
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SourceError } from '@manga-happiness/extractor-sdk';
+import {
+  AutomaticRecovery,
+  FlareSolverrClient,
+  inspectChallenge,
+  isSourceBlock,
+  SessionManager,
+  InMemorySessionStore,
+} from '../../index.js';
+
+describe('challenge classification', () => {
+  it('recognizes explicit and HTML Cloudflare evidence without treating every 403 as a challenge', async () => {
+    await expect(
+      inspectChallenge(new Response('blocked', { status: 403, headers: { 'cf-mitigated': 'challenge' } }), 'https://source.test'),
+    ).rejects.toMatchObject({ code: 'CHALLENGE' });
+    await expect(
+      inspectChallenge(
+        new Response('<html><title>Just a moment...</title><script src="/cdn-cgi/challenge-platform/x"></script>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        }),
+        'https://source.test',
+      ),
+    ).rejects.toMatchObject({ code: 'CHALLENGE' });
+    const ordinary = '<html><h1>Forbidden: account permission required</h1></html>';
+    const result = await inspectChallenge(
+      new Response(ordinary, { status: 403, headers: { 'content-type': 'text/html' } }),
+      'https://source.test',
+    );
+
+    expect(result.status).toBe(403);
+    expect(await result.text()).toBe(ordinary);
+    expect(isSourceBlock(new SourceError('HTTP_ERROR', 'Forbidden'))).toBe(false);
+    expect(isSourceBlock(new SourceError('READER_VERIFICATION_REQUIRED', 'Reader verification required'))).toBe(true);
+  });
+});
+
+describe('bounded FlareSolverr recovery', () => {
+  let server: Server;
+  let endpoint: string;
+  let mode: 'ok' | 'unavailable' | 'hang' | 'mismatch';
+  let calls: number;
+  let payload: Record<string, unknown>;
+  const scope = { sourceId: 'test.solver', accountId: 'default', networkKey: 'same-egress' };
+
+  beforeEach(async () => {
+    calls = 0;
+    mode = 'ok';
+    server = createServer(async (request, response) => {
+      calls++;
+      const parts: Buffer[] = [];
+
+      for await (const chunk of request) {
+        parts.push(chunk);
+      }
+
+      payload = JSON.parse(Buffer.concat(parts).toString());
+
+      if (mode === 'hang') {
+        return;
+      }
+
+      if (mode === 'unavailable') {
+        response.writeHead(503);
+        response.end();
+
+        return;
+      }
+
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          status: 'ok',
+          solution: {
+            userAgent: mode === 'mismatch' ? 'Different/2' : 'Configured/1',
+            cookies: [
+              {
+                name: 'cf_clearance',
+                value: 'controlled-clearance',
+                domain: 'source.test',
+                path: '/',
+                secure: true,
+                httpOnly: true,
+              },
+            ],
+          },
+        }),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterEach(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it('shares one attempt and requires real validation after compatible cookies arrive', async () => {
+    const session = await new SessionManager(new InMemorySessionStore()).open(scope, {
+      identity: { userAgent: 'Configured/1', proxy: 'http://proxy-user:proxy-pass%40local@proxy.test:8888', policy: 'fixed' },
+    });
+    const recovery = new AutomaticRecovery(new FlareSolverrClient({ endpoint, networkKey: scope.networkKey, timeoutMs: 1000 }));
+    const request = { interventionId: 'one-intervention', url: 'https://source.test/reader' };
+    const results = await Promise.all(Array.from({ length: 10 }, () => recovery.tryOnce(session, request)));
+
+    expect(results.every((result) => result.state === 'VALIDATION_REQUIRED')).toBe(true);
+    expect(calls).toBe(1);
+    expect(payload).toMatchObject({
+      cmd: 'request.get',
+      maxTimeout: 1000,
+      proxy: { url: 'http://proxy.test:8888', username: 'proxy-user', password: 'proxy-pass@local' },
+    });
+    expect(session.cookieHeader(request.url)).toBe('cf_clearance=controlled-clearance');
+    expect(session.status).toBe('VALIDATING');
+    expect(session.jar.getCookiesSync(request.url)[0]?.httpOnly).toBe(true);
+    await recovery.tryOnce(session, request);
+    expect(calls).toBe(1);
+  });
+
+  it('does not loop when the service is unavailable', async () => {
+    mode = 'unavailable';
+    const session = await new SessionManager(new InMemorySessionStore()).open(scope);
+    const recovery = new AutomaticRecovery(new FlareSolverrClient({ endpoint, networkKey: scope.networkKey, timeoutMs: 1000 }));
+    const request = { interventionId: 'failed-service', url: 'https://source.test' };
+
+    for (let count = 0; count < 5; count++) {
+      expect(await recovery.tryOnce(session, request)).toEqual({
+        state: 'INTERVENTION_REQUIRED',
+        reason: 'HTTP_ERROR',
+      });
+    }
+
+    expect(calls).toBe(1);
+    expect(session.status).toBe('WAITING_FOR_BROWSER');
+  });
+
+  it('bounds a solver that never responds', async () => {
+    mode = 'hang';
+    const session = await new SessionManager(new InMemorySessionStore()).open(scope);
+    const recovery = new AutomaticRecovery(new FlareSolverrClient({ endpoint, networkKey: scope.networkKey, timeoutMs: 30 }));
+    const start = performance.now();
+
+    expect((await recovery.tryOnce(session, { interventionId: 'timed-out', url: 'https://source.test' })).state).toBe(
+      'INTERVENTION_REQUIRED',
+    );
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(calls).toBe(1);
+  });
+
+  it('keeps incompatible solver cookies out of a fixed-identity session', async () => {
+    mode = 'mismatch';
+    const session = await new SessionManager(new InMemorySessionStore()).open(scope, {
+      identity: { userAgent: 'Configured/1', policy: 'fixed' },
+    });
+    const recovery = new AutomaticRecovery(new FlareSolverrClient({ endpoint, networkKey: scope.networkKey }));
+
+    expect(
+      await recovery.tryOnce(session, {
+        interventionId: 'incompatible',
+        url: 'https://source.test',
+      }),
+    ).toEqual({ state: 'INTERVENTION_REQUIRED', reason: 'USER_AGENT_MISMATCH' });
+    expect(session.cookieHeader('https://source.test')).toBe('');
+    expect(session.identity.userAgent).toBe('Configured/1');
+  });
+});

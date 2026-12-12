@@ -1,0 +1,134 @@
+@if (error()) {
+  <div role="alert" class="notice error">
+    {{ error() | translate }}
+    <button type="button" class="text-button" (click)="load()">{{ 'settings.text04' | translate }}</button>
+  </div>
+}
+@if (loaded()) {
+  <form class="settings-form" novalidate>
+    <app-settings-section
+      headingId="download-pace-title"
+      [heading]="'settings.text05' | translate"
+      [description]="'settings.text06' | translate"
+    >
+      <div class="form-grid">
+        <div class="field">
+          <label for="sources-limit"> {{ 'settings.text07' | translate }} </label><input
+            id="sources-limit"
+            name="maxSources"
+            type="number"
+            min="1"
+            step="1"
+            required
+            [ngModel]="form().maxSources"
+            (ngModelChange)="number('maxSources', $event)"
+          /><small> {{ 'settings.text08' | translate }} </small>
+        </div>
+        <div class="field">
+          <label for="pages-limit"> {{ 'settings.text09' | translate }} </label><input
+            id="pages-limit"
+            name="maxPages"
+            type="number"
+            min="1"
+            step="1"
+            required
+            [ngModel]="form().maxPages"
+            (ngModelChange)="number('maxPages', $event)"
+          /><small> {{ 'settings.text10' | translate }} </small>
+        </div>
+      </div>
+    </app-settings-section>
+    <app-settings-section
+      headingId="download-format-title"
+      [heading]="'settings.text11' | translate"
+      [description]="'settings.text12' | translate"
+    >
+      <label class="toggle-row"
+        ><span
+          ><strong> {{ 'settings.text13' | translate }} </strong><small> {{ 'settings.text14' | translate }} </small></span
+        ><input name="saveAsCbz" type="checkbox" class="switch" [ngModel]="form().saveAsCbz" (ngModelChange)="boolean('saveAsCbz', $event)"
+      /></label>
+      <label class="toggle-row"
+        ><span
+          ><strong> {{ 'settings.text15' | translate }} </strong><small> {{ 'settings.text16' | translate }} </small></span
+        ><input
+          name="splitTallImages"
+          type="checkbox"
+          class="switch"
+          [ngModel]="form().splitTallImages"
+          (ngModelChange)="boolean('splitTallImages', $event)"
+      /></label>
+      <div class="field narrow">
+        <label for="target-height"> {{ 'settings.text17' | translate }} </label>
+        <div class="input-unit">
+          <input
+            id="target-height"
+            name="targetHeight"
+            type="number"
+            min="1"
+            step="1"
+            required
+            [disabled]="!form().splitTallImages"
+            [ngModel]="form().splitTargetHeightPx"
+            (ngModelChange)="number('splitTargetHeightPx', $event)"
+          /><span> {{ 'settings.text18' | translate }} </span>
+        </div>
+        <small> {{ 'settings.text19' | translate }} </small>
+      </div>
+      <div class="image-encoding mt-6 grid max-w-md gap-3" data-settings="image-encoding">
+        <div class="field mb-0">
+          <label for="image-format">{{ 'settings.imageFormat.label' | translate }}</label>
+          <p-select
+            inputId="image-format"
+            name="imageFormat"
+            [options]="imageFormats()"
+            optionLabel="label"
+            optionValue="value"
+            [fluid]="true"
+            [ngModel]="form().imageFormat"
+            (ngModelChange)="imageFormat($event)"
+          >
+            <ng-template #dropdownicon><svg lucideChevronDown class="size-4" aria-hidden="true"></svg></ng-template>
+          </p-select>
+        </div>
+        <div class="field mb-0">
+          <label for="image-quality">{{ 'imageConversion.quality' | translate }}</label>
+          <p-inputnumber
+            inputId="image-quality"
+            name="imageQuality"
+            [min]="qualityRange.min"
+            [max]="qualityRange.max"
+            [useGrouping]="false"
+            [fluid]="true"
+            [disabled]="qualityDisabled()"
+            ariaDescribedBy="image-quality-help"
+            [ngModel]="form().imageQuality"
+            (ngModelChange)="imageQuality($event)"
+          />
+          @if (!qualityValid()) {
+            <small class="field-error" role="alert" data-settings="quality-invalid">
+              {{ 'imageConversion.qualityInvalid' | translate: { min: qualityRange.min, max: qualityRange.max } }}
+            </small>
+          }
+          <app-image-encoding-notes helpId="image-quality-help" [format]="form().imageFormat" />
+        </div>
+        <div class="field mb-0">
+          <app-image-source-formats
+            fieldId="image-source-formats"
+            [target]="form().imageFormat"
+            [selected]="form().sourceFormats"
+            (selectedChange)="sourceFormats($event)"
+          />
+        </div>
+      </div>
+      @if (formError()) {
+        <p role="alert" class="notice error">{{ formError() | translate }}</p>
+      }
+    </app-settings-section>
+    <div class="form-bottom">
+      <p>
+        {{ 'settings.text20' | translate }}
+      </p>
+    </div>
+  </form>
+}

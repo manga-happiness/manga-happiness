@@ -1,0 +1,15 @@
+:host {
+  width: var(--work-control-width, 13.5rem);
+  max-width: 100%;
+}
+
+:host(:empty) {
+  display: none;
+}
+
+.category-name {
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.875rem;
+}

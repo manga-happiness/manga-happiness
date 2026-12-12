@@ -1,0 +1,37 @@
+<section class="panel auth-panel" aria-labelledby="login-title">
+  <span class="brand-mark" aria-hidden="true"><svg lucideLibraryBig></svg></span>
+  <p class="eyebrow">{{ 'shell.text02' | translate }} {{ 'shell.text03' | translate }}</p>
+  <h1 id="login-title">{{ 'auth.login.title' | translate }}</h1>
+  @if (form.error(); as error) {
+    <div class="notice error" role="alert">{{ error.key | translate: error.params }}</div>
+  }
+  <form novalidate (ngSubmit)="submit()">
+    <div class="field">
+      <label for="login-username">{{ 'auth.username' | translate }}</label>
+      <input
+        id="login-username"
+        name="username"
+        autocomplete="username"
+        maxlength="64"
+        [attr.aria-invalid]="form.fieldErrors().username ? true : null"
+        [disabled]="form.busy()"
+        [ngModel]="username()"
+        (ngModelChange)="username.set($event)"
+      />
+      <small class="field-error" [attr.role]="form.fieldErrors().username ? 'alert' : null">{{
+        form.fieldErrors().username ?? '' | translate
+      }}</small>
+    </div>
+    <app-password-field
+      inputId="login-password"
+      [label]="'auth.password'"
+      [disabled]="form.busy()"
+      [error]="form.fieldErrors().password ?? ''"
+      [(value)]="password"
+    />
+    <p-button type="submit" [label]="'auth.login.submit' | translate" [loading]="form.busy()" [disabled]="form.busy()">
+      <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+    </p-button>
+  </form>
+  <p class="muted mt-6 text-xs">{{ 'auth.login.noAccount' | translate }}</p>
+</section>

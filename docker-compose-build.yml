@@ -1,0 +1,62 @@
+name: manga-happiness-build
+
+# The runner is not a service: the application starts it (and its solver) as internal child
+# processes. FlareSolverr stays a separate container; set its address in
+# "Configurações do servidor" > Runner (http://flaresolverr:8191 in this Compose).
+# Do not add `security_opt: [no-new-privileges]` to the application: the runner launcher needs
+# its file capabilities to switch to the runner user (the application refuses to start it).
+services:
+  flaresolverr:
+    image: '${FLARESOLVERR_IMAGE:-ghcr.io/flaresolverr/flaresolverr:v3.5.2}'
+    environment:
+      LOG_LEVEL: warning
+      LOG_HTML: 'false'
+      TZ: America/Sao_Paulo
+    volumes:
+      - flare-config:/config
+    networks: [private]
+    shm_size: 1gb
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'curl', '--fail', '--silent', 'http://127.0.0.1:8191/health']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  application:
+    image: manga-happiness-application:dev
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: infra/backend.Dockerfile
+    environment:
+      MANGA_SECRETS_KEY: '${MANGA_SECRETS_KEY:?Set MANGA_SECRETS_KEY in dev.env}'
+      # Heap bounds and extra options of the backend JVM; see docs/configuration.md.
+      JAVA_TOOL_OPTIONS: '-Xms${MANGA_JVM_XMS:-48m} -Xmx${MANGA_JVM_XMX:-128m} -XX:+UseSerialGC -XX:TrimNativeHeapInterval=5000 -XX:TieredStopAtLevel=1 ${MANGA_JAVA_EXTRA_OPTIONS:-}'
+      MANGA_PUBLIC_URL: '${MANGA_PUBLIC_URL:-http://localhost:8080}'
+      MANGA_ALLOW_LOCAL_DISTRIBUTION: '${MANGA_ALLOW_LOCAL_DISTRIBUTION:-false}'
+    volumes:
+      - business:/var/lib/manga-business
+      # Sessions and browser profiles of the runner (formerly mounted in the runner container).
+      - runtime:/var/lib/manga-runtime
+      - ./downloads:/downloads
+    ports:
+      - '${MANGA_LISTEN_ADDRESS:-127.0.0.1}:${MANGA_HTTP_PORT:-8080}:8080'
+    networks: [private]
+    # An init process reaps the runner processes the backend's launcher leaves when it is killed.
+    init: true
+    # Chromium of the solver runs in this container.
+    shm_size: 1gb
+    depends_on:
+      flaresolverr:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  private:
+
+volumes:
+  flare-config:
+  runtime:
+  business:

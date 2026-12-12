@@ -1,0 +1,29 @@
+<div #viewport class="viewport" [class.fit-width]="fit() === 'width'" (wheel)="wheel($event)" (dblclick)="toggleZoom($event)">
+  <div #stage class="stage" [class.double]="screen().length > 1">
+    @for (index of screen(); track index) {
+      @if (sources().get(index); as source) {
+        <img
+          [src]="source"
+          [alt]="'reader.image.alt' | translate: { position: index + 1, total: total() }"
+          draggable="false"
+          #element
+          (load)="loaded(index, element)"
+          (error)="failed.emit(index)"
+        />
+      } @else {
+        <span
+          class="placeholder"
+          role="img"
+          [attr.aria-label]="'reader.image.loading' | translate: { position: index + 1, total: total() }"
+        ></span>
+      }
+    }
+  </div>
+</div>
+<div class="preload" aria-hidden="true">
+  @for (index of preload(); track index) {
+    @if (sources().get(index); as source) {
+      <img [src]="source" alt="" #hidden (load)="loaded(index, hidden)" />
+    }
+  }
+</div>

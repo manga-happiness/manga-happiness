@@ -1,0 +1,24 @@
+<div class="relative flex w-full items-center">
+  <svg lucideSearch class="pointer-events-none absolute left-4 size-4" aria-hidden="true"></svg>
+  <label [for]="inputId()" class="sr-only">{{ 'library.searchTitles' | translate }}</label>
+  <input
+    #query
+    [id]="inputId()"
+    class="library-search-input w-full"
+    type="search"
+    [attr.maxlength]="maxLength()"
+    [placeholder]="'library.searchTitles' | translate"
+    [value]="value()"
+    (input)="value.set(query.value)"
+  />
+  @if (value()) {
+    <button
+      type="button"
+      class="library-search-clear absolute right-1.5 grid size-8 place-items-center"
+      [attr.aria-label]="'library.clearSearch' | translate"
+      (click)="value.set(''); query.focus()"
+    >
+      <svg lucideX class="size-4" aria-hidden="true"></svg>
+    </button>
+  }
+</div>

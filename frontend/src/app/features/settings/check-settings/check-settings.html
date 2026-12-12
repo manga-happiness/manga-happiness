@@ -1,0 +1,86 @@
+<app-settings-section
+  headingId="check-settings-title"
+  [heading]="'checks.title' | translate"
+  [description]="'checks.description' | translate"
+>
+  @if (checks.error()) {
+    <div class="notice error" role="alert">{{ checks.error() | translate }}</div>
+  }
+  @if (checks.status()) {
+    <p class="notice success" role="status">{{ checks.status() | translate }}</p>
+  }
+  @if (checks.checks(); as value) {
+    <div class="mt-4 flex flex-wrap items-end gap-3">
+      <div class="field mb-0">
+        <label for="check-interval">{{ 'checks.interval' | translate }}</label>
+        <select
+          id="check-interval"
+          name="interval"
+          [disabled]="disabled()"
+          [ngModelOptions]="{ standalone: true }"
+          [ngModel]="interval()"
+          (ngModelChange)="interval.set($event)"
+        >
+          <option value="off">{{ 'checks.intervalOff' | translate }}</option>
+          @for (hours of intervals; track hours) {
+            <option [value]="hours.toString()">{{ 'checks.every.' + hours | translate }}</option>
+          }
+        </select>
+      </div>
+      <p-button
+        severity="secondary"
+        [outlined]="true"
+        [label]="'checks.runNow' | translate"
+        [loading]="checks.starting()"
+        [disabled]="checks.starting() || !!value.running"
+        (onClick)="checks.run()"
+      >
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+    </div>
+    <p class="muted mt-2 text-sm">
+      @if (value.nextScheduledAt !== null) {
+        {{ 'checks.nextRun' | translate: { date: (value.nextScheduledAt | uiDate: 'dateTime') } }}
+      } @else {
+        {{ 'checks.scheduleOff' | translate }}
+      }
+    </p>
+
+    <h3 class="mt-4 text-base">{{ 'checks.ruleTitle' | translate }}</h3>
+    <app-category-rule-editor [categories]="categories.categories()" [disabled]="disabled()" [(rule)]="rule" />
+
+    @for (run of [value.running, value.latest]; track $index) {
+      @if (run) {
+        <div class="mt-6" [attr.aria-live]="run.state === 'RUNNING' ? 'polite' : null">
+          <h3 class="text-base">{{ (run.state === 'RUNNING' ? 'checks.currentRun' : 'checks.latestRun') | translate }}</h3>
+          <p class="muted text-sm">
+            {{
+              'checks.runSummary'
+                | translate
+                  : {
+                      origin: ('checks.origin.' + run.origin | translate),
+                      state: ('checks.state.' + run.state | translate),
+                      date: (run.startedAt | uiDate: 'dateTime'),
+                    }
+            }}
+          </p>
+          <ul class="check-items">
+            @for (item of run.items; track $index) {
+              <li>
+                <strong>{{ item.title }}</strong>
+                <span class="muted">{{ 'checks.outcome.' + item.outcome | translate: { count: item.discovered } }}</span>
+                @if (item.reason) {
+                  <span class="muted">{{ reasonKey(item.reason) | translate }}</span>
+                }
+              </li>
+            } @empty {
+              <li class="muted">{{ 'checks.noWorks' | translate }}</li>
+            }
+          </ul>
+        </div>
+      }
+    }
+  } @else if (!checks.error()) {
+    <p role="status">{{ 'checks.loading' | translate }}</p>
+  }
+</app-settings-section>

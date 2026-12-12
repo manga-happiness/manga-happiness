@@ -1,0 +1,55 @@
+@use 'breakpoints' as bp;
+
+// Tabs. The declarations marked "former nav" were inherited from a global `nav` element rule
+// before the shell styles were encapsulated; they are explicit here to keep the appearance.
+.source-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 1rem 1.5rem;
+  border-bottom: 1px solid var(--border, #e4e4e7);
+}
+.source-tabs a,
+.source-tabs .source-tab-disabled {
+  padding: 0.75rem 1rem;
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+}
+.source-tabs a {
+  // former nav
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  border-radius: 9px;
+  font-size: 13px;
+  color: #68746b;
+  font-weight: 550;
+}
+.source-tabs a:hover {
+  // former nav
+  background: #f0f3e9;
+}
+.source-tabs a.active {
+  border-bottom-color: currentColor;
+  font-weight: 700;
+  background: var(--surface-subtle, #f1f4e9);
+  border-radius: 0.5rem 0.5rem 0 0;
+}
+.source-tabs .source-tab-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+@media (max-width: bp.$mobile) {
+  .source-tabs {
+    // former nav
+    overflow-x: auto;
+    margin-inline: -5px;
+  }
+  .source-tabs a {
+    // former nav
+    white-space: nowrap;
+    font-size: 11px;
+    gap: 6px;
+    border-radius: 7px 7px 0 0;
+  }
+}

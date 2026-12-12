@@ -1,0 +1,734 @@
+<div class="mb-4 flex">
+  <p-button
+    severity="secondary"
+    [outlined]="true"
+    [ariaLabel]="'restore.backToSettings' | translate"
+    [attr.title]="'restore.backToSettings' | translate"
+    (onClick)="back()"
+  >
+    <svg lucideArrowLeft class="size-[18px]"></svg>
+  </p-button>
+</div>
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">{{ 'restore.eyebrow' | translate }}</p>
+    <h1>{{ 'restore.title' | translate }}</h1>
+    <p>{{ 'restore.description' | translate }}</p>
+  </div>
+</div>
+
+<p class="notice warning mb-6 flex items-start gap-2" role="note">
+  <svg lucideTriangleAlert class="size-5 shrink-0" aria-hidden="true"></svg>
+  <span>{{ 'restore.replacesGroups' | translate }}</span>
+</p>
+
+@if (wizard.error()) {
+  <p role="alert" class="notice error">{{ wizard.error() | translate }}</p>
+}
+
+<ol class="steps mb-4 flex flex-wrap gap-2" [attr.aria-label]="'restore.stepsLabel' | translate">
+  @for (item of steps(); track item; let index = $index) {
+    <li
+      class="step"
+      [class.past]="index < stepIndex(step())"
+      [class.current]="index === stepIndex(step())"
+      [attr.aria-current]="index === stepIndex(step()) ? 'step' : null"
+    >
+      {{ 'restore.steps.' + item | translate }}
+    </li>
+  }
+</ol>
+
+@switch (step()) {
+  @case ('FILE') {
+    <section class="panel" aria-labelledby="restore-file-title">
+      <h2 id="restore-file-title" class="mb-3">{{ 'restore.file.title' | translate }}</h2>
+      <p class="muted">{{ 'restore.file.help' | translate }}</p>
+      @if (session(); as current) {
+        <p class="muted text-sm">
+          {{ 'restore.file.keepDownloads' | translate }}: {{ (current.keepDownloads ? 'restore.yes' : 'restore.no') | translate }}
+        </p>
+      } @else {
+        <label class="toggle-row mt-3">
+          <span>
+            <strong>{{ 'restore.file.keepDownloads' | translate }}</strong>
+            <small>{{ 'restore.file.keepDownloadsHelp' | translate }}</small>
+          </span>
+          <input
+            type="checkbox"
+            class="switch"
+            name="keepDownloads"
+            [disabled]="wizard.busy()"
+            [ngModel]="keepDownloads()"
+            (ngModelChange)="keepDownloads.set($event)"
+          />
+        </label>
+      }
+      <div class="mt-4 flex flex-wrap items-center gap-3">
+        <label class="button picker" [class.disabled]="wizard.busy()">
+          <svg lucideUpload class="size-4" aria-hidden="true"></svg>
+          {{ 'restore.file.choose' | translate }}
+          <input class="sr-only" type="file" accept=".mhbackup" [disabled]="wizard.busy()" (change)="chooseFile($event)" />
+        </label>
+        <span class="path muted text-sm">{{ file()?.name ?? ('restore.file.noFile' | translate) }}</span>
+      </div>
+      <p-button
+        class="mt-4 inline-block"
+        [label]="'restore.file.upload' | translate"
+        [loading]="wizard.busy()"
+        [disabled]="!file() || wizard.busy()"
+        (onClick)="upload()"
+      >
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+    </section>
+  }
+  @case ('SUMMARY') {
+    @if (session()?.header; as header) {
+      <section class="panel" aria-labelledby="restore-summary-title">
+        <h2 id="restore-summary-title" class="mb-3">{{ 'restore.summary.title' | translate }}</h2>
+        <dl class="facts">
+          <dt>{{ 'restore.file.createdAt' | translate }}</dt>
+          <dd>{{ header.createdAt | uiDate: 'dateTime' }}</dd>
+          <dt>{{ 'restore.file.origin' | translate }}</dt>
+          <dd>{{ 'restore.file.origins.' + header.origin | translate }}</dd>
+          <dt>{{ 'restore.file.version' | translate }}</dt>
+          <dd>{{ header.applicationVersion }} ({{ 'restore.file.schema' | translate: { version: header.schemaVersion } }})</dd>
+          <dt>{{ 'restore.file.groups' | translate }}</dt>
+          <dd>
+            @for (group of header.groups; track group; let last = $last) {
+              {{ 'backups.groups.' + group | translate }}{{ last ? '' : ', ' }}
+            }
+          </dd>
+          <dt>{{ 'restore.file.encrypted' | translate }}</dt>
+          <dd>{{ (header.encrypted ? 'restore.yes' : 'restore.no') | translate }}</dd>
+          <dt>{{ 'restore.file.keepDownloads' | translate }}</dt>
+          <dd>
+            @if (header.groups.includes('server-library') || header.groups.includes('download-records')) {
+              {{ (session()?.keepDownloads ? 'restore.yes' : 'restore.no') | translate }}
+            } @else {
+              {{ 'restore.file.downloadsUntouched' | translate }}
+            }
+          </dd>
+        </dl>
+        <form class="mt-3 max-w-md" novalidate (ngSubmit)="open()">
+          @if (header.encrypted) {
+            <app-password-field
+              inputId="restore-password"
+              [label]="'restore.file.password'"
+              autocomplete="off"
+              [disabled]="wizard.busy()"
+              [value]="password()"
+              (valueChange)="password.set($event)"
+            />
+          } @else {
+            <p class="muted">{{ 'restore.file.notEncrypted' | translate }}</p>
+          }
+          <p-button
+            type="submit"
+            class="mt-3 inline-block"
+            [label]="'restore.file.open' | translate"
+            [loading]="wizard.busy()"
+            [disabled]="wizard.busy() || (header.encrypted && !password())"
+          >
+            <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+          </p-button>
+        </form>
+      </section>
+    }
+  }
+  @case ('ANALYSIS') {
+    <section class="panel" aria-labelledby="restore-analysis-title">
+      <h2 id="restore-analysis-title">{{ 'restore.analysis.title' | translate }}</h2>
+      <p class="muted">{{ 'restore.analysis.help' | translate }}</p>
+      <ng-container [ngTemplateOutlet]="groupLists" />
+      <ul class="mt-3">
+        @for (entry of counts(); track entry[0]) {
+          <li>
+            {{ 'restore.analysis.count' | translate: { group: ('backups.groups.' + entry[0] | translate), count: (entry[1] | uiNumber) } }}
+          </li>
+        }
+      </ul>
+      @if (session()?.pending?.length) {
+        <h3 class="mt-4">{{ 'restore.pending.title' | translate }}</h3>
+        <ul>
+          @for (item of session()?.pending; track item) {
+            <li>{{ 'restore.pending.' + item | translate }}</li>
+          }
+        </ul>
+      }
+      <p-button
+        class="mt-4 inline-block"
+        [label]="'restore.next' | translate"
+        [loading]="wizard.busy()"
+        [disabled]="wizard.busy()"
+        (onClick)="wizard.reviewSources()"
+      >
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+    </section>
+  }
+  @case ('SOURCES') {
+    <section class="panel" aria-labelledby="restore-sources-title">
+      <h2 id="restore-sources-title">{{ 'restore.sources.title' | translate }}</h2>
+      <p class="muted">{{ 'restore.sources.help' | translate }}</p>
+      <div class="table-wrap mt-3">
+        <table>
+          <caption class="sr-only">
+            {{
+              'restore.sources.caption' | translate
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{{ 'restore.sources.install' | translate }}</th>
+              <th scope="col">{{ 'restore.sources.source' | translate }}</th>
+              <th scope="col">{{ 'restore.sources.repository' | translate }}</th>
+              <th scope="col">{{ 'restore.sources.backupVersion' | translate }}</th>
+              <th scope="col">{{ 'restore.sources.offeredVersion' | translate }}</th>
+              <th scope="col">{{ 'restore.sources.state' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (source of session()?.sources ?? []; track source.sourceId) {
+              <tr>
+                <td>
+                  <input
+                    type="checkbox"
+                    [checked]="confirmed().has(source.sourceId)"
+                    [disabled]="source.state === 'INSTALLED' || source.state === 'INSTALLING' || !source.repositoryUrl || wizard.busy()"
+                    [attr.aria-label]="'restore.sources.confirmNamed' | translate: { name: source.sourceId }"
+                    (change)="toggleSource(source.sourceId, $any($event.target).checked)"
+                  />
+                </td>
+                <td>{{ source.sourceId }}</td>
+                <td class="break-all text-sm">{{ source.repositoryUrl ?? ('restore.sources.localFile' | translate) }}</td>
+                <td>{{ source.backupVersion }}</td>
+                <td>
+                  {{ source.offeredVersion ?? '—' }}
+                  @if (source.offeredVersion && source.offeredVersion !== source.backupVersion) {
+                    <span class="inline-warning block text-sm">{{ 'restore.sources.versionDiffers' | translate }}</span>
+                  }
+                </td>
+                <td>
+                  <span class="status" [class.complete]="source.state === 'INSTALLED'" [class.failed]="source.state === 'FAILED'">
+                    {{ 'restore.sources.states.' + source.state | translate }}
+                  </span>
+                  @if (source.reason) {
+                    <span class="block text-sm">{{ 'restore.sources.reasons.' + source.reason | translate }}</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <label class="toggle-row mt-4">
+        <span>
+          <strong>{{ 'restore.sources.uninstallUnlisted' | translate }}</strong>
+          <small>{{ 'restore.sources.uninstallUnlistedHelp' | translate }}</small>
+        </span>
+        <input
+          type="checkbox"
+          class="switch"
+          name="uninstallUnlisted"
+          [disabled]="wizard.busy()"
+          [ngModel]="options()?.uninstallUnlisted ?? false"
+          (ngModelChange)="wizard.options({ uninstallUnlisted: $event })"
+        />
+      </label>
+      <div class="mt-4 flex flex-wrap gap-3">
+        <p-button
+          [label]="'restore.sources.installAction' | translate: { count: (confirmed().size | uiNumber) }"
+          [loading]="wizard.busy() || wizard.installing()"
+          [disabled]="!confirmed().size || wizard.busy() || wizard.installing()"
+          (onClick)="install()"
+        >
+          <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+        </p-button>
+        <p-button
+          severity="secondary"
+          [label]="'restore.next' | translate"
+          [disabled]="wizard.busy() || wizard.installing()"
+          (onClick)="wizard.finishSources()"
+        />
+      </div>
+      @if (wizard.installing()) {
+        <p role="status" class="muted mt-2">{{ 'restore.sources.installing' | translate }}</p>
+      }
+    </section>
+  }
+  @case ('WORKS') {
+    <section class="panel" aria-labelledby="restore-works-title">
+      <h2 id="restore-works-title">{{ 'restore.works.title' | translate }}</h2>
+      <p class="muted">{{ 'restore.works.help' | translate }}</p>
+      <app-chapter-status-filter [(selected)]="workStatuses.selected" [feedback]="workStatuses" />
+      <div class="table-wrap mt-3">
+        <table>
+          <caption class="sr-only">
+            {{
+              'restore.works.caption' | translate
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{{ 'restore.works.restore' | translate }}</th>
+              <th scope="col">{{ 'restore.works.work' | translate }}</th>
+              <th scope="col">{{ 'restore.works.source' | translate }}</th>
+              <th scope="col">{{ 'restore.works.actions' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (work of workStatuses.matches(); track work.libraryId) {
+              <tr>
+                <td>
+                  <input
+                    type="checkbox"
+                    [checked]="work.selected"
+                    [disabled]="wizard.busy() || !work.targetSourceId || !installedIds().has(work.targetSourceId)"
+                    [attr.aria-label]="'restore.works.selectNamed' | translate: { title: work.title }"
+                    (change)="wizard.select(work.libraryId, $any($event.target).checked)"
+                  />
+                </td>
+                <td>
+                  {{ work.title }}
+                  @if (work.targetTitle) {
+                    <span class="muted block text-sm">{{ 'restore.works.movedTo' | translate: { title: work.targetTitle } }}</span>
+                  }
+                </td>
+                <td>
+                  {{ work.targetSourceId ?? ('restore.works.noSource' | translate) }}
+                  @if (!work.targetSourceId || !installedIds().has(work.targetSourceId)) {
+                    <span class="inline-warning block text-sm">{{ 'restore.works.sourceMissing' | translate }}</span>
+                  }
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    class="text-button inline-flex items-center gap-1"
+                    [disabled]="wizard.busy()"
+                    (click)="replace(work)"
+                  >
+                    <svg lucideSearch class="size-4" aria-hidden="true"></svg>{{ 'restore.works.changeSource' | translate }}
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (replacing()) {
+        <form class="panel mt-4" novalidate (ngSubmit)="search()" [attr.aria-label]="'restore.works.searchLabel' | translate">
+          <div class="flex flex-wrap items-end gap-3">
+            <label class="field mb-0">
+              <span>{{ 'restore.works.searchSource' | translate }}</span>
+              <select name="source" [ngModel]="searchSource()" (ngModelChange)="searchSource.set($event)">
+                @for (source of installed(); track source.id) {
+                  <option [value]="source.id">{{ source.name }}</option>
+                }
+              </select>
+            </label>
+            <label class="field mb-0 flex-1">
+              <span>{{ 'restore.works.searchText' | translate }}</span>
+              <input name="query" [ngModel]="searchText()" (ngModelChange)="searchText.set($event)" />
+            </label>
+            <p-button
+              type="submit"
+              [label]="'restore.works.search' | translate"
+              [loading]="searching()"
+              [disabled]="searching() || !searchSource() || !searchText().trim()"
+            >
+              <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+            </p-button>
+            <button type="button" class="text-button" (click)="replacing.set(null)">{{ 'restore.cancelAction' | translate }}</button>
+          </div>
+          @if (searchError()) {
+            <p role="alert" class="notice error">{{ searchError() | translate }}</p>
+          }
+          <app-chapter-status-filter [(selected)]="searchStatuses.selected" [feedback]="searchStatuses" />
+          <ul class="mt-3">
+            @for (manga of searchStatuses.matches(); track manga.id) {
+              <li class="flex items-center justify-between gap-3">
+                <span>{{ manga.title }}</span>
+                <button type="button" class="text-button inline-flex items-center gap-1" [disabled]="wizard.busy()" (click)="choose(manga)">
+                  <svg lucideCheck class="size-4" aria-hidden="true"></svg>{{ 'restore.works.use' | translate }}
+                </button>
+              </li>
+            }
+          </ul>
+        </form>
+      }
+      <p-button
+        class="mt-4 inline-block"
+        [label]="'restore.next' | translate"
+        [loading]="wizard.busy()"
+        [disabled]="wizard.busy()"
+        (onClick)="wizard.finishWorks()"
+      >
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+    </section>
+  }
+  @case ('DOWNLOADS') {
+    <section class="panel" aria-labelledby="restore-downloads-title">
+      <h2 id="restore-downloads-title">{{ 'restore.downloads.title' | translate }}</h2>
+      <p class="muted">{{ 'restore.downloads.help' | translate }}</p>
+      <app-chapter-status-filter [(selected)]="outputStatuses.selected" [feedback]="outputStatuses" />
+      <div class="toolbar mt-3 flex flex-wrap items-end gap-3">
+        <label class="field mb-0 min-w-[14rem] flex-1">
+          <span>{{ 'restore.downloads.batchWork' | translate }}</span>
+          <select [ngModel]="batchWork()" (ngModelChange)="batchWork.set($event); batchChapter.set('')">
+            <option value="">{{ 'restore.downloads.chooseWork' | translate }}</option>
+            @let matchingWorks = batchWorkStatuses.matches();
+            @for (work of selectedWorks(); track work.libraryId) {
+              <option [value]="work.libraryId" [hidden]="!matchingWorks.includes(work)">{{ work.targetTitle ?? work.title }}</option>
+            }
+          </select>
+        </label>
+        <app-chapter-status-filter [(selected)]="batchWorkStatuses.selected" [feedback]="batchWorkStatuses" />
+        <label class="field mb-0 min-w-[12rem]">
+          <span>{{ 'restore.downloads.chapter' | translate }}</span>
+          <select [disabled]="!batchWork()" [ngModel]="batchChapter()" (ngModelChange)="batchChapter.set($event)">
+            <option value="">{{ 'restore.downloads.chooseChapter' | translate }}</option>
+            @let matchingChapters = batchChapterStatuses.matches();
+            @for (chapter of batchChapters(); track chapter.chapterId) {
+              <option [value]="chapter.chapterId" [hidden]="!matchingChapters.includes(chapter)">{{ chapter.name }}</option>
+            }
+          </select>
+        </label>
+        <app-chapter-status-filter [(selected)]="batchChapterStatuses.selected" [feedback]="batchChapterStatuses" />
+        <p-button
+          [label]="'restore.downloads.assign' | translate: { count: (selectedOutputs().size | uiNumber) }"
+          [disabled]="!selectedOutputs().size || !batchWork() || !batchChapter() || wizard.busy()"
+          (onClick)="assignSelected()"
+        />
+        <p-button
+          severity="danger"
+          [outlined]="true"
+          [label]="'restore.downloads.delete' | translate"
+          [disabled]="!selectedOutputs().size || wizard.busy()"
+          (onClick)="assignSelected(true)"
+        />
+        <p-button
+          severity="secondary"
+          [outlined]="true"
+          [label]="'restore.downloads.acceptSuggestions' | translate"
+          [disabled]="wizard.busy()"
+          (onClick)="wizard.acceptSuggestions()"
+        />
+      </div>
+      <app-chapter-assignment-table
+        class="mt-4 block"
+        [rows]="rows()"
+        [selected]="selectedOutputs()"
+        [texts]="tableTexts"
+        [busy]="wizard.busy()"
+        [item]="outputCell"
+        (selectRow)="toggleOutput($event.id, $event.checked)"
+        (selectAll)="toggleOutputs($event)"
+        (accept)="acceptOutput($event)"
+        (chooseChapter)="chooseOutputChapter($event.id, $event.chapterId)"
+      />
+      <ng-template #outputCell let-id>
+        @if (outputOf(id); as output) {
+          <span class="path">{{ output.name }}</span>
+          @if (output.number) {
+            <span class="muted block text-sm">{{ 'restore.downloads.number' | translate: { number: output.number } }}</span>
+          }
+        }
+      </ng-template>
+      <p-button
+        class="mt-4 inline-block"
+        [label]="'restore.next' | translate"
+        [loading]="wizard.busy()"
+        [disabled]="wizard.busy()"
+        (onClick)="wizard.finishDownloads()"
+      >
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+    </section>
+  }
+  @case ('CONFIRM') {
+    <section class="panel" aria-labelledby="restore-confirm-title">
+      <h2 id="restore-confirm-title">{{ 'restore.confirm.heading' | translate }}</h2>
+      <p class="notice warning">{{ 'restore.replacesGroups' | translate }}</p>
+      <ng-container [ngTemplateOutlet]="groupLists" />
+      @if (ownAccountMissing()) {
+        <fieldset class="options mt-4">
+          <legend>{{ 'restore.confirm.account.title' | translate }}</legend>
+          @if (session()?.account?.conflict) {
+            <label class="toggle-row">
+              <span>
+                <strong>{{ 'restore.confirm.account.keep' | translate }}</strong>
+                <small>{{ 'restore.confirm.account.conflict' | translate }}</small>
+              </span>
+              <input type="checkbox" class="switch" name="keepAccount" [disabled]="true" [ngModel]="false" />
+            </label>
+          } @else {
+            <label class="toggle-row">
+              <span>
+                <strong>{{ 'restore.confirm.account.keep' | translate }}</strong>
+                <small>{{ 'restore.confirm.account.keepHelp' | translate }}</small>
+              </span>
+              <input
+                type="checkbox"
+                class="switch"
+                name="keepAccount"
+                [disabled]="wizard.busy()"
+                [ngModel]="options()?.keepAccount ?? true"
+                (ngModelChange)="wizard.options({ keepAccount: $event })"
+              />
+            </label>
+            @if (options()?.keepAccount) {
+              @for (group of accountGroups(); track group) {
+                <label class="toggle-row">
+                  <span>
+                    <strong>{{
+                      'restore.confirm.account.keepGroup' | translate: { group: ('backups.groups.' + group | translate) }
+                    }}</strong>
+                  </span>
+                  <input
+                    type="checkbox"
+                    class="switch"
+                    [name]="'keep-' + group"
+                    [disabled]="wizard.busy()"
+                    [ngModel]="options()?.keptAccountGroups?.includes(group) ?? false"
+                    (ngModelChange)="keepAccountGroup(group, $event)"
+                  />
+                </label>
+              }
+            }
+          }
+        </fieldset>
+      }
+      @if (!has('secrets')) {
+        <label class="toggle-row mt-4">
+          <span>
+            <strong>{{ 'restore.confirm.keepSecrets' | translate }}</strong>
+            <small>{{ 'restore.confirm.keepSecretsHelp' | translate }}</small>
+          </span>
+          <input
+            type="checkbox"
+            class="switch"
+            name="keepSecrets"
+            [disabled]="wizard.busy()"
+            [ngModel]="options()?.keepSecrets ?? false"
+            (ngModelChange)="wizard.options({ keepSecrets: $event })"
+          />
+        </label>
+      }
+      <ul class="mt-4">
+        @if (has('server-library')) {
+          <li>{{ 'restore.confirm.works' | translate: { count: (selectedWorks().length | uiNumber) } }}</li>
+        }
+        @if (downloadsReviewed()) {
+          <li>{{ 'restore.confirm.deletions' | translate: { count: (session()?.deletions ?? 0 | uiNumber) } }}</li>
+        }
+        @for (entry of removed(); track entry[0]) {
+          <li>
+            {{ 'restore.confirm.removed' | translate: { group: ('backups.groups.' + entry[0] | translate), count: (entry[1] | uiNumber) } }}
+          </li>
+        }
+        <li>{{ 'restore.confirm.sessionsEnding' | translate: { count: (session()?.impact?.sessionsEnding ?? 0 | uiNumber) } }}</li>
+        <li>{{ 'restore.confirm.safetyCopy' | translate }}</li>
+      </ul>
+      @if (session()?.impact?.serverDefaultsDiscarded?.length || session()?.impact?.personalDefaultsDiscarded?.length) {
+        <div class="notice warning mt-4" role="status">
+          <p class="m-0">{{ 'restore.confirm.defaultsDiscarded' | translate }}</p>
+          <ul class="mt-2">
+            @for (name of session()?.impact?.serverDefaultsDiscarded ?? []; track name) {
+              <li>{{ 'restore.defaults.server' | translate: { name } }}</li>
+            }
+            @for (name of session()?.impact?.personalDefaultsDiscarded ?? []; track name) {
+              <li>{{ 'restore.defaults.personal' | translate: { name } }}</li>
+            }
+          </ul>
+        </div>
+      }
+      @if (session()?.impact?.administrator === false) {
+        <p role="alert" class="notice error">{{ 'backups.errors.RESTORE_NO_ADMIN' | translate }}</p>
+      }
+      <p-button
+        class="mt-4 inline-block"
+        severity="danger"
+        [label]="'restore.confirm.accept' | translate"
+        [loading]="wizard.busy()"
+        [disabled]="wizard.busy() || session()?.impact?.administrator === false"
+        (onClick)="apply()"
+      >
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+    </section>
+  }
+  @case ('APPLYING') {
+    <section class="panel" aria-labelledby="restore-applying-title">
+      <h2 id="restore-applying-title">{{ 'restore.applying.title' | translate }}</h2>
+      <p role="status" class="mt-3 flex items-center gap-2">
+        <svg lucideLoaderCircle class="size-4 shrink-0 motion-safe:animate-spin" aria-hidden="true"></svg>
+        {{ 'restore.applying.message' | translate }}
+      </p>
+    </section>
+  }
+}
+
+@if (restoredNotice()) {
+  <p role="status" class="notice success mt-4">
+    {{ (overview()?.report?.undone ? 'restore.restarted.undone' : 'restore.restarted.restored') | translate }}
+  </p>
+}
+@if (step() === 'REPORT' && overview()?.report; as report) {
+  <section class="panel mt-4" aria-labelledby="restore-report-title">
+    <h2 id="restore-report-title">{{ (report.undone ? 'restore.report.undoneTitle' : 'restore.report.title') | translate }}</h2>
+    <p class="muted">{{ 'restore.report.appliedAt' | translate: { date: (report.appliedAt | uiDate: 'dateTime') } }}</p>
+    @if (!report.undone) {
+      @if (report.groupsReplaced.length) {
+        <h3 class="mt-3">{{ 'restore.report.groups' | translate }}</h3>
+        <p>
+          {{ 'restore.groups.replaced' | translate }}
+          @for (group of report.groupsReplaced; track group; let last = $last) {
+            {{ 'backups.groups.' + group | translate }}{{ last ? '' : ', ' }}
+          }
+        </p>
+        @if (report.groupsKept.length) {
+          <p>
+            {{ 'restore.groups.kept' | translate }}
+            @for (group of report.groupsKept; track group; let last = $last) {
+              {{ 'backups.groups.' + group | translate }}{{ last ? '' : ', ' }}
+            }
+          </p>
+        }
+        <ul>
+          @for (entry of reportRemoved(report.removed); track entry[0]) {
+            <li>
+              {{
+                'restore.report.removed' | translate: { group: ('backups.groups.' + entry[0] | translate), count: (entry[1] | uiNumber) }
+              }}
+            </li>
+          }
+          <li>{{ 'restore.report.sessionsEnded' | translate: { count: (report.sessionsEnded | uiNumber) } }}</li>
+        </ul>
+      }
+      @if (report.sourcesInstalled.length || report.sourcesUninstalled.length || report.sourcesFailed.length) {
+        <h3 class="mt-3">{{ 'restore.report.sources' | translate }}</h3>
+        <ul>
+          @for (source of report.sourcesInstalled; track source) {
+            <li>{{ 'restore.report.sourceInstalled' | translate: { name: source } }}</li>
+          }
+          @for (source of report.sourcesUninstalled; track source) {
+            <li>{{ 'restore.report.sourceUninstalled' | translate: { name: source } }}</li>
+          }
+          @for (source of report.sourcesFailed; track source.sourceId) {
+            <li>
+              {{
+                'restore.report.sourceFailed'
+                  | translate
+                    : { name: source.sourceId, reason: ('restore.sources.reasons.' + (source.reason ?? 'INSTALL_FAILED') | translate) }
+              }}
+            </li>
+          }
+        </ul>
+      }
+      @if (report.groupsReplaced.length === 0 || report.groupsReplaced.includes('server-library')) {
+        <h3 class="mt-3">{{ 'restore.report.works' | translate }}</h3>
+        <p>
+          {{
+            'restore.report.worksSummary'
+              | translate: { restored: (report.worksRestored.length | uiNumber), skipped: (report.worksSkipped.length | uiNumber) }
+          }}
+        </p>
+        @if (report.worksSkipped.length) {
+          <app-chapter-status-filter [(selected)]="skippedStatuses.selected" [feedback]="skippedStatuses" />
+          <ul>
+            @for (title of skippedStatuses.matches(); track title) {
+              <li>{{ 'restore.report.workSkipped' | translate: { title } }}</li>
+            }
+          </ul>
+        }
+      }
+      @if (report.unmatchedProgress.length) {
+        <h3 class="mt-3">{{ 'restore.report.unmatched' | translate }}</h3>
+        <app-chapter-status-filter [(selected)]="unmatchedStatuses.selected" [feedback]="unmatchedStatuses" />
+        <ul>
+          @for (entry of unmatchedStatuses.matches(); track entry) {
+            <li>{{ entry }}</li>
+          }
+        </ul>
+      }
+      @if (report.serverDefaultsDiscarded.length || report.personalDefaultsDiscarded.length) {
+        <h3 class="mt-3">{{ 'restore.report.defaultsDiscarded' | translate }}</h3>
+        <ul>
+          @for (name of report.serverDefaultsDiscarded; track name) {
+            <li>{{ 'restore.report.defaultDiscarded' | translate: { name: ('restore.defaults.server' | translate: { name }) } }}</li>
+          }
+          @for (name of report.personalDefaultsDiscarded; track name) {
+            <li>{{ 'restore.report.defaultDiscarded' | translate: { name: ('restore.defaults.personal' | translate: { name }) } }}</li>
+          }
+        </ul>
+      }
+      @if (report.downloadsLinked || report.downloadsDeleted) {
+        <p class="mt-3">
+          {{
+            'restore.report.downloads'
+              | translate: { linked: (report.downloadsLinked | uiNumber), deleted: (report.downloadsDeleted | uiNumber) }
+          }}
+        </p>
+      }
+      @if (report.pending.length) {
+        <h3 class="mt-3">{{ 'restore.pending.title' | translate }}</h3>
+        <ul>
+          @for (item of report.pending; track item) {
+            <li>{{ 'restore.pending.' + item | translate }}</li>
+          }
+        </ul>
+      }
+    }
+    <div class="mt-4 flex flex-wrap gap-3">
+      @if (step() === 'REPORT') {
+        <p-button
+          [label]="'restore.startAnother' | translate"
+          [loading]="wizard.busy()"
+          [disabled]="wizard.busy()"
+          (onClick)="startAnother()"
+        >
+          <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+        </p-button>
+      }
+      @if (overview()?.undoAvailable) {
+        <p-button
+          severity="secondary"
+          [outlined]="true"
+          [label]="'restore.undo.action' | translate"
+          [disabled]="wizard.busy()"
+          (onClick)="undo()"
+        >
+          <ng-template #icon><svg lucideRotateCcw class="size-4" aria-hidden="true"></svg></ng-template>
+        </p-button>
+      }
+    </div>
+  </section>
+}
+
+<ng-template #groupLists>
+  <p class="mt-3">
+    <strong>{{ 'restore.groups.replaced' | translate }}</strong>
+    @for (group of groups(); track group; let last = $last) {
+      {{ 'backups.groups.' + group | translate }}{{ last ? '' : ', ' }}
+    }
+  </p>
+  @if (keptGroups().length) {
+    <p>
+      <strong>{{ 'restore.groups.kept' | translate }}</strong>
+      @for (group of keptGroups(); track group; let last = $last) {
+        {{ 'backups.groups.' + group | translate }}{{ last ? '' : ', ' }}
+      }
+    </p>
+  }
+</ng-template>
+
+@if (session() && step() !== 'APPLYING' && step() !== 'REPORT') {
+  <div class="mt-4">
+    <button type="button" class="text-button danger" [disabled]="wizard.busy()" (click)="cancel()">
+      {{ 'restore.cancel.action' | translate }}
+    </button>
+  </div>
+}

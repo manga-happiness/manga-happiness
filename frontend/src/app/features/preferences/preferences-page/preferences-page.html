@@ -1,0 +1,53 @@
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">{{ 'preferences.eyebrow' | translate }}</p>
+    <h1>{{ 'preferences.title' | translate }}</h1>
+    <p>{{ 'preferences.description' | translate }}</p>
+  </div>
+</div>
+<app-settings-layout
+  class="mt-5 block"
+  [groups]="navigation"
+  [page]="page()"
+  [fragment]="location().fragment"
+  [title]="webhook() ? ((webhook() === 'new' ? 'webhooks.newTitle' : 'webhooks.editTitle') | translate) : ''"
+  [intro]="webhook() ? ('webhooks.subpageIntro' | translate) : ''"
+  pageLabels="preferences.pages."
+  pageIntros="preferences.intro."
+  menuLabel="preferences.menu.label"
+  menuId="preferences-navigation"
+  titleId="preferences-page-title"
+  [busy]="form.hasPage(page()) && form.busy()"
+>
+  @switch (page()) {
+    @case ('interface') {
+      <app-interface-settings />
+    }
+    @case ('reader') {
+      <app-reader-settings />
+    }
+    @case ('library') {
+      <app-personal-library-settings />
+    }
+    @case ('trackers') {
+      <app-tracker-connections [connected]="connected()" />
+    }
+    @case ('webhooks') {
+      <app-webhook-settings [webhook]="webhook()" />
+    }
+    @case ('api-keys') {
+      <app-reading-api-keys />
+    }
+  }
+  @if (form.hasPage(page())) {
+    <app-save-bar [busy]="form.busy()" [disabled]="!form.ready()" (save)="form.save(page())">
+      @if (form.outcome(); as outcome) {
+        @if (outcome.error) {
+          <p class="notice error m-0" role="alert">{{ outcome.error | translate }}</p>
+        } @else {
+          <p class="notice success m-0" role="status">{{ 'preferences.saved' | translate }}</p>
+        }
+      }
+    </app-save-bar>
+  }
+</app-settings-layout>

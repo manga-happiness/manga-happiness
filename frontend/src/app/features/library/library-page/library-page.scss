@@ -1,0 +1,64 @@
+.manga-card {
+  padding: 0;
+  transition:
+    transform 0.15s,
+    border 0.15s,
+    opacity 0.15s;
+}
+
+.manga-card a:focus-visible {
+  outline-offset: -3px;
+}
+
+// Chapters not read, over the left of the cover.
+.unread-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 1;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: none;
+  box-shadow: 0 2px 6px #0000004d;
+}
+
+// No chapter left to read: the card steps back until it is pointed at.
+.manga-card.caught-up {
+  opacity: 0.6;
+}
+
+.manga-card.caught-up:hover,
+.manga-card.caught-up:focus-within {
+  opacity: 1;
+}
+
+.transfer-trigger {
+  padding-inline: 10px;
+}
+
+// One option of the import/export popover.
+.transfer-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.transfer-option:hover,
+.transfer-option:focus-visible {
+  background: #eef2e6;
+}

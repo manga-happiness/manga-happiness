@@ -1,0 +1,171 @@
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">{{ 'users.eyebrow' | translate }}</p>
+    <h1>{{ 'users.title' | translate }}</h1>
+    <p>{{ 'users.description' | translate }}</p>
+  </div>
+</div>
+@if (directory.error()) {
+  <div class="notice error" role="alert">{{ directory.error() | translate }}</div>
+}
+@if (directory.status()) {
+  <p class="notice success" role="status">{{ directory.status() | translate }}</p>
+}
+<section class="panel" aria-labelledby="create-user-title">
+  <h2 id="create-user-title">{{ 'users.create.title' | translate }}</h2>
+  <form class="create-user" novalidate (ngSubmit)="create()">
+    <div class="field">
+      <label for="new-user-username">{{ 'auth.username' | translate }}</label>
+      <input
+        id="new-user-username"
+        name="username"
+        autocomplete="off"
+        maxlength="64"
+        [attr.aria-invalid]="directory.creationErrors().username ? true : null"
+        [disabled]="!!directory.busy()"
+        [ngModel]="username()"
+        (ngModelChange)="username.set($event)"
+      />
+      <small>{{ 'auth.usernameHint' | translate }}</small>
+      <small class="field-error" [attr.role]="directory.creationErrors().username ? 'alert' : null">{{
+        directory.creationErrors().username ?? '' | translate
+      }}</small>
+    </div>
+    <app-password-field
+      inputId="new-user-password"
+      [label]="'auth.password'"
+      autocomplete="new-password"
+      [feedback]="true"
+      [disabled]="!!directory.busy()"
+      [error]="directory.creationErrors().password ?? ''"
+      [(value)]="password"
+    />
+    <app-password-field
+      inputId="new-user-password-confirmation"
+      [label]="'password.confirm'"
+      autocomplete="new-password"
+      [disabled]="!!directory.busy()"
+      [error]="directory.creationErrors().confirmation ?? (mismatch() ? 'password.mismatch' : '')"
+      [(value)]="confirmation"
+    />
+    <div class="field">
+      <label for="new-user-role">{{ 'users.role' | translate }}</label>
+      <select id="new-user-role" name="role" [disabled]="!!directory.busy()" [ngModel]="role()" (ngModelChange)="role.set($event)">
+        @for (option of roles; track option) {
+          <option [value]="option">{{ 'roles.' + option | translate }}</option>
+        }
+      </select>
+      <small>{{ 'roles.' + role() + 'Description' | translate }}</small>
+    </div>
+    <p class="muted -mt-2 mb-6 text-xs">{{ 'password.rule' | translate }}</p>
+    <p-button
+      type="submit"
+      [label]="'users.create.submit' | translate"
+      [loading]="directory.busy() === 'new'"
+      [disabled]="!!directory.busy() || !valid()"
+    >
+      <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+    </p-button>
+  </form>
+</section>
+<section class="panel mt-6" aria-labelledby="user-list-title">
+  <h2 id="user-list-title">{{ 'users.list.title' | translate }}</h2>
+  @if (directory.loadError()) {
+    <div class="notice error" role="alert">
+      {{ directory.loadError() | translate }}
+      <button type="button" class="text-button ml-2" (click)="directory.load()">
+        {{ 'users.retry' | translate }}
+      </button>
+    </div>
+  }
+  @if (!directory.loaded() && !directory.loadError()) {
+    <p role="status">{{ 'users.loading' | translate }}</p>
+  }
+  <ul class="user-list">
+    @for (user of directory.users(); track user.id) {
+      @let self = user.id === auth.currentUser()?.id;
+      @let protectedAdmin = user.id === directory.lastAdministrator();
+      <li class="user-row" [class.disabled]="user.disabled">
+        <div class="user-identity">
+          <strong>{{ user.username }}</strong>
+          @if (self) {
+            <span class="user-tag">{{ 'users.you' | translate }}</span>
+          }
+          <span class="user-tag" [class.muted-tag]="!user.disabled">{{
+            (user.disabled ? 'users.state.disabled' : 'users.state.enabled') | translate
+          }}</span>
+          @if (protectedAdmin) {
+            <span class="user-tag muted-tag">{{ 'users.lastAdministrator' | translate }}</span>
+          }
+          <small class="muted">{{ 'users.createdAt' | translate: { date: (user.createdAt | uiDate) } }}</small>
+        </div>
+        <div class="field user-role-field">
+          <label [for]="'role-' + user.id">{{ 'users.roleOf' | translate: { username: user.username } }}</label>
+          <select
+            [id]="'role-' + user.id"
+            [disabled]="!!directory.busy() || protectedAdmin"
+            [attr.aria-describedby]="protectedAdmin ? 'last-admin-' + user.id : null"
+            #roleSelect
+            (change)="changeRole(user, roleSelect)"
+          >
+            @for (option of roles; track option) {
+              <option [value]="option" [selected]="option === user.role">
+                {{ 'roles.' + option | translate }}
+              </option>
+            }
+          </select>
+          @if (protectedAdmin) {
+            <small [id]="'last-admin-' + user.id">{{ 'users.lastAdministratorHelp' | translate }}</small>
+          }
+        </div>
+        <div class="user-actions">
+          <button
+            type="button"
+            class="text-button"
+            [disabled]="!!directory.busy()"
+            [attr.aria-expanded]="resetting() === user.id"
+            (click)="openReset(user)"
+          >
+            {{ 'users.resetPassword' | translate }}
+          </button>
+          @if (!protectedAdmin) {
+            <button type="button" class="text-button" [disabled]="!!directory.busy()" (click)="directory.setDisabled(user, !user.disabled)">
+              {{ (user.disabled ? 'users.enable' : 'users.disable') | translate }}
+            </button>
+            <button
+              type="button"
+              class="text-button danger"
+              [disabled]="!!directory.busy()"
+              [attr.aria-label]="'users.removeNamed' | translate: { username: user.username }"
+              (click)="directory.remove(user)"
+            >
+              {{ 'users.remove' | translate }}
+            </button>
+          }
+        </div>
+        @if (resetting() === user.id) {
+          <form class="reset-form" novalidate (ngSubmit)="reset(user)">
+            <app-password-field
+              [inputId]="'reset-password-' + user.id"
+              [label]="'users.newPassword'"
+              autocomplete="new-password"
+              [feedback]="true"
+              [disabled]="!!directory.busy()"
+              [error]="directory.resetError()"
+              [(value)]="resetPassword"
+            />
+            <p class="muted -mt-2 mb-6 text-xs">{{ 'users.resetHelp' | translate }}</p>
+            <p-button
+              type="submit"
+              [label]="'users.resetSubmit' | translate"
+              [loading]="directory.busy() === user.id"
+              [disabled]="!!directory.busy()"
+            >
+              <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+            </p-button>
+          </form>
+        }
+      </li>
+    }
+  </ul>
+</section>

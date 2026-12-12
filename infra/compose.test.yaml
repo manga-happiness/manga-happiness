@@ -1,0 +1,5 @@
+# Explicit controlled-source override. Production registry/entrypoint never loads it.
+services:
+  application:
+    environment:
+      MANGA_ALLOW_LOCAL_DISTRIBUTION: 'true'

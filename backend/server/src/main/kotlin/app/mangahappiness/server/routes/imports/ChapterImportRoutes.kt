@@ -1,0 +1,401 @@
+package app.mangahappiness.server.routes.imports
+
+import app.mangahappiness.application.ChapterImportFailure
+import app.mangahappiness.application.models.ImportLimits
+import app.mangahappiness.application.models.ImportSessionView
+import app.mangahappiness.application.models.ImportWork
+import app.mangahappiness.application.models.ImportWorkChapter
+import app.mangahappiness.domain.models.imports.ChapterImportItem
+import app.mangahappiness.domain.services.ChapterImportBusinessService
+import app.mangahappiness.server.http.ApiErrors
+import app.mangahappiness.server.http.CacheControls
+import app.mangahappiness.server.http.applicationPath
+import app.mangahappiness.server.http.blocking
+import app.mangahappiness.server.http.components
+import app.mangahappiness.server.http.pathParameter
+import app.mangahappiness.server.http.receiveJson
+import app.mangahappiness.server.http.respondFresh
+import app.mangahappiness.server.http.respondJson
+import app.mangahappiness.server.http.respondNoContent
+import app.mangahappiness.server.http.session
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.plugins.statuspages.StatusPagesConfig
+import io.ktor.server.request.receiveChannel
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.application
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.put
+import io.ktor.server.routing.route
+import io.ktor.utils.io.discard
+import io.ktor.utils.io.jvm.javaio.toInputStream
+import kotlinx.serialization.Serializable
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
+
+/**
+ * The chapter import of curators and administrators. Each caller sees only their own
+ * sessions; another user's session is not found. Files arrive one per request as a raw stream, with
+ * the relative path in `X-Import-Path` (percent-encoded UTF-8), so nothing is buffered in memory.
+ */
+fun Route.chapterImportRoutes() {
+    val imports = application.components.imports.service
+
+    fun ApplicationCall.user(): String = session().user.id
+
+    suspend fun ApplicationCall.respondSession(view: ImportSessionView) = respondFresh(ImportSessionResponse.of(view))
+
+    route("/api/imports/chapters") {
+        get("/limits") { call.respondFresh(ImportLimitsResponse.of(call.blocking { imports.limits() })) }
+        get("/current") {
+            val user = call.user()
+            val current = call.blocking { imports.current(user) }
+            if (current == null) call.respondNoContent(CacheControls.NO_STORE) else call.respondSession(current)
+        }
+        post {
+            val user = call.user()
+            val started = call.blocking { imports.start(user) }
+            call.respondJson(ImportSessionResponse.of(started), HttpStatusCode.Created, CacheControls.NO_STORE)
+        }
+        get("/works") { call.respondFresh(call.blocking { imports.works() }.map(ImportWorkResponse::of)) }
+        get("/works/{libraryId}/chapters") {
+            val libraryId = call.pathParameter("libraryId")
+            call.respondFresh(call.blocking { imports.chapters(libraryId) }.map(ImportChapterResponse::of))
+        }
+        get("/{sessionId}") {
+            val user = call.user()
+            val sessionId = call.pathParameter("sessionId")
+            call.respondSession(call.blocking { imports.session(user, sessionId) })
+        }
+        // Streams one file of the upload straight to the session's staging folder.
+        put("/{sessionId}/files") {
+            val sessionId = call.pathParameter("sessionId")
+            val encodedPath =
+                call.request.headers["X-Import-Path"] ?: return@put ApiErrors.framework(call, HttpStatusCode.BadRequest)
+            val user = call.user()
+            val path =
+                try {
+                    URLDecoder.decode(encodedPath, StandardCharsets.UTF_8)
+                } catch (_: IllegalArgumentException) {
+                    throw ChapterImportFailure(ChapterImportFailure.INVALID_PATH)
+                }
+            val length =
+                call.request.headers[HttpHeaders.ContentLength]
+                    ?.toLongOrNull()
+                    ?.takeIf { it >= 0 }
+            val channel = call.receiveChannel()
+            val received =
+                try {
+                    call.blocking { imports.upload(user, sessionId, path, length, channel.toInputStream()) }
+                } catch (failure: ChapterImportFailure) {
+                    // Like the servlet container before, read a bounded rest of a refused body so the
+                    // client receives the answer instead of a reset connection.
+                    runCatching { channel.discard(REFUSED_BODY_SWALLOW) }
+                    throw failure
+                }
+            call.respondFresh(ImportUploadResponse(received.path, received.bytes, received.replacedBytes != null))
+        }
+        post("/{sessionId}/analyze") {
+            val user = call.user()
+            val sessionId = call.pathParameter("sessionId")
+            call.respondSession(call.blocking { imports.analyze(user, sessionId) })
+        }
+        post("/{sessionId}/items/assign") {
+            val user = call.user()
+            val sessionId = call.pathParameter("sessionId")
+            val body = call.receiveJson<ImportAssignRequest>()
+            call.respondSession(call.blocking { imports.assign(user, sessionId, body.itemIds, body.libraryId) })
+        }
+        post("/{sessionId}/items/accept-suggestions") {
+            val user = call.user()
+            val sessionId = call.pathParameter("sessionId")
+            val body = call.receiveJson<ImportItemsRequest>()
+            call.respondSession(call.blocking { imports.acceptSuggestions(user, sessionId, body.itemIds) })
+        }
+        post("/{sessionId}/items/clear") {
+            val user = call.user()
+            val sessionId = call.pathParameter("sessionId")
+            val body = call.receiveJson<ImportItemsRequest>()
+            call.respondSession(call.blocking { imports.clear(user, sessionId, body.itemIds) })
+        }
+        post("/{sessionId}/items/mark") {
+            val user = call.user()
+            val sessionId = call.pathParameter("sessionId")
+            val body = call.receiveJson<ImportMarkRequest>()
+            call.respondSession(call.blocking { imports.mark(user, sessionId, body.itemIds, body.marked) })
+        }
+        post("/{sessionId}/items/{itemId}/chapter") {
+            val user = call.user()
+            val sessionId = call.pathParameter("sessionId")
+            val itemId = call.pathParameter("itemId")
+            val body = call.receiveJson<ImportChapterRequest>()
+            call.respondSession(call.blocking { imports.chooseChapter(user, sessionId, itemId, body.libraryId, body.chapterId) })
+        }
+        post("/{sessionId}/options") {
+            val user = call.user()
+            val sessionId = call.pathParameter("sessionId")
+            val body = call.receiveJson<ImportOptionsRequest>()
+            call.respondSession(call.blocking { imports.replaceExisting(user, sessionId, body.replaceExisting) })
+        }
+        post("/{sessionId}/confirm") {
+            val user = call.user()
+            val sessionId = call.pathParameter("sessionId")
+            val body = call.receiveJson<ImportOptionsRequest>()
+            call.respondSession(call.blocking { imports.confirm(user, sessionId, body.replaceExisting) })
+        }
+        post("/{sessionId}/discard") {
+            val user = call.user()
+            val sessionId = call.pathParameter("sessionId")
+            call.blocking { imports.discard(user, sessionId) }
+            call.respondNoContent(CacheControls.NO_STORE)
+        }
+    }
+}
+
+/**
+ * Import failures. The settings screen answers every failure as `400`; the import itself maps each
+ * code to its status and carries the exceeded limit.
+ */
+fun StatusPagesConfig.chapterImportErrors() {
+    exception<ChapterImportFailure> { call, error ->
+        if (call.applicationPath().startsWith("/api/settings/imports")) {
+            return@exception call.respondJson(ChapterImportError(error.code), HttpStatusCode.BadRequest, CacheControls.NO_STORE)
+        }
+        val status =
+            when (error.code) {
+                ChapterImportFailure.SESSION_NOT_FOUND, ChapterImportFailure.ITEM_NOT_FOUND -> {
+                    HttpStatusCode.NotFound
+                }
+
+                ChapterImportFailure.FILE_TOO_LARGE, ChapterImportFailure.SESSION_TOO_LARGE,
+                ChapterImportFailure.TOO_MANY_FILES, ChapterImportFailure.TOO_MANY_ITEMS,
+                -> {
+                    HttpStatusCode.PayloadTooLarge
+                }
+
+                ChapterImportFailure.INVALID_PATH, ChapterImportFailure.UNSUPPORTED_FILE,
+                ChapterImportFailure.UPLOAD_INCOMPLETE,
+                -> {
+                    HttpStatusCode.BadRequest
+                }
+
+                ChapterImportFailure.STORAGE_UNAVAILABLE -> {
+                    HttpStatusCode.ServiceUnavailable
+                }
+
+                else -> {
+                    HttpStatusCode.Conflict
+                }
+            }
+        if (status.value >= 500) ApiErrors.logServerFailure(call, status, error.code)
+        call.respondJson(ChapterImportError(error.code, error.limit), status, CacheControls.NO_STORE)
+    }
+}
+
+/** Bytes of a refused upload still read so the client gets the error answer (the former container's limit). */
+private const val REFUSED_BODY_SWALLOW = 2L * 1024 * 1024
+
+@Serializable
+private data class ImportLimitsResponse(
+    val maxFileBytes: Long,
+    val maxSessionBytes: Long,
+    val maxFiles: Int,
+    val maxItems: Int,
+    val expiryMillis: Long,
+) {
+    companion object {
+        fun of(limits: ImportLimits) =
+            ImportLimitsResponse(limits.maxFileBytes, limits.maxSessionBytes, limits.maxFiles, limits.maxItems, limits.expiryMillis)
+    }
+}
+
+@Serializable
+private data class ImportIdentityResponse(
+    val sourceId: String,
+    val mangaId: String,
+    val chapterId: String,
+    val number: String?,
+)
+
+@Serializable
+private data class ImportAssignmentResponse(
+    val libraryId: String,
+    val chapterId: String?,
+    val origin: String,
+    val chapterChosen: Boolean,
+)
+
+@Serializable
+private data class ImportChapterResponse(
+    val id: String,
+    val name: String,
+    val number: String?,
+    val canonicalNumber: String?,
+    val downloaded: Boolean,
+    /** A version a repost replaced; the work lists its replacement now. */
+    val previousVersion: Boolean,
+) {
+    companion object {
+        fun of(chapter: ImportWorkChapter) =
+            ImportChapterResponse(
+                chapter.id,
+                chapter.name,
+                chapter.number,
+                chapter.canonicalNumber,
+                chapter.downloaded,
+                chapter.previousVersion,
+            )
+    }
+}
+
+@Serializable
+private data class ImportResultResponse(
+    val outcome: String,
+    val reason: String?,
+    val jobId: String?,
+)
+
+/** One item as the review shows it; names of files, works and chapters are as received. */
+@Serializable
+private data class ImportItemResponse(
+    val id: String,
+    val position: Int,
+    val path: String,
+    val name: String,
+    val kind: String,
+    val bytes: Long,
+    val imageCount: Int,
+    val invalidReason: String?,
+    val identity: ImportIdentityResponse?,
+    val comicSeries: String?,
+    val comicNumber: String?,
+    val folderTitle: String?,
+    val chapterName: String,
+    val number: String?,
+    val suggestedLibraryId: String?,
+    val suggestionLayer: String?,
+    val assignment: ImportAssignmentResponse?,
+    val chapter: ImportChapterResponse?,
+    val marked: Boolean,
+    val conflict: Boolean,
+    val result: ImportResultResponse?,
+)
+
+@Serializable
+private data class ImportSessionResponse(
+    val id: String,
+    val state: String,
+    val replaceExisting: Boolean,
+    val uploadedFiles: Int,
+    val uploadedBytes: Long,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val expiresAt: Long,
+    val limits: ImportLimitsResponse,
+    val blockers: List<String>,
+    val items: List<ImportItemResponse>,
+    val works: Map<String, String>,
+) {
+    companion object {
+        fun of(view: ImportSessionView): ImportSessionResponse {
+            val session = view.session
+            return ImportSessionResponse(
+                session.id,
+                session.state.name,
+                session.replaceExisting,
+                session.uploadedFiles,
+                session.uploadedBytes,
+                session.createdAt,
+                session.updatedAt,
+                session.expiresAt,
+                ImportLimitsResponse.of(view.limits),
+                view.blockers.map { it.name }.sorted(),
+                view.items.map { item(it, view) },
+                view.works,
+            )
+        }
+
+        private fun item(
+            item: ChapterImportItem,
+            view: ImportSessionView,
+        ) = ImportItemResponse(
+            item.id,
+            item.position,
+            item.path,
+            ChapterImportBusinessService.itemName(item.path, item.kind),
+            item.kind.name,
+            item.bytes,
+            item.imageCount,
+            item.invalidReason,
+            item.detection.identity?.let { ImportIdentityResponse(it.sourceId, it.mangaId, it.chapterId, it.number) },
+            item.detection.comicSeries,
+            item.detection.comicNumber,
+            item.detection.folderTitle,
+            item.detection.chapterName,
+            view.numbers[item.id],
+            item.suggestedLibraryId,
+            item.suggestionLayer?.name,
+            item.assignment?.let { ImportAssignmentResponse(it.libraryId, it.chapterId, it.origin.name, it.chapterChosen) },
+            view.chapters[item.id]?.let(ImportChapterResponse::of),
+            item.marked,
+            item.id in view.conflicts,
+            item.result?.let { ImportResultResponse(it.outcome.name, it.reason, it.jobId) },
+        )
+    }
+}
+
+@Serializable
+private data class ImportWorkResponse(
+    val libraryId: String,
+    val title: String,
+    val sourceId: String,
+    val nsfw: Boolean,
+) {
+    companion object {
+        fun of(work: ImportWork) = ImportWorkResponse(work.libraryId, work.title, work.sourceId, work.nsfw)
+    }
+}
+
+@Serializable
+private data class ImportUploadResponse(
+    val path: String,
+    val bytes: Long,
+    val replaced: Boolean,
+)
+
+@Serializable
+private data class ImportItemsRequest(
+    val itemIds: List<String> = emptyList(),
+)
+
+@Serializable
+private data class ImportAssignRequest(
+    val itemIds: List<String> = emptyList(),
+    val libraryId: String,
+)
+
+@Serializable
+private data class ImportMarkRequest(
+    val itemIds: List<String> = emptyList(),
+    val marked: Boolean,
+)
+
+@Serializable
+private data class ImportChapterRequest(
+    val libraryId: String? = null,
+    val chapterId: String,
+)
+
+@Serializable
+private data class ImportOptionsRequest(
+    val replaceExisting: Boolean = false,
+)
+
+/** Error body of the chapter import and its settings. */
+@Serializable
+private data class ChapterImportError(
+    val code: String,
+    val limit: Long? = null,
+)

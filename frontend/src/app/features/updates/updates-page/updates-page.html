@@ -1,0 +1,43 @@
+<div class="page-heading">
+  <h1>{{ 'updates.navigation' | translate }}</h1>
+  <button #calendarButton type="button" class="button secondary" aria-haspopup="dialog" (click)="openCalendar()">
+    <svg lucideCalendarDays class="size-4" aria-hidden="true"></svg>
+    {{ 'updates.calendar.open' | translate }}
+  </button>
+</div>
+
+@if (calendarOpen()) {
+  <app-upcoming-release-calendar (closed)="closeCalendar(calendarButton)" />
+}
+
+<div class="mb-5 max-w-xs">
+  <app-chapter-status-filter [selected]="statuses()" (selectedChange)="setStatuses($event)" />
+</div>
+
+@if (newCount(); as count) {
+  <div class="mb-5" role="status">
+    <button class="button subtle" type="button" (click)="acceptUpdates()">
+      {{ (count === 1 ? 'updates.newOne' : 'updates.newMany') | translate: { count } }}
+    </button>
+  </div>
+}
+
+<app-chapters-table
+  [groups]="groups()"
+  [present]="present"
+  [keyOf]="rowKey"
+  [actions]="updateActions"
+  [loading]="loading()"
+  [loadError]="failed() ? 'updates.error' : ''"
+  [hasMore]="hasMore() && !failed()"
+  loadingLabel="updates.loading"
+  emptyLabel="updates.empty"
+  retryLabel="updates.retry"
+  moreLabel="updates.more"
+  (retry)="retry()"
+  (loadMore)="more()"
+/>
+
+<ng-template #updateActions let-item>
+  <app-update-chapter-row [item]="item" (changed)="refreshActions()" />
+</ng-template>

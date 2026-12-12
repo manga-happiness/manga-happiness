@@ -1,0 +1,13 @@
+.verification-screen {
+  min-height: 520px;
+  height: min(70vh, 900px);
+  width: 100%;
+  background: #1e2b22;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.browser-help {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 15px;
+}

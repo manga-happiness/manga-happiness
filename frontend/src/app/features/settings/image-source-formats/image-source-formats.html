@@ -1,0 +1,19 @@
+<span class="field-label" [id]="fieldId() + '-label'">{{ 'imageConversion.sourceFormats' | translate }}</span>
+<p-multiselect
+  [options]="options()"
+  optionLabel="label"
+  optionValue="value"
+  [ariaLabelledBy]="fieldId() + '-label'"
+  [placeholder]="'imageConversion.sourceFormatsPlaceholder' | translate"
+  [maxSelectedLabels]="5"
+  [showToggleAll]="false"
+  [showHeader]="false"
+  [filter]="false"
+  [fluid]="true"
+  [disabled]="disabled()"
+  [ngModel]="selected()"
+  (ngModelChange)="select($event)"
+>
+  <ng-template #dropdownicon><svg lucideChevronDown class="size-4" aria-hidden="true"></svg></ng-template>
+</p-multiselect>
+<small [id]="fieldId() + '-hint'" class="muted block">{{ 'imageConversion.sourceFormatsHint' | translate }}</small>

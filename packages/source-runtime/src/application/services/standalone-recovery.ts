@@ -1,0 +1,690 @@
+import { isDeepStrictEqual } from 'node:util';
+import { randomUUID } from 'node:crypto';
+import type {
+  BrowserCapability,
+  BrowserRequest,
+  Clock,
+  JsonObject,
+  JsonValue,
+  OperationOptions,
+  RecoveryCapability,
+} from '@manga-happiness/extractor-sdk';
+import { assertJson, SourceError, systemClock } from '@manga-happiness/extractor-sdk';
+import type { OperationWait } from '../models/operation-wait.js';
+import type { RuntimeSession } from '../../domain/models/session/runtime-session.js';
+import type { RuntimeBrowser } from '../ports/runtime-browser.js';
+import type { BrowserController } from '../ports/browser-controller.js';
+import type { InterventionState } from '../../domain/models/intervention/intervention-state.js';
+import type { InterventionSnapshot } from '../../domain/models/intervention/intervention-snapshot.js';
+import type { RetainedOperationResult } from '../models/retained-operation-result.js';
+import type { BrowserAdmission } from '../../domain/models/browser/browser-admission.js';
+import { AutomaticRecovery } from './automatic-recovery.js';
+import type { SessionStatus } from '../../domain/models/session/session-status.js';
+import type { SolverWaitClass } from '../../domain/models/solver/solver-wait-class.js';
+
+interface Waiter {
+  id: string;
+  operation: (signal: AbortSignal) => Promise<unknown>;
+  resolve(value: unknown): void;
+  reject(error: unknown): void;
+  dispose(): void;
+  signal?: AbortSignal;
+  browserRequest?: BrowserRequest;
+  wait: OperationWait;
+}
+
+interface RecoveryEntry {
+  id: string;
+  session: RuntimeSession;
+  url: string;
+  controller: AbortController;
+  waiters: Map<string, Waiter>;
+  done: Promise<void>;
+  generation: number;
+  browser?: RuntimeBrowser;
+  timeoutMs: number;
+  sessionValidated: boolean;
+  /** Automatic resolution (queue or solver) runs before any human phase. */
+  automatic: boolean;
+}
+
+interface BrowserWaiter {
+  grant(): void;
+  reject(error: unknown): void;
+  entry: RecoveryEntry;
+}
+
+async function discard(value: unknown): Promise<void> {
+  if (value instanceof Response) {
+    await value.body?.cancel().catch(() => {});
+
+    return;
+  }
+
+  if (typeof value === 'object' && value !== null && 'cancel' in value && typeof value.cancel === 'function') {
+    await value.cancel().catch(() => {});
+  }
+}
+
+const terminal = (state: InterventionState) => ['RESOLVED', 'EXPIRED', 'CANCELLED', 'BROWSER_LOST'].includes(state);
+
+/** Shared intervention registry: standalone callers wait; adapters can observe/cancel by ID. */
+export class StandaloneRecovery {
+  private entries = new Map<string, RecoveryEntry>();
+  private results = new Map<string, RetainedOperationResult>();
+  private snapshots = new Map<string, InterventionSnapshot>();
+  private listeners = new Set<(snapshot: InterventionSnapshot) => void>();
+  private activeBrowsers = 0;
+  private browserQueue: BrowserWaiter[] = [];
+  private clock: Clock;
+  private timeoutMs: number;
+  private pollIntervalMs: number;
+  private capacity: number;
+  private sharedAdmission: BrowserAdmission | undefined;
+  private waitOf: (operationId: string) => OperationWait | undefined;
+
+  constructor(
+    private browser: BrowserController,
+    private automatic = new AutomaticRecovery(),
+    options: {
+      clock?: Clock;
+      pollIntervalMs?: number;
+      timeoutMs?: number;
+      browserCapacity?: number;
+      browserAdmission?: BrowserAdmission;
+      /** Resolves the wait class of an operation; unknown operations are interactive. */
+      waitOf?: (operationId: string) => OperationWait | undefined;
+    } = {},
+  ) {
+    this.clock = options.clock ?? systemClock;
+    this.timeoutMs = options.timeoutMs ?? 120000;
+    this.pollIntervalMs = options.pollIntervalMs ?? 2000;
+    this.capacity = options.browserCapacity ?? 1;
+    this.sharedAdmission = options.browserAdmission;
+    this.waitOf = options.waitOf ?? (() => undefined);
+
+    if (![this.timeoutMs, this.pollIntervalMs, this.capacity].every((n) => Number.isSafeInteger(n) && n > 0)) {
+      throw new RangeError('Intervention timeout, polling and capacity must be positive integers');
+    }
+  }
+
+  capability(session: RuntimeSession): RecoveryCapability {
+    return {
+      recover: (error, operation, options) => this.recover(session, error, operation, options),
+    };
+  }
+
+  browserCapability(session: RuntimeSession): BrowserCapability {
+    return {
+      resolve: (request) => this.collect(session, request),
+      getResult: async <T extends JsonValue>(operationId: string, reference: JsonObject) =>
+        this.operationResult(operationId, {
+          sessionId: session.id,
+          generation: session.generation,
+          reference,
+        }) as T | undefined,
+    };
+  }
+
+  operationResult(operationId: string, expected: { sessionId: string; generation: number; reference?: JsonObject }): JsonValue | undefined {
+    const stored = this.results.get(operationId);
+
+    if (!stored) {
+      return undefined;
+    }
+
+    if (stored.expiresAt <= this.clock.now()) {
+      throw new SourceError('OPERATION_RESULT_EXPIRED', 'Browser operation result expired');
+    }
+
+    if (
+      stored.sessionId !== expected.sessionId ||
+      stored.generation !== expected.generation ||
+      (expected.reference && !isDeepStrictEqual(stored.reference, expected.reference))
+    ) {
+      throw new SourceError('STALE_SESSION', 'Browser result does not match this operation/session/reference');
+    }
+
+    return structuredClone(stored.result);
+  }
+
+  async collect<T extends JsonValue>(session: RuntimeSession, request: BrowserRequest<T>): Promise<T> {
+    if (new URL(request.url).origin !== request.origin) {
+      throw new SourceError('INVALID_RESPONSE', 'Browser verification origin does not match its URL');
+    }
+
+    if (request.operationId) {
+      const result = this.operationResult(request.operationId, {
+        sessionId: session.id,
+        generation: session.generation,
+        reference: request.reference,
+      });
+
+      if (result !== undefined) {
+        if (!(await request.validate(result as T))) {
+          throw new SourceError('OPERATION_RESULT_EXPIRED', 'Retained browser data no longer validates');
+        }
+
+        return result as T;
+      }
+    }
+
+    return this.register(
+      session,
+      new SourceError('READER_VERIFICATION_REQUIRED', request.reason, { url: request.url }),
+      async () => {
+        throw new SourceError('INVALID_RESPONSE', 'Browser collection requires its managed page');
+      },
+      request,
+      request,
+    ) as Promise<T>;
+  }
+
+  snapshot(id?: string): InterventionSnapshot[] {
+    for (const [key, record] of this.snapshots) {
+      if (terminal(record.state) && record.updatedAt + 300000 < this.clock.now()) {
+        this.snapshots.delete(key);
+      }
+    }
+
+    return [...this.snapshots.values()].filter((record) => !id || record.id === id).map((record) => structuredClone(record));
+  }
+
+  subscribe(listener: (snapshot: InterventionSnapshot) => void): () => void {
+    this.listeners.add(listener);
+
+    return () => this.listeners.delete(listener);
+  }
+
+  private publish(id: string, update: Partial<InterventionSnapshot>): void {
+    const record = this.snapshots.get(id);
+
+    if (!record) {
+      return;
+    }
+
+    Object.assign(record, update, { updatedAt: this.clock.now(), revision: record.revision + 1 });
+
+    for (const listener of this.listeners) {
+      try {
+        listener(structuredClone(record));
+      } catch {
+        /* An observer cannot cancel source recovery. */
+      }
+    }
+  }
+
+  private async transition(entry: RecoveryEntry, state: SessionStatus): Promise<void> {
+    this.publish(entry.id, {
+      state: state === 'ACTIVE' ? 'RESOLVED' : state === 'UNVALIDATED' ? 'WAITING_FOR_BROWSER' : state,
+      generation: entry.session.generation,
+    });
+    const other = [...this.entries.values()].find(
+      (candidate) => candidate !== entry && candidate.session.id === entry.session.id && !terminal(this.snapshots.get(candidate.id)!.state),
+    );
+    const status = state === 'ACTIVE' && other ? (this.snapshots.get(other.id)!.state as SessionStatus) : state;
+
+    await entry.session.setStatus(status);
+  }
+
+  cancel(id: string): boolean {
+    const entry = [...this.entries.values()].find((entry) => entry.id === id);
+
+    if (!entry) {
+      return false;
+    }
+
+    entry.controller.abort(new SourceError('CANCELLED', 'Intervention was cancelled'));
+
+    return true;
+  }
+
+  /** True while the operation waits for, or is part of, an automatic challenge resolution. */
+  waitingForSolver(id: string): boolean {
+    for (const entry of this.entries.values()) {
+      if (entry.automatic && entry.waiters.has(id)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  cancelOperation(id: string): void {
+    for (const entry of this.entries.values()) {
+      const waiter = entry.waiters.get(id);
+
+      if (!waiter) {
+        continue;
+      }
+
+      entry.waiters.delete(id);
+      waiter.dispose();
+      waiter.reject(new SourceError('CANCELLED', 'Operation was cancelled'));
+
+      if (!entry.waiters.size) {
+        entry.controller.abort(new SourceError('CANCELLED', 'No admitted work remains'));
+      }
+    }
+  }
+
+  async recover<T>(
+    session: RuntimeSession,
+    error: SourceError,
+    operation: (signal: AbortSignal) => Promise<T>,
+    options: OperationOptions = {},
+  ): Promise<T> {
+    return this.register(session, error, operation, options);
+  }
+
+  private async register<T>(
+    session: RuntimeSession,
+    error: SourceError,
+    operation: (signal: AbortSignal) => Promise<T>,
+    options: OperationOptions = {},
+    browserRequest?: BrowserRequest,
+  ): Promise<T> {
+    options.signal?.throwIfAborted();
+    const url = String(error.details.url ?? '');
+
+    if (!url) {
+      throw new SourceError('INTERVENTION_REQUIRED', 'Source did not provide a recovery URL');
+    }
+
+    const key = session.id + ':' + new URL(url).origin;
+    let entry = this.entries.get(key);
+    let start = false;
+
+    if (!entry) {
+      const timeoutMs = Math.min(this.timeoutMs, browserRequest?.timeoutMs ?? this.timeoutMs);
+
+      if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) {
+        throw new RangeError('Browser timeout must be positive');
+      }
+
+      entry = {
+        id: randomUUID(),
+        session,
+        url,
+        controller: new AbortController(),
+        waiters: new Map(),
+        done: Promise.resolve(),
+        generation: session.generation,
+        timeoutMs,
+        sessionValidated: false,
+        automatic: true,
+      };
+      this.entries.set(key, entry);
+      start = true;
+      const now = this.clock.now();
+
+      this.snapshots.set(entry.id, {
+        id: entry.id,
+        sessionId: session.id,
+        sourceId: session.scope.sourceId,
+        origin: new URL(url).origin,
+        reason: error.code,
+        generation: session.generation,
+        operationIds: [],
+        // A recognized challenge starts with the automatic phase; only then may it need a person.
+        state: error.code === 'CHALLENGE' ? 'AUTO_SOLVING' : 'WAITING_FOR_BROWSER',
+        revision: 0,
+        createdAt: now,
+        updatedAt: now,
+        expiresAt: now + timeoutMs,
+        browserAvailable: false,
+      });
+    }
+
+    const target = entry;
+    const result = new Promise<T>((resolve, reject) => {
+      const id = options.operationId ?? randomUUID();
+
+      if (target.waiters.has(id)) {
+        reject(new SourceError('INVALID_RESPONSE', 'Operation already waits in this intervention'));
+
+        return;
+      }
+
+      const abort = () => {
+        target.waiters.delete(id);
+        reject(options.signal?.reason);
+
+        if (!target.waiters.size) {
+          target.controller.abort(new SourceError('CANCELLED', 'No operation still requires this intervention'));
+        }
+      };
+      const waiter: Waiter = {
+        id,
+        operation,
+        resolve: (value) => resolve(value as T),
+        reject,
+        dispose: () => options.signal?.removeEventListener('abort', abort),
+        wait: this.waitOf(id) ?? { wait: 'interactive' },
+        ...(options.signal ? { signal: options.signal } : {}),
+        ...(browserRequest ? { browserRequest } : {}),
+      };
+
+      target.waiters.set(id, waiter);
+      this.publish(target.id, {
+        operationIds: [...new Set([...this.snapshots.get(target.id)!.operationIds, id])],
+      });
+      options.signal?.addEventListener('abort', abort, { once: true });
+
+      if (options.signal?.aborted) {
+        abort();
+      }
+    });
+
+    if (start) {
+      target.done = this.run(target).finally(() => {
+        if (this.entries.get(key) === target) {
+          this.entries.delete(key);
+        }
+      });
+    }
+
+    return result;
+  }
+
+  private acquireBrowser(entry: RecoveryEntry): Promise<() => void> {
+    if (this.sharedAdmission) {
+      return this.sharedAdmission.acquire(entry.controller.signal);
+    }
+
+    const signal = entry.controller.signal;
+
+    signal.throwIfAborted();
+    let released = false;
+    const release = () => {
+      if (released) {
+        return;
+      }
+
+      released = true;
+      const next = this.browserQueue.shift();
+
+      if (next) {
+        next.grant();
+      } else {
+        this.activeBrowsers--;
+      }
+    };
+
+    if (this.activeBrowsers < this.capacity) {
+      this.activeBrowsers++;
+
+      return Promise.resolve(release);
+    }
+
+    return new Promise((resolve, reject) => {
+      const waiter: BrowserWaiter = {
+        entry,
+        grant: () => {
+          signal.removeEventListener('abort', abort);
+          resolve(release);
+        },
+        reject,
+      };
+      const abort = () => {
+        this.browserQueue = this.browserQueue.filter((candidate) => candidate !== waiter);
+        reject(signal.reason);
+      };
+
+      this.browserQueue.push(waiter);
+      signal.addEventListener('abort', abort, { once: true });
+    });
+  }
+
+  private async validate(entry: RecoveryEntry): Promise<boolean> {
+    const candidate = entry.waiters.values().next().value as Waiter | undefined;
+
+    if (!candidate) {
+      entry.controller.abort(new SourceError('CANCELLED', 'Intervention no longer has waiting work'));
+
+      return false;
+    }
+
+    const candidateSignal = candidate.signal ? AbortSignal.any([candidate.signal, entry.controller.signal]) : entry.controller.signal;
+    const request = candidate.browserRequest;
+    const result = request ? await request.collect(entry.browser!.page, candidateSignal) : await candidate.operation(candidateSignal);
+
+    if (entry.generation !== entry.session.generation || entry.controller.signal.aborted) {
+      await discard(result);
+
+      throw entry.controller.signal.reason ?? new SourceError('STALE_SESSION', 'Identity changed during validation');
+    }
+
+    if (!entry.waiters.has(candidate.id)) {
+      await discard(result);
+
+      return false;
+    }
+
+    if (request) {
+      assertJson(result);
+
+      if (!(await request.validate(result))) {
+        throw new SourceError('INVALID_RESPONSE', 'Source browser data did not satisfy its validation criterion');
+      }
+
+      // Verification can finish while collect() is waiting; transfer its final cookies
+      // before closing the browser and handing references to the HTTP acquisition path.
+      await entry.browser!.syncCookies();
+      candidateSignal.throwIfAborted();
+
+      if (entry.generation !== entry.session.generation) {
+        throw new SourceError('STALE_SESSION', 'Identity changed while completing browser validation');
+      }
+
+      for (const [id, retained] of this.results) {
+        if (retained.expiresAt <= this.clock.now()) {
+          this.results.delete(id);
+        }
+      }
+
+      if (this.results.size >= 1000) {
+        this.results.delete(this.results.keys().next().value!);
+      }
+
+      this.results.set(candidate.id, {
+        operationId: candidate.id,
+        sessionId: entry.session.id,
+        generation: entry.session.generation,
+        interventionId: entry.id,
+        reference: structuredClone(request.reference),
+        result: structuredClone(result),
+        expiresAt: this.clock.now() + 300000,
+      });
+      this.publish(entry.id, { resultAvailable: true });
+    } else {
+      entry.sessionValidated = true;
+    }
+
+    entry.waiters.delete(candidate.id);
+    candidate.dispose();
+
+    for (const waiter of entry.waiters.values()) {
+      if (waiter.browserRequest) {
+        continue;
+      }
+
+      entry.waiters.delete(waiter.id);
+      waiter.dispose();
+      const signal = waiter.signal ? AbortSignal.any([waiter.signal, entry.controller.signal]) : entry.controller.signal;
+
+      void waiter.operation(signal).then(waiter.resolve, waiter.reject);
+    }
+
+    const completed = !entry.waiters.size;
+
+    if (completed) {
+      if (entry.sessionValidated) {
+        await this.transition(entry, 'ACTIVE');
+      } else {
+        this.publish(entry.id, { state: 'RESOLVED', sessionValidated: false });
+        await entry.session.setStatus('UNVALIDATED');
+      }
+    }
+
+    candidate.resolve(result);
+
+    return completed;
+  }
+
+  private async run(entry: RecoveryEntry): Promise<void> {
+    const signal = entry.controller.signal;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let browser: RuntimeBrowser | undefined;
+    let releaseBrowser: (() => void) | undefined;
+    let removeLost: (() => void) | undefined;
+
+    try {
+      this.publish(entry.id, { state: 'AUTO_SOLVING' });
+      const automatic =
+        this.snapshots.get(entry.id)!.reason === 'CHALLENGE'
+          ? await this.automatic.tryOnce(entry.session, {
+              interventionId: entry.id,
+              url: entry.url,
+              signal,
+              priority: () => this.priority(entry),
+              remainingMs: () => this.remaining(entry),
+            })
+          : { state: 'INTERVENTION_REQUIRED' as const, reason: 'SOURCE_BROWSER_VERIFICATION' };
+
+      entry.generation = entry.session.generation;
+      // The human deadline starts after the automatic phase: queue waits are bounded per caller.
+      entry.automatic = false;
+      timeout = setTimeout(
+        () => entry.controller.abort(new SourceError('INTERVENTION_EXPIRED', 'Human intervention timed out')),
+        entry.timeoutMs,
+      );
+      this.publish(entry.id, { expiresAt: this.clock.now() + entry.timeoutMs });
+
+      if (automatic.state === 'VALIDATION_REQUIRED') {
+        await this.transition(entry, 'VALIDATING');
+
+        try {
+          if (await this.validate(entry)) {
+            return;
+          }
+        } catch {
+          /* Adopted cookies still need operation validation. */
+        }
+      }
+
+      signal.throwIfAborted();
+      await this.transition(entry, 'WAITING_FOR_BROWSER');
+      releaseBrowser = await this.acquireBrowser(entry);
+      signal.throwIfAborted();
+      browser = await this.browser.open(entry.session, signal, { interventionId: entry.id, url: entry.url, timeoutMs: entry.timeoutMs });
+      entry.browser = browser;
+      this.publish(entry.id, { browserAvailable: true });
+      removeLost = browser.onLost(() => entry.controller.abort(new SourceError('BROWSER_LOST', 'Intervention browser was lost')));
+      await this.transition(entry, 'WAITING_FOR_HUMAN');
+
+      if (!entry.waiters.values().next().value?.browserRequest) {
+        await browser.page.goto(entry.url, signal);
+      }
+
+      for (;;) {
+        signal.throwIfAborted();
+        await browser.syncCookies();
+        await this.transition(entry, 'VALIDATING');
+        const browserCriterion = entry.waiters.values().next().value?.browserRequest;
+
+        try {
+          if (await this.validate(entry)) {
+            return;
+          }
+        } catch (error) {
+          if (signal.aborted) {
+            throw signal.reason;
+          }
+
+          if (error instanceof SourceError && error.code === 'STALE_SESSION') {
+            throw error;
+          }
+
+          this.publish(entry.id, {
+            lastError: error instanceof SourceError ? error.code : 'VALIDATION_FAILED',
+          });
+
+          // Collectors own their bounded polling. Repeating one navigates again
+          // and can start another upstream verification in the same session.
+          if (browserCriterion) {
+            throw error;
+          }
+        }
+
+        await this.transition(entry, 'WAITING_FOR_HUMAN');
+        await this.clock.sleep(this.pollIntervalMs, signal);
+      }
+    } catch (error) {
+      const reason = signal.aborted ? signal.reason : error;
+      const code = reason instanceof SourceError ? reason.code : 'CANCELLED';
+
+      await this.transition(entry, code === 'INTERVENTION_EXPIRED' ? 'EXPIRED' : code === 'BROWSER_LOST' ? 'BROWSER_LOST' : 'CANCELLED');
+
+      for (const waiter of entry.waiters.values()) {
+        waiter.dispose();
+        waiter.reject(reason);
+      }
+
+      entry.waiters.clear();
+    } finally {
+      entry.automatic = false;
+      clearTimeout(timeout);
+      removeLost?.();
+      this.publish(entry.id, { browserAvailable: false });
+
+      try {
+        await browser?.close();
+      } finally {
+        releaseBrowser?.();
+      }
+    }
+  }
+
+  /** Interactive callers are served first; one is enough to promote a shared attempt. */
+  private priority(entry: RecoveryEntry): SolverWaitClass {
+    for (const waiter of entry.waiters.values()) {
+      if (waiter.wait.wait === 'interactive') {
+        return 'interactive';
+      }
+    }
+
+    return 'background';
+  }
+
+  /** Time the attempt is still useful when every caller is bounded; otherwise unbounded. */
+  private remaining(entry: RecoveryEntry): number | undefined {
+    let latest = 0;
+
+    for (const waiter of entry.waiters.values()) {
+      if (waiter.wait.wait !== 'interactive' || waiter.wait.deadline === undefined) {
+        return undefined;
+      }
+
+      latest = Math.max(latest, waiter.wait.deadline);
+    }
+
+    return entry.waiters.size ? Math.max(1, latest - this.clock.now()) : undefined;
+  }
+
+  async close(sessionId?: string): Promise<void> {
+    const entries = [...this.entries.values()].filter((entry) => !sessionId || entry.session.id === sessionId);
+
+    for (const entry of entries) {
+      entry.controller.abort(new SourceError('CANCELLED', 'Recovery context was closed'));
+    }
+
+    await Promise.all(entries.map((entry) => entry.done));
+
+    for (const [id, result] of this.results) {
+      if (!sessionId || result.sessionId === sessionId) {
+        this.results.delete(id);
+      }
+    }
+  }
+}

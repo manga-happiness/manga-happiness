@@ -1,0 +1,315 @@
+<p-dialog
+  [visible]="open()"
+  (visibleChange)="visibleChanged($event)"
+  (onShow)="shown()"
+  [modal]="true"
+  [draggable]="false"
+  [closeOnEscape]="true"
+  [dismissableMask]="true"
+  [header]="'trackerLink.title' | translate"
+  [style]="{ width: 'min(44rem, 94vw)', height: 'min(46rem, 90vh)' }"
+>
+  @if (choosing()) {
+    <div role="status" [attr.aria-label]="'trackerLink.loading' | translate">
+      <span class="sr-only">{{ 'trackerLink.loading' | translate }}</span>
+      <div aria-hidden="true">
+        <div class="skeleton-tabs">
+          <div class="skeleton-block skeleton-tab"></div>
+          <div class="skeleton-block skeleton-tab"></div>
+        </div>
+        <div class="skeleton-block skeleton-linked mt-4"></div>
+        <div class="entry mt-5 grid gap-4">
+          @for (item of placeholders; track item) {
+            <div class="grid gap-2">
+              <div class="skeleton-block skeleton-label"></div>
+              <div class="skeleton-block skeleton-input"></div>
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+  } @else if (trackers.connections().length === 0) {
+    <p>{{ 'trackerLink.noConnections' | translate }}</p>
+    <a class="button primary mt-4 inline-flex" routerLink="/preferences" [queryParams]="{ page: 'trackers' }">{{
+      'trackerLink.connect' | translate
+    }}</a>
+  } @else {
+    <p-tabs [value]="connectionId()" (valueChange)="select($event)">
+      <p-tablist>
+        @for (connection of trackers.connections(); track connection.id) {
+          <p-tab [value]="connection.id">{{ trackers.providerName(connection.provider) }} · {{ connection.accountName }}</p-tab>
+        }
+      </p-tablist>
+      <p-tabpanels>
+        @for (connection of trackers.connections(); track connection.id) {
+          <p-tabpanel [value]="connection.id">
+            @if (connection.id === connectionId()) {
+              @if (connection.state === 'expired') {
+                <p class="notice mb-4" role="status">{{ 'trackerLink.expired' | translate }}</p>
+              }
+              @if (current(); as link) {
+                <div class="linked flex flex-wrap items-center gap-3">
+                  <span>{{ 'trackerLink.current' | translate }}</span>
+                  @if (link.url) {
+                    <a [href]="link.url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1"
+                      >{{ link.title }} <svg lucideExternalLink class="size-4 shrink-0" aria-hidden="true"></svg
+                    ></a>
+                  } @else {
+                    <strong>{{ link.title }}</strong>
+                  }
+                  @if (!replacing()) {
+                    <span class="ml-auto flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        class="button subtle inline-flex items-center gap-2"
+                        [disabled]="trackers.changing()"
+                        (click)="replace()"
+                      >
+                        <svg lucideRefreshCw class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'trackerLink.replace' | translate }}
+                      </button>
+                      <button
+                        type="button"
+                        class="button subtle danger inline-flex items-center gap-2"
+                        [disabled]="trackers.changing()"
+                        (click)="unlink()"
+                      >
+                        <svg lucideUnlink class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'trackerLink.unlink' | translate }}
+                      </button>
+                    </span>
+                  }
+                </div>
+              }
+              @if (searching()) {
+                <form class="mt-4 grid gap-4" (ngSubmit)="search()">
+                  <div class="field">
+                    <label for="tracker-link-term">{{ 'trackerLink.term' | translate }}</label>
+                    <div class="flex gap-2">
+                      <input
+                        #term
+                        id="tracker-link-term"
+                        name="term"
+                        class="flex-1"
+                        type="search"
+                        [ngModel]="query()"
+                        (ngModelChange)="query.set($event)"
+                      />
+                      <p-button
+                        type="submit"
+                        [label]="'trackerLink.search' | translate"
+                        [loading]="trackers.searching()"
+                        [disabled]="!query().trim()"
+                      >
+                        <ng-template #icon><svg lucideSearch class="size-4 shrink-0" aria-hidden="true"></svg></ng-template>
+                        <ng-template #loadingicon
+                          ><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg
+                        ></ng-template>
+                      </p-button>
+                    </div>
+                  </div>
+                  @if (replacing()) {
+                    <div>
+                      <button type="button" class="text-button inline-flex items-center gap-1" (click)="keepLink()">
+                        <svg lucideArrowLeft class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'trackerLink.keep' | translate }}
+                      </button>
+                    </div>
+                  }
+                </form>
+                <div class="mt-4" aria-live="polite">
+                  @if (trackers.searching()) {
+                    <div role="status" [attr.aria-label]="'trackerLink.searching' | translate">
+                      <span class="sr-only">{{ 'trackerLink.searching' | translate }}</span>
+                      <ul class="results" aria-hidden="true">
+                        @for (item of placeholders; track item) {
+                          <li>
+                            <div class="result skeleton-result">
+                              <div class="skeleton-block skeleton-title"></div>
+                              <div class="skeleton-block skeleton-line"></div>
+                              <div class="skeleton-block skeleton-short"></div>
+                            </div>
+                          </li>
+                        }
+                      </ul>
+                    </div>
+                  } @else if (trackers.searchError(); as error) {
+                    <p class="notice error" role="alert">{{ 'trackerLink.searchError' | translate: { reason: (error | translate) } }}</p>
+                  } @else if (searched() && trackers.results()?.length === 0) {
+                    <p class="notice" role="status">{{ 'trackerLink.empty' | translate }}</p>
+                  } @else if (trackers.results(); as results) {
+                    <ul class="results">
+                      @for (result of results; track result.remoteId) {
+                        <li>
+                          <button
+                            type="button"
+                            class="result"
+                            [disabled]="trackers.changing()"
+                            [attr.aria-label]="'trackerLink.choose' | translate: { title: result.title }"
+                            (click)="choose(result)"
+                          >
+                            <strong>{{ result.title }}</strong>
+                            @if (result.alternativeTitles.length) {
+                              <span class="alternatives">{{ result.alternativeTitles.slice(0, 3).join(' · ') }}</span>
+                            }
+                            <span class="meta">
+                              @for (detail of details(result); track detail) {
+                                <span>{{ detail }}</span>
+                              }
+                              @if (result.chapters) {
+                                <span>{{ 'trackerLink.chapters' | translate: { count: result.chapters } }}</span>
+                              }
+                            </span>
+                          </button>
+                          @if (result.url) {
+                            <a
+                              class="open"
+                              [href]="result.url"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              [attr.aria-label]="'trackerLink.open' | translate: { title: result.title }"
+                            >
+                              <svg lucideExternalLink class="size-4 shrink-0" aria-hidden="true"></svg>
+                            </a>
+                          }
+                        </li>
+                      }
+                    </ul>
+                  }
+                </div>
+              } @else {
+                <div class="mt-5" aria-live="polite">
+                  @if (entry()?.loading || (!entry() && !draft())) {
+                    <div role="status" [attr.aria-label]="'trackerLink.entry.loading' | translate">
+                      <span class="sr-only">{{ 'trackerLink.entry.loading' | translate }}</span>
+                      <div class="entry grid gap-4" aria-hidden="true">
+                        @for (item of placeholders; track item) {
+                          <div class="grid gap-2">
+                            <div class="skeleton-block skeleton-label"></div>
+                            <div class="skeleton-block skeleton-input"></div>
+                          </div>
+                        }
+                        <div class="full skeleton-block skeleton-short"></div>
+                        <div class="full skeleton-block skeleton-button"></div>
+                      </div>
+                    </div>
+                  } @else if (entry()?.error && !entry()?.saving && !draft()) {
+                    <p class="notice error" role="alert">
+                      {{ 'trackerLink.entry.loadError' | translate: { reason: (entry()!.error | translate) } }}
+                      <button type="button" class="text-button ml-2" (click)="trackers.loadEntry(connection.id)">
+                        {{ 'trackerLink.entry.retry' | translate }}
+                      </button>
+                    </p>
+                  } @else if (draft(); as value) {
+                    @if (!entry()?.entry) {
+                      <p class="notice mb-4" role="status">{{ 'trackerLink.entry.notListed' | translate }}</p>
+                    }
+                    <form id="tracker-entry-form" class="entry grid gap-4" (ngSubmit)="saveEntry()">
+                      <div class="field">
+                        <label for="tracker-entry-status">{{ 'trackerLink.entry.status' | translate }}</label>
+                        <select id="tracker-entry-status" name="status" [ngModel]="value.status" (ngModelChange)="edit({ status: $event })">
+                          @for (status of statuses; track status) {
+                            <option [value]="status">{{ 'trackerLink.status.' + status | translate }}</option>
+                          }
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="tracker-entry-chapters">{{ 'trackerLink.entry.chapters' | translate }}</label>
+                        <div class="flex items-center gap-2">
+                          <input
+                            id="tracker-entry-chapters"
+                            name="chapters"
+                            class="min-w-0 flex-1"
+                            [class.unsaved]="suggested() !== null"
+                            [attr.aria-describedby]="suggested() !== null ? 'tracker-entry-suggested' : null"
+                            type="number"
+                            min="0"
+                            inputmode="numeric"
+                            [attr.max]="entry()?.entry?.totalChapters ?? null"
+                            [ngModel]="value.chaptersRead"
+                            (ngModelChange)="edit({ chaptersRead: $event })"
+                          />
+                          @if (entry()?.entry?.totalChapters; as total) {
+                            <span class="muted">{{ 'trackerLink.entry.ofTotal' | translate: { total: total } }}</span>
+                          }
+                        </div>
+                        @if (suggested(); as count) {
+                          <span id="tracker-entry-suggested" class="unsaved-hint" role="status">{{
+                            'trackerLink.entry.suggested'
+                              | translate: { count: count, provider: trackers.providerName(connection.provider) }
+                          }}</span>
+                        }
+                      </div>
+                      <div class="field">
+                        <label for="tracker-entry-score">{{ 'trackerLink.entry.score' | translate }}</label>
+                        <select id="tracker-entry-score" name="score" [ngModel]="value.score" (ngModelChange)="edit({ score: $event })">
+                          <option value="">{{ 'trackerLink.entry.noScore' | translate }}</option>
+                          @for (score of scores; track score) {
+                            <option [value]="score">{{ score }}</option>
+                          }
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="tracker-entry-start">{{ 'trackerLink.entry.start' | translate }}</label>
+                        <input
+                          id="tracker-entry-start"
+                          name="start"
+                          type="date"
+                          [ngModel]="value.startDate"
+                          (ngModelChange)="edit({ startDate: $event })"
+                        />
+                      </div>
+                      <div class="field">
+                        <label for="tracker-entry-finish">{{ 'trackerLink.entry.finish' | translate }}</label>
+                        <input
+                          id="tracker-entry-finish"
+                          name="finish"
+                          type="date"
+                          [ngModel]="value.finishDate"
+                          (ngModelChange)="edit({ finishDate: $event })"
+                        />
+                      </div>
+                      <p class="hint full">{{ 'trackerLink.entry.datesHelp' | translate }}</p>
+                      @if (draftInvalid()) {
+                        <p class="notice error full" role="alert">{{ 'trackerLink.entry.invalid' | translate }}</p>
+                      }
+                      @if (entry()?.error && draft()) {
+                        <p class="notice error full" role="alert">
+                          {{ 'trackerLink.entry.saveError' | translate: { reason: (entry()!.error | translate) } }}
+                        </p>
+                      }
+                      @if (entry()?.saved) {
+                        <p class="notice success full" role="status">
+                          {{ 'trackerLink.entry.saved' | translate: { provider: trackers.providerName(connection.provider) } }}
+                        </p>
+                      }
+                    </form>
+                  }
+                </div>
+              }
+              @if (trackers.changeError(); as error) {
+                <p class="notice error mt-3" role="alert">{{ 'trackerLink.changeError' | translate: { reason: (error | translate) } }}</p>
+              }
+            }
+          </p-tabpanel>
+        }
+      </p-tabpanels>
+    </p-tabs>
+  }
+  <ng-template #footer>
+    <div class="flex flex-wrap justify-end gap-3">
+      <button type="button" class="button subtle" (click)="closed.emit()">{{ 'trackerLink.close' | translate }}</button>
+      @if (entryForm()) {
+        <button
+          type="submit"
+          form="tracker-entry-form"
+          class="button primary inline-flex items-center gap-2"
+          [disabled]="!!entry()?.saving || draftInvalid()"
+          [attr.aria-busy]="!!entry()?.saving"
+        >
+          @if (entry()?.saving) {
+            <svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg>
+          }
+          {{ 'trackerLink.entry.save' | translate }}
+        </button>
+      }
+    </div>
+  </ng-template>
+</p-dialog>

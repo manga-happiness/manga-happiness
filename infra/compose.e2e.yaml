@@ -1,0 +1,38 @@
+# Test-only override for scripts/runner-e2e-smoke.mjs; never part of a deployment. Use it with
+# infra/compose.yaml and infra/compose.test.yaml. It runs the application image built locally,
+# points runner releases at the fixture's fake release origin (test key from MANGA_E2E_DIRECTORY)
+# and adds the fixture (source repository, scraped site, fake FlareSolverr and release origin) in
+# the application's network namespace, so every fixture address is loopback for the backend and
+# the runner.
+services:
+  flaresolverr:
+    # The fixture answers FlareSolverr requests; the real one is not started.
+    profiles: [real-flaresolverr]
+  application:
+    image: '${MANGA_E2E_IMAGE:-manga-happiness-application:dev}'
+    pull_policy: never
+    command:
+      - java
+      - --enable-native-access=ALL-UNNAMED
+      - -jar
+      - server.jar
+      - --manga.runner-releases.repository=e2e/runner
+      - --manga.runner-releases.api-base=http://127.0.0.1:18100
+      - --manga.runner-releases.origin-hosts=127.0.0.1:18100
+      - --manga.runner-releases.asset-hosts=127.0.0.1:18100
+      - --manga.runner-releases.allow-http=true
+    volumes:
+      - '${MANGA_E2E_DIRECTORY:?MANGA_E2E_DIRECTORY}/public-key.pem:/opt/manga/runner-release/public-key.pem:ro'
+    ports:
+      # The fixture control endpoint (the fixture shares this network namespace).
+      - '127.0.0.1:${MANGA_E2E_FIXTURE_PORT:-18100}:18100'
+  fixture:
+    image: node:26.13.0-bookworm-slim
+    network_mode: 'service:application'
+    depends_on: [application]
+    user: node
+    volumes:
+      - ../scripts:/fixture/scripts:ro
+      - '${MANGA_E2E_DIRECTORY:?MANGA_E2E_DIRECTORY}:/fixture/data:ro'
+    command: ['node', '/fixture/scripts/runner-e2e-fixture.mjs', '/fixture/data']
+    restart: unless-stopped

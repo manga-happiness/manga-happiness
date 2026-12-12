@@ -1,0 +1,72 @@
+<div class="page-heading">
+  <h1>{{ 'settings.text02' | translate }}</h1>
+</div>
+<app-settings-layout
+  class="mt-5 block"
+  [groups]="navigation"
+  [page]="page()"
+  [fragment]="location().fragment"
+  [fragmentReady]="fragmentReady()"
+  pageLabels="settings.pages."
+  pageIntros="settings.intro."
+  menuLabel="settings.navigation.label"
+  menuId="settings-navigation"
+  titleId="settings-page-title"
+  [busy]="form.hasPage(page()) && form.busy()"
+>
+  @switch (page()) {
+    @case ('library') {
+      <app-default-categories-form />
+      <app-nsfw-settings />
+    }
+    @case ('chapter-updates') {
+      <app-chapter-check-settings-form />
+    }
+    @case ('downloads') {
+      <app-download-output-settings />
+      <app-automation-settings />
+      <app-import-settings />
+    }
+    @case ('catalog') {
+      <app-catalog-cache-settings />
+      <app-repository-refresh-settings-form />
+    }
+    @case ('runner') {
+      <app-runner-settings />
+    }
+    @case ('proxies') {
+      <app-proxy-settings />
+    }
+    @case ('image-delivery') {
+      <app-real-time-conversion-settings />
+    }
+    @case ('integrations') {
+      <app-tracker-clients id="trackers" tabindex="-1" />
+      <app-opds-settings />
+      <app-webhooks-overview id="webhooks" tabindex="-1" />
+    }
+    @case ('maintenance') {
+      <app-storage-settings>
+        <app-chapter-maintenance-settings />
+      </app-storage-settings>
+    }
+    @case ('backup') {
+      <app-backup-settings />
+    }
+    @case ('diagnostics') {
+      <a class="text-button justify-self-start" routerLink="/logs">{{ 'settings.navigation.openLogs' | translate }}</a>
+      <app-log-settings />
+    }
+  }
+  @if (form.hasPage(page())) {
+    <app-save-bar [busy]="form.busy()" [disabled]="!form.ready()" (save)="form.save(page())">
+      @if (form.outcome(); as outcome) {
+        @if (outcome.error) {
+          <p class="notice error m-0" role="alert">{{ outcome.error | translate }}</p>
+        } @else {
+          <p class="notice success m-0" role="status">{{ 'settings.text22' | translate }}</p>
+        }
+      }
+    </app-save-bar>
+  }
+</app-settings-layout>

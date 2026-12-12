@@ -1,0 +1,39 @@
+/*
+ * Global stylesheet entry. Processed by PostCSS/Tailwind only (never Sass); component styles are
+ * SCSS files compiled separately by Angular. See "Angular frontend structure" in AGENTS.md.
+ *
+ * Cascade layers, lowest priority first:
+ * - theme: Tailwind design tokens.
+ * - base: reserved for Tailwind preflight, which is intentionally not imported.
+ * - components: application foundations, shared classes, documented third-party adaptations
+ *   and the Optimus UI theme (provideOptimus cssLayer). Sharing one layer keeps the cascade
+ *   between application foundations and Optimus decided by specificity, as before Tailwind.
+ * - utilities: Tailwind utilities used in component templates.
+ * Unlayered component SCSS (Angular emulated encapsulation) has priority over every layer.
+ */
+@layer theme, base, components, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import './styles/foundation.css' layer(components);
+@import './styles/shared.css' layer(components);
+@import './styles/third-party.css' layer(components);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+
+/* Only maintained component templates may use utilities. */
+@source './app/**/*.html';
+
+/*
+ * Utilities use the semantic application tokens instead of the default palette. Breakpoints
+ * mirror src/styles/_breakpoints.scss so `max-md:` matches `(max-width: 760px)`.
+ */
+@theme inline {
+  --color-*: initial;
+  --color-accent: var(--accent);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --breakpoint-*: initial;
+  --breakpoint-sm: 641px;
+  --breakpoint-md: 761px;
+  --breakpoint-lg: 1051px;
+  --breakpoint-2xl: 1600px;
+}

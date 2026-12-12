@@ -1,0 +1,9 @@
+.check-trigger {
+  font-size: 0.875rem;
+}
+
+.check-panel {
+  width: min(24rem, calc(100vw - 3rem));
+  display: grid;
+  gap: 0.75rem;
+}

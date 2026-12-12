@@ -1,0 +1,41 @@
+<app-settings-section
+  headingId="download-settings-title"
+  [heading]="'automaticDownloads.title' | translate"
+  [description]="'automaticDownloads.description' | translate"
+>
+  <div class="mt-4 grid gap-3">
+    <div class="flex items-start gap-3">
+      <p-toggleswitch
+        inputId="download-new"
+        [ngModelOptions]="{ standalone: true }"
+        [ngModel]="value().downloadNew"
+        [disabled]="disabled()"
+        (onChange)="change({ downloadNew: $event.checked })"
+      />
+      <label for="download-new">
+        <strong>{{ 'automaticDownloads.downloadNew' | translate }}</strong>
+        <small class="muted block">{{ 'automaticDownloads.downloadNewHint' | translate }}</small>
+      </label>
+    </div>
+    <div class="flex items-start gap-3">
+      <p-toggleswitch
+        inputId="skip-duplicates"
+        [ngModelOptions]="{ standalone: true }"
+        [ngModel]="value().skipDuplicates"
+        [disabled]="disabled()"
+        (onChange)="change({ skipDuplicates: $event.checked })"
+      />
+      <label for="skip-duplicates">
+        <strong>{{ 'automaticDownloads.skipDuplicates' | translate }}</strong>
+        <small class="muted block">{{ 'automaticDownloads.skipDuplicatesHint' | translate }}</small>
+      </label>
+    </div>
+  </div>
+  <h3 class="mt-4 text-base">{{ 'automaticDownloads.ruleTitle' | translate }}</h3>
+  <app-category-rule-editor
+    [categories]="categories.categories()"
+    [disabled]="disabled()"
+    [rule]="value().rule"
+    (ruleChange)="change({ rule: $event })"
+  />
+</app-settings-section>

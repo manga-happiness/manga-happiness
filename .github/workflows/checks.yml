@@ -1,0 +1,237 @@
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same ref cancels the run still in progress.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+# Jobs run in parallel and independently. Windows runs only what depends on the operating system
+# (paths, processes, links, short names): the TypeScript package tests, `runner-release:test`
+# and the backend tests. Everything else runs once, on Linux.
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # The pinned gitleaks build, verified by its published SHA-256; findings are redacted in the log.
+      - name: Secret scan
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 .
+      - id: setup
+        uses: ./.github/actions/setup-project
+      - name: Verify Node and npm
+        run: npm run toolchains:check
+      - name: ESLint
+        run: npm run lint
+      - name: Prettier (check only)
+        run: npm run format:check
+      - name: Architecture and Angular structure
+        run: npm run architecture:check
+      - name: Localization checks
+        run: npm run localization:test
+      - name: Development libvips command
+        run: npm run dev-vips:test
+      - name: Runner contract copy in the backend
+        run: npm run runner-contract:check
+      - name: Published standalone contract packages
+        run: npm run contracts:check
+      - name: Package notices
+        run: npm run package:notices
+      - name: Prove ESLint and Prettier checks reject violations
+        run: npm run verify:style -- --check-only
+      - name: Ensure checks did not rewrite tracked files
+        run: git diff --exit-code
+      - name: Save the npm cache
+        if: always() && steps.setup.outputs.npm-cache-key != '' && steps.setup.outputs.npm-cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.setup.outputs.npm-cache-path }}
+          key: ${{ steps.setup.outputs.npm-cache-key }}
+
+  node:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - id: setup
+        uses: ./.github/actions/setup-project
+        with:
+          chromium: 'true'
+      # Linux builds and tests every workspace, the frontend included; Windows only the packages.
+      - name: TypeScript builds (Linux)
+        if: runner.os == 'Linux'
+        run: npm run build:workspaces
+      - name: TypeScript tests (Linux)
+        if: runner.os == 'Linux'
+        run: npm run test:workspaces
+      - name: TypeScript package builds (Windows)
+        if: runner.os == 'Windows'
+        run: npm run build:packages
+      - name: TypeScript package tests (Windows)
+        if: runner.os == 'Windows'
+        run: npm run test:packages
+      - name: Runner release
+        run: npm run runner-release:test
+      - name: Ensure checks did not rewrite tracked files
+        if: runner.os == 'Linux'
+        run: git diff --exit-code
+      - name: Save the npm cache
+        if: always() && steps.setup.outputs.npm-cache-key != '' && steps.setup.outputs.npm-cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.setup.outputs.npm-cache-path }}
+          key: ${{ steps.setup.outputs.npm-cache-key }}
+      - name: Save the Playwright browsers
+        if: always() && steps.setup.outputs.playwright-cache-key != '' && steps.setup.outputs.playwright-cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.setup.outputs.playwright-cache-path }}
+          key: ${{ steps.setup.outputs.playwright-cache-key }}
+
+  gradle:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Ubuntu 24.04, the base of infra/backend.Dockerfile: the backend tests run against the same
+        # pinned libvips packages as the application image, which ubuntu-latest (26.04) does not offer.
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 45 || 35 }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: setup
+        uses: ./.github/actions/setup-project
+        with:
+          chromium: 'true'
+          # The real-libvips tests on Linux.
+          libvips: 'true'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25.0.2+10.0.LTS
+      # Caches the wrapper distribution, dependencies, compiled build scripts and the local build cache.
+      # The basic provider is the open-source one.
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      # The daemon started here serves the Kotlin style proof below, without a second Gradle startup.
+      - name: Kotlin checks and builds (Linux)
+        if: runner.os == 'Linux'
+        # The real-libvips tests fail instead of being skipped when libvips is missing.
+        env:
+          MANGA_REQUIRE_VIPS: 'true'
+        run: ./gradlew toolchains ktlintCheck check build
+      - name: Prove ktlint checks reject violations (Linux)
+        if: runner.os == 'Linux'
+        run: npm run verify:style -- --kotlin --check-only
+      - name: Backend tests (Windows)
+        if: runner.os == 'Windows'
+        # The Gradle daemon holds file locks that prevent the Windows cache archive from being saved.
+        run: .\gradlew.bat --no-daemon test
+      - name: Ensure checks did not rewrite tracked files
+        if: runner.os == 'Linux'
+        run: git diff --exit-code
+      # The Gradle console names only the failing assertion; the reports hold its full message.
+      - name: Keep backend test reports of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports-${{ runner.os }}
+          path: |
+            backend/*/build/reports/tests/
+            backend/*/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Save the npm cache
+        if: always() && steps.setup.outputs.npm-cache-key != '' && steps.setup.outputs.npm-cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.setup.outputs.npm-cache-path }}
+          key: ${{ steps.setup.outputs.npm-cache-key }}
+      - name: Save the Playwright browsers
+        if: always() && steps.setup.outputs.playwright-cache-key != '' && steps.setup.outputs.playwright-cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.setup.outputs.playwright-cache-path }}
+          key: ${{ steps.setup.outputs.playwright-cache-key }}
+
+  ui:
+    # The pinned libvips packages need Ubuntu 24.04, the base of the application image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - id: setup
+        uses: ./.github/actions/setup-project
+        with:
+          chromium: 'true'
+          # The UI tests start the backend jar, which refuses to start without libvips.
+          libvips: 'true'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25.0.2+10.0.LTS
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - name: TypeScript package builds
+        run: npm run build:packages
+      - name: Angular production build
+        run: npm run build --workspace @manga-happiness/frontend
+      # Only the jar the UI tests start; the backend tests run in the gradle jobs.
+      - name: Executable backend jar
+        id: ui-jar
+        run: ./gradlew :backend:server:executable
+      - name: Angular application UI integration
+        run: npm run test:ui --workspace @manga-happiness/frontend
+      - name: Source lifecycle UI and local HTTP downloads
+        if: (success() || failure()) && steps.ui-jar.outcome == 'success'
+        run: npm run test:sources --workspace @manga-happiness/frontend
+      - name: Shared SSE over HTTP/1.1
+        if: (success() || failure()) && steps.ui-jar.outcome == 'success'
+        run: npm run test:sse --workspace @manga-happiness/frontend
+      - name: Reading progress UI
+        if: (success() || failure()) && steps.ui-jar.outcome == 'success'
+        run: npm run test:progress --workspace @manga-happiness/frontend
+      - name: Reading API keys UI
+        if: (success() || failure()) && steps.ui-jar.outcome == 'success'
+        run: npm run test:api-keys --workspace @manga-happiness/frontend
+      - name: Trackers UI
+        if: (success() || failure()) && steps.ui-jar.outcome == 'success'
+        run: npm run test:trackers --workspace @manga-happiness/frontend
+      - name: Outbound proxies UI
+        if: (success() || failure()) && steps.ui-jar.outcome == 'success'
+        run: npm run test:proxies --workspace @manga-happiness/frontend
+      - name: Ensure checks did not rewrite tracked files
+        run: git diff --exit-code
+      - name: Save the npm cache
+        if: always() && steps.setup.outputs.npm-cache-key != '' && steps.setup.outputs.npm-cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.setup.outputs.npm-cache-path }}
+          key: ${{ steps.setup.outputs.npm-cache-key }}
+      - name: Save the Playwright browsers
+        if: always() && steps.setup.outputs.playwright-cache-key != '' && steps.setup.outputs.playwright-cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.setup.outputs.playwright-cache-path }}
+          key: ${{ steps.setup.outputs.playwright-cache-key }}

@@ -1,0 +1,25 @@
+.source-settings {
+  margin-top: 27px;
+}
+.source-settings .list-heading {
+  border-bottom: 1px solid #edf1e6;
+  padding-bottom: 23px;
+}
+.preference-fields {
+  max-width: 600px;
+  margin-bottom: 20px;
+}
+.identity-section {
+  border-top: 1px solid var(--line);
+  padding-top: 27px;
+  margin-top: 30px;
+}
+.identity-section > p {
+  font-size: 12px;
+  color: #8c987f;
+  margin: 10px 0 22px;
+  max-width: 640px;
+}
+.identity-section form {
+  max-width: 700px;
+}

@@ -1,0 +1,25 @@
+@if (page() > 1 || hasMore()) {
+  <nav class="flex items-center justify-between gap-2 pt-2" [attr.aria-label]="label() | translate">
+    <button
+      type="button"
+      class="button subtle"
+      [attr.aria-label]="'library.bulk.previous' | translate"
+      [title]="'library.bulk.previous' | translate"
+      [disabled]="busy() || page() === 1"
+      (click)="pageChange.emit(page() - 1)"
+    >
+      <svg lucideChevronLeft class="size-4" aria-hidden="true"></svg>
+    </button>
+    <span class="muted text-sm" aria-live="polite">{{ 'library.bulk.page' | translate: { page: page() } }}</span>
+    <button
+      type="button"
+      class="button subtle"
+      [attr.aria-label]="'library.bulk.next' | translate"
+      [title]="'library.bulk.next' | translate"
+      [disabled]="busy() || nextDisabled() || !hasMore()"
+      (click)="pageChange.emit(page() + 1)"
+    >
+      <svg lucideChevronRight class="size-4" aria-hidden="true"></svg>
+    </button>
+  </nav>
+}

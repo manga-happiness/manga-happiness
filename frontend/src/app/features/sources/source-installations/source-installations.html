@@ -1,0 +1,340 @@
+@if (error()) {
+  <p class="notice error" role="alert">{{ error() | translate }}</p>
+}
+@if (availability.managementError()) {
+  <p class="notice error" role="alert">{{ availability.managementError() | translate }}</p>
+}
+@if (availability.managementReady() && !availability.installations().length) {
+  <p class="notice">{{ 'sourceManager.noInstallations' | translate }}</p>
+}
+@for (result of operationResults(); track result.id) {
+  <div
+    class="notice flex items-center justify-between gap-3"
+    [attr.data-operation-result]="result.id"
+    [class.error]="result.phase === 'FAILED'"
+    [class.success]="result.phase === 'SUCCEEDED'"
+  >
+    <p [attr.role]="result.phase === 'FAILED' ? 'alert' : 'status'">
+      {{ 'sourceManager.kind.' + result.kind | translate }} · {{ sourceName(result.sourceId) }} ·
+      {{ 'sourceManager.phase.' + result.phase | translate }}
+      @if (result.errorCode) {
+        · {{ code(result.errorCode) | translate }}
+      }
+    </p>
+    <button type="button" class="text-button" (click)="dismissOperationResult(result.id)">
+      {{ 'sourceManager.dismissOperationResult' | translate }}
+    </button>
+  </div>
+}
+@if (activeOperations().length) {
+  <section class="panel repository-management" aria-labelledby="source-operations-heading">
+    <h2 id="source-operations-heading">{{ 'sourceManager.operations' | translate }}</h2>
+    @for (operation of activeOperations(); track operation.id) {
+      <article class="source-operation" [attr.data-operation]="operation.id">
+        <h3>
+          {{ 'sourceManager.kind.' + operation.kind | translate }} ·
+          {{ sourceName(operation.sourceId) }}
+        </h3>
+        <p role="status">{{ 'sourceManager.phase.' + operation.phase | translate }}</p>
+        <p>{{ 'sourceManager.admissionBlocked' | translate }}</p>
+        @if (operation.errorCode) {
+          <p class="notice error" role="alert">{{ code(operation.errorCode) | translate }}</p>
+        }
+        @if (operation.pendingCleanup) {
+          <p>
+            {{ 'sourceManager.cleanupCount' | translate: { count: operation.pendingCleanup | uiNumber } }}
+          </p>
+        }
+        @if (operation.writers.length || operation.runtimeLeases) {
+          <p>{{ 'sourceManager.closingWriters' | translate }}</p>
+        }
+        @if (operation.runtimeError) {
+          <p class="notice">{{ 'sourceManager.runtimeUnknown' | translate }}</p>
+        }
+        @for (job of operation.blockers; track job.id) {
+          <div class="repository-row">
+            <span>{{ job.mangaTitle }} · {{ job.chapterName }} · {{ status(job.status) | translate }}</span>
+            <div class="toolbar-actions">
+              @if (job.status === 'PAUSED') {
+                <button type="button" class="button subtle" [disabled]="busy()" (click)="jobAction(job.id, 'resume')">
+                  {{ 'sourceManager.resumeJob' | translate }}
+                </button>
+              }
+              <button type="button" class="text-button" [disabled]="busy()" (click)="jobAction(job.id, 'cancel')">
+                {{ 'sourceManager.cancelJob' | translate }}
+              </button>
+            </div>
+          </div>
+        }
+        @if (
+          (operation.phase === 'PREPARING' || operation.phase === 'WAITING_FOR_DOWNLOADS' || operation.phase === 'WAITING_FOR_RUNTIME') &&
+          !operation.cancelRequested &&
+          admin()
+        ) {
+          <button type="button" class="button subtle" [disabled]="busy()" (click)="cancel(operation)">
+            {{ 'sourceManager.cancelUpdate' | translate }}
+          </button>
+        }
+        @if (operation.cancelRequested) {
+          <p>{{ 'sourceManager.cancellationRequested' | translate }}</p>
+        }
+      </article>
+    }
+    @if (hasDownloadBlockers()) {
+      <a routerLink="/downloads">{{ 'sourceManager.openDownloads' | translate }}</a>
+    }
+  </section>
+}
+<section aria-labelledby="installations-heading">
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <h2 id="installations-heading">{{ 'sourceManager.installed' | translate }}</h2>
+    @if (admin()) {
+      <button type="button" class="button primary" [disabled]="busy()" (click)="openInstallDialog(installDialog)">
+        {{ 'sourceManager.openCatalog' | translate }}
+      </button>
+    }
+  </div>
+  <div class="source-grid grid gap-5">
+    @for (installation of availability.installations(); track installation.sourceId) {
+      @let source = runnableSources().get(installation.sourceId);
+      <article class="panel source-card flex min-w-0 flex-col" [attr.data-source-id]="installation.sourceId">
+        <div class="flex-1">
+          <div class="mb-5 flex items-center justify-between gap-3">
+            <span class="source-logo" [class.alternate]="installation.sourceId.includes('flix')">{{ installation.name.slice(0, 2) }}</span>
+            @if (admin()) {
+              <button
+                type="button"
+                class="source-remove-button grid size-9 shrink-0 place-items-center rounded-md"
+                [disabled]="busy() || availability.sourceBlocked(installation.sourceId)"
+                [attr.aria-label]="'sourceManager.uninstall' | translate"
+                [attr.title]="'sourceManager.uninstall' | translate"
+                (click)="uninstall(installation)"
+              >
+                <svg lucideTrash2 class="size-4"></svg>
+              </button>
+            }
+          </div>
+          <h3>{{ installation.name }}</h3>
+          <small class="source-identity block">
+            {{ installation.sourceId }}
+            @if (repositoryName(installation.repositoryId); as name) {
+              <span>{{ 'sourceManager.offerRepositorySuffix' | translate: { name } }}</span>
+            }
+            · {{ 'sourceManager.version' | translate: { version: installation.version } }} ·
+            {{ installation.language }}
+          </small>
+          @if (installation.status !== 'READY') {
+            <p class="notice" role="status">
+              {{ 'sourceManager.installationStatus.' + installation.status | translate }}
+            </p>
+          }
+          @if (installation.originMissing) {
+            <p class="notice">{{ 'sourceManager.originMissing' | translate }}</p>
+          }
+          @if (installation.originKind === 'LOCAL_BUNDLED') {
+            <small>{{ 'sourceManager.localOrigin' | translate }}</small>
+          }
+          @if (installation.errorCode && installation.errorCode !== 'RUNTIME_INSTALLATION_PENDING') {
+            <p class="notice error">{{ code(installation.errorCode) | translate }}</p>
+          }
+          @if (source) {
+            <div class="source-features mt-5 flex flex-wrap gap-1.5">
+              <span>{{ 'sources.text07' | translate }}</span>
+              <span>{{ 'sources.text08' | translate }}</span>
+              @if (source.capabilities['filters']) {
+                <span>{{ 'sources.text09' | translate }}</span>
+              }
+            </div>
+          }
+        </div>
+        @if (source || admin()) {
+          <div class="source-actions mt-6 flex flex-wrap items-center justify-between gap-3 pt-5">
+            @if (source) {
+              <a class="inline-flex items-center gap-1 inline-link" routerLink="/sources/search" [queryParams]="{ source: source.id }">
+                {{ 'sources.text10' | translate }}
+                <svg lucideArrowRight class="size-4 shrink-0"></svg>
+              </a>
+            }
+            <div class="ml-auto flex flex-wrap justify-end gap-2">
+              @for (offer of admin() ? installation.updates : []; track offer.id) {
+                <button
+                  type="button"
+                  class="button primary"
+                  [disabled]="busy() || availability.sourceBlocked(installation.sourceId) || !offer.compatible"
+                  (click)="update(installation, offer)"
+                >
+                  {{
+                    (offer.version === installation.version ? 'sourceManager.reinstallVersion' : 'sourceManager.updateVersion')
+                      | translate: { version: offer.version }
+                  }}
+                </button>
+              }
+              @if (admin() && installation.originKind === 'REPOSITORY') {
+                @let unavailable = reinstallUnavailable(installation);
+                <button
+                  type="button"
+                  class="button subtle inline-flex items-center gap-1.5"
+                  [disabled]="busy() || availability.sourceBlocked(installation.sourceId) || unavailable !== null"
+                  [attr.title]="unavailable ? (unavailable | translate) : null"
+                  (click)="forceReinstall(installation)"
+                >
+                  <svg lucideRotateCcw class="size-4 shrink-0" aria-hidden="true"></svg>
+                  {{ 'sourceManager.forceReinstall' | translate }}
+                </button>
+              }
+              @if (source) {
+                <button type="button" class="button subtle" (click)="select(source)">
+                  {{ 'sources.text11' | translate }}
+                </button>
+              }
+            </div>
+          </div>
+        }
+      </article>
+    }
+  </div>
+</section>
+<dialog #installDialog class="panel source-install-dialog flex-col open:flex" aria-labelledby="source-catalog-heading">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h2 id="source-catalog-heading">{{ 'sourceManager.catalog' | translate }}</h2>
+    <button type="button" class="button subtle" (click)="installDialog.close()">
+      {{ 'sourceManager.closeCatalog' | translate }}
+    </button>
+  </div>
+  <p class="shrink-0">{{ 'sourceManager.catalogHelp' | translate }}</p>
+  <div class="shrink-0" aria-live="polite">
+    @if (catalogRefreshing()) {
+      <p class="muted m-0 flex items-center gap-2 text-sm" role="status">
+        <svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg>
+        {{ 'sourceManager.catalogRefreshing' | translate }}
+      </p>
+    } @else if (catalogRefreshError()) {
+      <p class="notice error m-0" role="alert">
+        {{ 'sourceManager.catalogRefreshFailed' | translate: { reason: (catalogRefreshError() | translate) } }}
+      </p>
+    } @else if (catalogStaleRepositories()) {
+      <p class="notice m-0" role="status">
+        {{ 'sourceManager.catalogRefreshPartial' | translate: { count: catalogStaleRepositories() } }}
+      </p>
+    }
+  </div>
+  <div class="source-install-filters my-4 grid shrink-0 gap-3">
+    <div class="field">
+      <label for="source-offer-name">{{ 'sourceManager.filterName' | translate }}</label>
+      <input
+        id="source-offer-name"
+        type="search"
+        autofocus
+        [ngModel]="offerName()"
+        (ngModelChange)="offerName.set($event); changeOfferPage(1)"
+      />
+    </div>
+    <label class="source-install-check">
+      <input type="checkbox" [ngModel]="includeNsfw()" (ngModelChange)="includeNsfw.set($event); changeOfferPage(1)" />
+      {{ 'sourceManager.includeNsfw' | translate }}
+    </label>
+    <label class="source-install-check">
+      <input type="checkbox" [ngModel]="hideInstalled()" (ngModelChange)="hideInstalled.set($event); changeOfferPage(1)" />
+      {{ 'sourceManager.hideInstalled' | translate }}
+    </label>
+    @if (offerLanguages().length) {
+      <fieldset class="source-language-filter">
+        <legend>{{ 'sourceManager.filterLanguages' | translate }}</legend>
+        @for (language of offerLanguages(); track language) {
+          <label class="source-install-check">
+            <input type="checkbox" [checked]="selectedLanguages().includes(language)" (change)="toggleOfferLanguage(language)" />
+            {{ language }}
+          </label>
+        }
+      </fieldset>
+    }
+  </div>
+  <div #offerResults class="min-h-24 flex-1 overflow-y-auto overscroll-contain">
+    @if (error() || availability.managementError()) {
+      <p class="notice error" role="alert">
+        {{ error() || availability.managementError() | translate }}
+      </p>
+    }
+    <div class="grid grid-cols-1 gap-4">
+      @for (offer of pageOffers(); track offer.id) {
+        <article class="source-offer min-w-0" [attr.data-source-id]="offer.sourceId">
+          <h3>{{ offer.name }}</h3>
+          <small class="source-identity">
+            {{ offer.sourceId }}
+            @if (repositoryName(offer.repositoryId); as name) {
+              <span>{{ 'sourceManager.offerRepositorySuffix' | translate: { name } }}</span>
+            }
+          </small>
+          <dl class="source-offer-metadata">
+            <dt>{{ 'sourceManager.offerLanguage' | translate }}</dt>
+            <dd>{{ offer.language }}</dd>
+            <dt>{{ 'sourceManager.offerVersion' | translate }}</dt>
+            <dd>{{ offer.version }}</dd>
+            @if (offer.manifestVersion; as manifestVersion) {
+              <dt>{{ 'sourceManager.manifestVersion' | translate }}</dt>
+              <dd>{{ manifestVersion | uiNumber }}</dd>
+            }
+          </dl>
+          @if (enabledCapabilities(offer); as capabilities) {
+            @if (capabilities.length) {
+              <ul class="mb-3 flex list-none flex-wrap gap-1.5 p-0">
+                @for (label of capabilities; track label) {
+                  <li><p-chip [label]="label | translate" /></li>
+                }
+              </ul>
+            }
+          }
+          @if (offer.nsfw) {
+            <p>{{ 'sourceManager.nsfw' | translate }}</p>
+          }
+          @if (!offer.compatible) {
+            <p class="notice error">
+              {{ 'sourceManager.incompatible' | translate }}
+              {{ code(offer.compatibilityError) | translate }}
+            </p>
+          }
+          @if (installed(offer.sourceId)) {
+            <p class="notice">{{ 'sourceManager.idConflict' | translate }}</p>
+          }
+          <button
+            type="button"
+            class="button primary"
+            [disabled]="busy() || !offer.compatible || installed(offer.sourceId) || availability.sourceBlocked(offer.sourceId)"
+            (click)="install(offer)"
+          >
+            {{ 'sourceManager.install' | translate }}
+          </button>
+        </article>
+      } @empty {
+        <p role="status">
+          {{ (offers().length ? 'sourceManager.noMatchingOffers' : 'sourceManager.emptyCatalog') | translate }}
+        </p>
+      }
+    </div>
+  </div>
+  @if (offerPageCount() > 1) {
+    <nav
+      class="source-install-pagination mt-4 flex shrink-0 flex-wrap items-center justify-between gap-3"
+      [attr.aria-label]="'sourceManager.offerPagination' | translate"
+    >
+      <button type="button" class="button subtle" [disabled]="currentOfferPage() === 1" (click)="changeOfferPage(currentOfferPage() - 1)">
+        {{ 'sourceManager.previousOffers' | translate }}
+      </button>
+      <span role="status">{{
+        'sourceManager.offerPage' | translate: { page: (currentOfferPage() | uiNumber), total: (offerPageCount() | uiNumber) }
+      }}</span>
+      <button
+        type="button"
+        class="button subtle"
+        [disabled]="currentOfferPage() === offerPageCount()"
+        (click)="changeOfferPage(currentOfferPage() + 1)"
+      >
+        {{ 'sourceManager.nextOffers' | translate }}
+      </button>
+    </nav>
+  }
+</dialog>
+
+@if (selected(); as source) {
+  <app-source-settings [source]="source" (closed)="selected.set(null)" />
+}

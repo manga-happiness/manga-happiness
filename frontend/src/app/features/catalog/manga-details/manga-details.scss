@@ -1,0 +1,281 @@
+@use 'breakpoints' as bp;
+
+.details-heading {
+  display: flex;
+  gap: clamp(1rem, 3vw, 2rem);
+  margin-bottom: 1.75rem;
+}
+.details-loading {
+  margin-top: 1rem;
+}
+.details-summary {
+  flex: 1;
+  min-width: 0;
+}
+.source-line,
+.work-title,
+.work-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.source-line {
+  color: #436449;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.work-title h2 {
+  margin: 0.375rem 0 0;
+  font-size: clamp(1.375rem, 2.5vw, 2rem);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.reading-next:not(:empty) {
+  margin-top: 0.75rem;
+}
+.reading-next .button {
+  min-height: 42px;
+  font-size: 0.875rem;
+}
+.synopsis {
+  max-width: 70ch;
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.synopsis p {
+  display: inline;
+  margin: 0;
+}
+.synopsis-toggle {
+  margin-inline-start: 0.375rem;
+  font-size: inherit;
+  text-decoration: underline;
+}
+.work-controls {
+  margin-top: 0.875rem;
+}
+.library-work-controls {
+  --work-control-width: 13.5rem;
+  --work-control-height: 44px;
+}
+.library-work-controls .button {
+  width: var(--work-control-width);
+  max-width: 100%;
+  height: var(--work-control-height);
+}
+.work-controls .button,
+.chapter-toolbar .button {
+  font-size: 0.875rem;
+}
+.manga-art.large {
+  width: clamp(7.5rem, 13vw, 11rem);
+  height: auto;
+  aspect-ratio: 100 / 145;
+  border-radius: 9px;
+  font-size: 65px;
+}
+/* Keeps the refresh action legible over any cover image. */
+.cover-refresh {
+  border-radius: 6px;
+  background: rgb(255 255 255 / 88%);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 18%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+/*
+ * The cover stays unobstructed: the action appears on mouse hover, on keyboard
+ * focus of the button, while refreshing, or after a tap on the cover (the frame
+ * takes focus with tabindex -1, so touch devices reveal it with :focus-within).
+ * While hidden it ignores pointers, so the first tap only reveals it. Hover
+ * only counts on devices that really hover, otherwise a tap's emulated hover
+ * would reveal and press the button at once.
+ */
+.cover-frame:focus {
+  outline: none;
+}
+@media (hover: hover) {
+  .cover-frame:hover .cover-refresh {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.cover-frame:focus-within .cover-refresh,
+.cover-frame.refreshing .cover-refresh {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cover-refresh {
+    transition: none;
+  }
+}
+.genre-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 0.625rem;
+}
+.genre-list > span {
+  font-size: 0.75rem;
+  background: #eef2e6;
+  color: #53654c;
+  border-radius: 4px;
+  padding: 4px 7px;
+}
+.chapter-toolbar {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+  margin-bottom: 0.75rem;
+}
+.chapter-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 15px 5px;
+  border-top: 1px solid #f0f3e9;
+}
+.chapter-link {
+  color: inherit;
+  text-decoration: none;
+}
+/* Extend the link to the row while keeping chapter actions above its hit area. */
+.chapter-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.chapter-row:has(.chapter-link:hover) {
+  background: #f6f7f2;
+}
+.chapter-link:focus-visible::after {
+  outline: 2px solid #507246;
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+.chapter-row strong {
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+.chapter-row small {
+  font-size: 0.75rem;
+}
+@media (max-width: bp.$mobile) {
+  /* The cover comes first, above full-width text, instead of a narrow column. */
+  .details-heading {
+    flex-direction: column;
+    gap: 16px;
+  }
+  .reading-next > div,
+  .reading-next .button {
+    width: 100%;
+  }
+  .library-work-controls {
+    --work-control-width: 100%;
+  }
+  .manga-art.large {
+    width: 120px;
+    font-size: 70px;
+  }
+}
+.reading-download-progress {
+  position: absolute;
+  inset: auto 8px 4px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e4e8df;
+  pointer-events: none;
+}
+.reading-download-progress::before {
+  content: '';
+  display: block;
+  width: var(--progress);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+.reading-download-progress.indeterminate::before {
+  width: 35%;
+  animation: reading-download-slide 1.4s ease-in-out infinite alternate;
+}
+@keyframes reading-download-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(285%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reading-download-progress::before {
+    transition: none;
+  }
+  .reading-download-progress.indeterminate::before {
+    animation: none;
+  }
+}
+
+/*
+ * Read chapters lose emphasis but keep a readable contrast (about 5:1 on white), and the state is
+ * also given by an icon and a label, never by colour alone.
+ */
+.chapter-row.read strong {
+  font-weight: 400;
+  color: #5f6a60;
+}
+.reading-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.chapter-row small.reading-state.read {
+  color: #4f6a55;
+}
+.linked-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.error-text {
+  color: #a23b2f;
+}
+
+.source-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+/* Chapters a repost replaced, listed under the chapter that replaced them. */
+.replaced-chapters {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0 0 0 1rem;
+  font-size: 0.85em;
+  list-style: none;
+}
+
+.chapter-row:has(.replaced-chapters) {
+  flex-wrap: wrap;
+}
+
+/* Keep the earlier versions' links above the row link's extended hit area. */
+.replaced-chapters a {
+  position: relative;
+  z-index: 1;
+}

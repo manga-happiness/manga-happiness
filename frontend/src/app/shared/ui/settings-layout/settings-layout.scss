@@ -1,0 +1,118 @@
+@use 'breakpoints' as bp;
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.5rem;
+}
+
+.settings-nav.panel {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.65rem;
+}
+
+.settings-nav-group {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.settings-nav-group + .settings-nav-group {
+  border-top: 1px solid #dfe5d8;
+  padding-top: 0.5rem;
+}
+
+.settings-nav-group h2 {
+  color: #566451;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.35rem 0.65rem 0.2rem;
+}
+
+.settings-nav a {
+  display: block;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.45rem;
+  color: inherit;
+  text-decoration: none;
+
+  &:hover {
+    background: #f1f5ec;
+  }
+
+  &[aria-current='page'] {
+    background: #e9efe0;
+    font-weight: 700;
+  }
+}
+
+.settings-page-title {
+  font-size: clamp(1.35rem, 2.5vw, 1.7rem);
+  margin-bottom: 0.25rem;
+}
+
+.settings-content,
+.settings-panels > * {
+  min-width: 0;
+}
+
+.settings-panels {
+  display: grid;
+  gap: 1rem;
+}
+
+.settings-sidebar {
+  position: sticky;
+  top: 1rem;
+}
+
+.settings-nav {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+.settings-menu-toggle {
+  display: none;
+}
+
+@media (max-width: bp.$tablet) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .settings-sidebar {
+    position: static;
+  }
+
+  .settings-menu-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    width: 100%;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid #dfe5d8;
+    border-radius: 0.65rem;
+    background: #fcfdf9;
+    text-align: start;
+
+    svg {
+      flex: 0 0 1rem;
+    }
+  }
+
+  .settings-menu-selection {
+    color: #566451;
+    margin-inline-start: auto;
+  }
+
+  .settings-nav.panel {
+    margin-top: 0.4rem;
+    max-height: none;
+
+    &:not(.is-open) {
+      display: none;
+    }
+  }
+}

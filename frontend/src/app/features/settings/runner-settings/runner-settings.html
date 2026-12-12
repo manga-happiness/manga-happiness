@@ -1,0 +1,443 @@
+<div class="runner-tab">
+  @if (state.loadError()) {
+    <div role="alert" class="notice error">
+      {{ state.loadError() | translate }}
+      <button type="button" class="text-button" (click)="state.load()">{{ 'runner.retry' | translate }}</button>
+    </div>
+  }
+  @if (state.notice(); as notice) {
+    <p
+      [attr.role]="notice.kind === 'error' ? 'alert' : 'status'"
+      class="notice"
+      [class.error]="notice.kind === 'error'"
+      [class.success]="notice.kind === 'success'"
+    >
+      {{ notice.key | translate: notice.params }}
+    </p>
+  }
+
+  @if (process(); as process) {
+    <app-settings-section
+      headingId="runner-process-title"
+      [heading]="'runner.process.title' | translate"
+      [description]="'runner.process.help' | translate"
+    >
+      <dl class="runner-facts mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div>
+          <dt>{{ 'runner.process.state' | translate }}</dt>
+          <dd>
+            <p-tag
+              [value]="'runner.state.' + process.state | translate"
+              [severity]="process.state === 'READY' ? 'success' : process.state === 'BACKOFF' ? 'danger' : 'secondary'"
+            />
+          </dd>
+        </div>
+        <div>
+          <dt>{{ 'runner.process.version' | translate }}</dt>
+          <dd>
+            @if (process.version) {
+              <span>{{ process.version }}</span>
+              <span class="ml-2 text-xs text-muted">{{
+                (process.release ? 'runner.process.release' : 'runner.process.bundled') | translate
+              }}</span>
+            } @else {
+              <span class="text-muted">{{ 'runner.process.notRunning' | translate }}</span>
+            }
+          </dd>
+        </div>
+        <div>
+          <dt>{{ 'runner.process.memory' | translate }}</dt>
+          <dd>
+            @if (process.residentBytes !== null) {
+              {{ process.residentBytes | uiBytes }}
+            } @else {
+              <span class="text-muted">{{ 'runner.process.unknown' | translate }}</span>
+            }
+          </dd>
+        </div>
+        <div>
+          <dt>{{ 'runner.process.generation' | translate }}</dt>
+          <dd>
+            @if (process.generation !== null) {
+              {{ process.generation }}
+            } @else {
+              <span class="text-muted">{{ 'runner.process.notRunning' | translate }}</span>
+            }
+          </dd>
+        </div>
+        <div>
+          <dt>{{ 'runner.process.operations' | translate }}</dt>
+          <dd>{{ process.activeOperations }}</dd>
+        </div>
+      </dl>
+      @if (process.failure) {
+        <p role="alert" class="notice error mt-4">
+          {{ 'runner.process.failure' | translate: { reason: (errorCode(process.failure) | translate) } }}
+        </p>
+      }
+      <div class="mt-4 flex flex-wrap gap-2">
+        <p-button
+          [label]="'runner.restart.action' | translate"
+          severity="danger"
+          [outlined]="true"
+          [loading]="busy() === 'restart'"
+          [disabled]="!!busy()"
+          (onClick)="restart()"
+        >
+          <ng-template #icon><svg lucidePower class="size-4 shrink-0" aria-hidden="true"></svg></ng-template>
+          <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+        </p-button>
+        <p-button
+          [label]="'runner.process.refresh' | translate"
+          severity="secondary"
+          [outlined]="true"
+          [disabled]="!!busy()"
+          (onClick)="state.refreshStatus()"
+        >
+          <ng-template #icon><svg lucideRefreshCw class="size-4 shrink-0" aria-hidden="true"></svg></ng-template>
+        </p-button>
+      </div>
+    </app-settings-section>
+  }
+
+  @if (draft(); as draft) {
+    <form class="settings-form mt-6" novalidate>
+      <app-settings-section
+        headingId="runner-settings-title"
+        [heading]="'runner.settings.title' | translate"
+        [description]="'runner.settings.help' | translate"
+      >
+        <div class="form-grid">
+          <div class="field">
+            <label for="runner-idle">{{ 'runner.settings.idle' | translate }}</label>
+            <input
+              id="runner-idle"
+              name="idleMinutes"
+              type="number"
+              [min]="limits.idleMinutes.min"
+              [max]="limits.idleMinutes.max"
+              step="1"
+              required
+              aria-describedby="runner-idle-hint"
+              [ngModel]="draft.idleMinutes"
+              (ngModelChange)="number('idleMinutes', $event)"
+            />
+            <small id="runner-idle-hint">{{ 'runner.settings.idleHint' | translate }}</small>
+          </div>
+          <div class="field">
+            <label for="runner-workers">{{ 'runner.settings.workers' | translate }}</label>
+            <input
+              id="runner-workers"
+              name="workers"
+              type="number"
+              min="1"
+              step="1"
+              required
+              aria-describedby="runner-workers-hint"
+              [ngModel]="draft.workers"
+              (ngModelChange)="number('workers', $event)"
+            />
+            @if (state.settings(); as saved) {
+              <small id="runner-workers-hint">{{
+                'runner.settings.workersHint' | translate: { configured: saved.workers, inUse: saved.workersInUse, max: saved.maxWorkers }
+              }}</small>
+            }
+          </div>
+        </div>
+        <label class="toggle-row"
+          ><span
+            ><strong>{{ 'runner.settings.recycle' | translate }}</strong
+            ><small>{{ 'runner.settings.recycleHint' | translate }}</small></span
+          ><input name="recycleEnabled" type="checkbox" class="switch" [ngModel]="recycle()" (ngModelChange)="toggleRecycle($event)"
+        /></label>
+        <div class="field narrow">
+          <label for="runner-recycle">{{ 'runner.settings.recycleLimit' | translate }}</label>
+          <div
+            class="input-unit"
+            tooltipPosition="top"
+            [pTooltip]="'runner.settings.recycleLimitDisabled' | translate"
+            [tooltipDisabled]="recycle()"
+          >
+            <input
+              id="runner-recycle"
+              name="recycleMegabytes"
+              type="number"
+              [min]="limits.recycleMegabytes.min"
+              [max]="limits.recycleMegabytes.max"
+              step="1"
+              [disabled]="!recycle()"
+              [attr.aria-describedby]="recycle() ? null : 'runner-recycle-disabled'"
+              [ngModel]="draft.recycleMegabytes"
+              (ngModelChange)="number('recycleMegabytes', $event)"
+            /><span>{{ 'runner.units.megabytes' | translate }}</span>
+          </div>
+          @if (!recycle()) {
+            <small id="runner-recycle-disabled" class="sr-only">{{ 'runner.settings.recycleLimitDisabled' | translate }}</small>
+          }
+        </div>
+      </app-settings-section>
+
+      <app-settings-section
+        headingId="runner-solver-title"
+        [heading]="'runner.solver.title' | translate"
+        [description]="'runner.solver.help' | translate"
+      >
+        <div class="form-grid">
+          <div class="field">
+            <label for="runner-solver-idle">{{ 'runner.solver.idle' | translate }}</label>
+            <input
+              id="runner-solver-idle"
+              name="solverIdleMinutes"
+              type="number"
+              [min]="limits.solverIdleMinutes.min"
+              [max]="limits.solverIdleMinutes.max"
+              step="1"
+              required
+              [ngModel]="draft.solverIdleMinutes"
+              (ngModelChange)="number('solverIdleMinutes', $event)"
+            />
+          </div>
+          <div class="field">
+            <label for="runner-flaresolverr-timeout">{{ 'runner.solver.timeout' | translate }}</label>
+            <input
+              id="runner-flaresolverr-timeout"
+              name="flareSolverrTimeoutSeconds"
+              type="number"
+              [min]="limits.flareSolverrTimeoutSeconds.min"
+              [max]="limits.flareSolverrTimeoutSeconds.max"
+              step="1"
+              required
+              [ngModel]="draft.flareSolverrTimeoutSeconds"
+              (ngModelChange)="number('flareSolverrTimeoutSeconds', $event)"
+            />
+          </div>
+        </div>
+        <div class="field">
+          <label for="runner-flaresolverr-url">{{ 'runner.solver.address' | translate }}</label>
+          <input
+            id="runner-flaresolverr-url"
+            name="flareSolverrUrl"
+            type="url"
+            autocomplete="off"
+            spellcheck="false"
+            aria-describedby="runner-flaresolverr-hint"
+            [placeholder]="'runner.solver.addressPlaceholder' | translate"
+            [ngModel]="draft.flareSolverrUrl"
+            (ngModelChange)="flareSolverr($event)"
+          />
+          <small id="runner-flaresolverr-hint">{{ 'runner.solver.addressHint' | translate }}</small>
+        </div>
+        <app-challenge-solver-settings />
+      </app-settings-section>
+
+      <app-settings-section
+        headingId="runner-images-title"
+        [heading]="'runner.images.title' | translate"
+        [description]="'runner.images.help' | translate"
+      >
+        <label class="toggle-row"
+          ><span
+            ><strong>{{ 'runner.images.overflow' | translate }}</strong
+            ><small>{{ 'runner.images.overflowHint' | translate }}</small></span
+          ><input
+            name="imageOverflowEnabled"
+            type="checkbox"
+            class="switch"
+            [ngModel]="draft.imageOverflowEnabled"
+            (ngModelChange)="overflow($event)"
+        /></label>
+        <div class="form-grid">
+          <div class="field">
+            <label for="runner-overflow-quota">{{ 'runner.images.quota' | translate }}</label>
+            <div class="input-unit">
+              <input
+                id="runner-overflow-quota"
+                name="imageOverflowQuotaMegabytes"
+                type="number"
+                [min]="limits.imageOverflowQuotaMegabytes.min"
+                [max]="limits.imageOverflowQuotaMegabytes.max"
+                step="1"
+                required
+                [disabled]="!draft.imageOverflowEnabled"
+                [ngModel]="draft.imageOverflowQuotaMegabytes"
+                (ngModelChange)="number('imageOverflowQuotaMegabytes', $event)"
+              /><span>{{ 'runner.units.megabytes' | translate }}</span>
+            </div>
+          </div>
+          <div class="field">
+            <label for="runner-stalled">{{ 'runner.images.stalled' | translate }}</label>
+            <div class="input-unit">
+              <input
+                id="runner-stalled"
+                name="stalledClientSeconds"
+                type="number"
+                [min]="limits.stalledClientSeconds.min"
+                [max]="limits.stalledClientSeconds.max"
+                step="1"
+                required
+                [ngModel]="draft.stalledClientSeconds"
+                (ngModelChange)="number('stalledClientSeconds', $event)"
+              /><span>{{ 'runner.units.seconds' | translate }}</span>
+            </div>
+          </div>
+          <div class="field">
+            <label for="runner-online-images">{{ 'runner.images.onlinePerReading' | translate }}</label>
+            <input
+              id="runner-online-images"
+              name="onlineImagesPerReading"
+              type="number"
+              [min]="limits.onlineImagesPerReading.min"
+              [max]="limits.onlineImagesPerReading.max"
+              step="1"
+              required
+              aria-describedby="runner-online-images-hint"
+              [ngModel]="draft.onlineImagesPerReading"
+              (ngModelChange)="number('onlineImagesPerReading', $event)"
+            />
+            <small id="runner-online-images-hint">{{ 'runner.images.onlinePerReadingHint' | translate }}</small>
+          </div>
+        </div>
+        @if (onlineImagesWarning()) {
+          <p class="notice mt-4 mb-0" role="status">
+            <svg lucideTriangleAlert class="mr-1 inline size-4" aria-hidden="true"></svg>
+            {{ 'runner.images.onlinePerReadingWarning' | translate }}
+          </p>
+        }
+      </app-settings-section>
+
+      <app-settings-section
+        headingId="runner-policy-title"
+        [heading]="'runner.policy.title' | translate"
+        [description]="'runner.policy.help' | translate"
+      >
+        <div class="field narrow">
+          <label for="runner-policy">{{ 'runner.policy.label' | translate }}</label>
+          <select id="runner-policy" name="updatePolicy" [ngModel]="draft.updatePolicy" (ngModelChange)="policy($event)">
+            @for (value of policies; track value) {
+              <option [value]="value">{{ 'runner.policy.' + value | translate }}</option>
+            }
+          </select>
+        </div>
+      </app-settings-section>
+
+      @if (formError()) {
+        <p role="alert" class="notice error">{{ formError() | translate }}</p>
+      }
+      <div class="form-bottom">
+        <p>{{ 'runner.settings.applies' | translate }}</p>
+      </div>
+    </form>
+  }
+
+  @if (releases(); as releases) {
+    <app-settings-section
+      class="mt-6"
+      headingId="runner-updates-title"
+      [heading]="'runner.updates.title' | translate"
+      [description]="'runner.updates.help' | translate"
+    >
+      @if (releases.unavailable) {
+        <p role="status" class="notice mt-4">{{ errorCode(releases.unavailable) | translate }}</p>
+      }
+      <dl class="runner-facts mt-4 grid gap-4 sm:grid-cols-3">
+        <div>
+          <dt>{{ 'runner.updates.next' | translate }}</dt>
+          <dd>
+            @if (releases.activeVersion) {
+              {{ releases.activeVersion }}
+            } @else {
+              {{ 'runner.updates.bundledVersion' | translate: { version: releases.bundledVersion ?? '—' } }}
+            }
+          </dd>
+        </div>
+        <div>
+          <dt>{{ 'runner.updates.lastCheck' | translate }}</dt>
+          <dd>
+            @if (releases.lastCheckAt !== null) {
+              {{ releases.lastCheckAt | uiDate: 'dateTime' }}
+            } @else {
+              <span class="text-muted">{{ 'runner.updates.neverChecked' | translate }}</span>
+            }
+          </dd>
+        </div>
+        <div>
+          <dt>{{ 'runner.updates.available' | translate }}</dt>
+          <dd>
+            @if (releases.update) {
+              <strong>{{ releases.update }}</strong>
+            } @else {
+              <span class="text-muted">{{ 'runner.updates.upToDate' | translate }}</span>
+            }
+          </dd>
+        </div>
+      </dl>
+      @if (releases.lastCheckError) {
+        <p role="alert" class="notice error mt-4">{{ errorCode(releases.lastCheckError) | translate }}</p>
+      }
+      @for (rejected of releases.rejected; track rejected.version) {
+        <p role="alert" class="notice error mt-4">
+          <svg lucideTriangleAlert class="mr-1 inline size-4" aria-hidden="true"></svg>
+          {{ 'runner.updates.rolledBack' | translate: { version: rejected.version } }}
+        </p>
+      }
+      <div class="mt-4 flex flex-wrap gap-2">
+        @if (releases.update; as update) {
+          <p-button
+            [label]="'runner.updates.install' | translate: { version: update }"
+            [loading]="busy() === 'install:' + update"
+            [disabled]="!!busy() || !!releases.unavailable"
+            (onClick)="state.install(update)"
+          >
+            <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+          </p-button>
+        }
+        <p-button
+          [label]="'runner.updates.check' | translate"
+          severity="secondary"
+          [outlined]="true"
+          [loading]="busy() === 'check'"
+          [disabled]="!!busy() || !!releases.unavailable"
+          (onClick)="state.check()"
+        >
+          <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+        </p-button>
+        <p-button
+          [label]="
+            (releases.previousVersion ? 'runner.updates.previous' : 'runner.updates.previousBundled')
+              | translate: { version: releases.previousVersion }
+          "
+          severity="secondary"
+          [outlined]="true"
+          [loading]="busy() === 'previous'"
+          [disabled]="!!busy() || !releases.previous"
+          (onClick)="state.returnToPrevious()"
+        >
+          <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+        </p-button>
+        <p-button
+          [label]="'runner.updates.bundled' | translate"
+          severity="secondary"
+          [outlined]="true"
+          [loading]="busy() === 'bundled'"
+          [disabled]="!!busy() || !releases.activeVersion"
+          (onClick)="state.returnToBundled()"
+        >
+          <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+        </p-button>
+      </div>
+      <p class="mt-2 text-xs text-muted">{{ 'runner.updates.nextStart' | translate }}</p>
+
+      @if (ineligible().length > 0) {
+        <h3 class="mt-6 text-sm font-semibold">{{ 'runner.updates.ineligible' | translate }}</h3>
+        <ul class="mt-2 grid gap-2">
+          @for (offer of ineligible(); track offer.version) {
+            <li class="ineligible-release">
+              <strong>{{ offer.version }}</strong>
+              <span>{{ reason(offer) | translate: { source: offer.sourceName ?? offer.sourceId, required: offer.required } }}</span>
+            </li>
+          }
+        </ul>
+      }
+    </app-settings-section>
+  }
+</div>

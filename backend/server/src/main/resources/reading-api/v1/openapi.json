@@ -1,0 +1,746 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Manga Happiness reading API",
+    "version": "1.0.0",
+    "summary": "Browse the key owner's personal library and read its verified downloads.",
+    "description": "Read-only access to the key owner's personal library on a Manga Happiness server. The same scope applies to saved links for details, covers, chapters, pages and images. Keys issued before the library split keep working. Add works in My Library to populate the catalog. Every request authenticates with a personal key with the `reading` scope sent in `X-API-Key`; keys are created, listed, edited and revoked by each user in **Preferences → API keys** of the web application. A key grants nothing but this API: it never opens a session, manages keys, changes the library or requests downloads.\n\nOnly chapters whose final files the server produced and verified by their manifest are listed and served. The API never reads online, never contacts a source and records no reading progress: clients keep their own history and offline copies.\n\nLinks in responses are relative references. Resolve them against the API base URL (`{server}/api/reading/v1/`, with a trailing slash), so they keep the server address and any proxy prefix the client was configured with. Identifiers are opaque strings; do not parse them.\n\nEvery response is sent with `Cache-Control: no-store`, because each request revalidates the key and the content. An incompatible change is published as a new version under a new base path (`/api/reading/v2`).",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "{server}/api/reading/v1",
+      "description": "A Manga Happiness server, with any path prefix it is served under.",
+      "variables": {
+        "server": {
+          "default": "http://localhost:8080"
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "readingApiKey": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "library",
+      "description": "The key owner's personal library."
+    },
+    {
+      "name": "reading",
+      "description": "Verified chapters, their pages and images."
+    }
+  ],
+  "paths": {
+    "/manga": {
+      "get": {
+        "operationId": "listManga",
+        "tags": ["library"],
+        "summary": "Browse or search My Library",
+        "description": "Works of the library in a stable order: by title (case- and accent-insensitive), then by title as written, then by ID. Works without downloaded chapters are included. `q` filters by title, ignoring case and accents; blank text lists everything.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Text the title must contain.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Page number, from 1.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "Works per page.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MangaPage"
+                },
+                "examples": {
+                  "page": {
+                    "$ref": "#/components/examples/MangaPage"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          }
+        }
+      }
+    },
+    "/manga/{mangaId}": {
+      "get": {
+        "operationId": "getManga",
+        "tags": ["library"],
+        "summary": "Details of a work",
+        "description": "Metadata persisted by the server. The ID is the library entry's and survives a change of source.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MangaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The work.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Manga"
+                },
+                "examples": {
+                  "manga": {
+                    "$ref": "#/components/examples/Manga"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/manga/{mangaId}/cover": {
+      "get": {
+        "operationId": "getMangaCover",
+        "tags": ["library"],
+        "summary": "Cover of a work",
+        "description": "The copy of the cover stored on the server. A work without one answers `COVER_NOT_FOUND`; the API never fetches a cover from the source.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MangaId"
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "Content version carried by `coverUrl`, so a replaced cover gets a new address. Ignored by the server.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Image"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/manga/{mangaId}/chapters": {
+      "get": {
+        "operationId": "listChapters",
+        "tags": ["reading"],
+        "summary": "Readable chapters of a work",
+        "description": "Chapters with verified downloaded files, in reading order (first chapter first). A chapter whose download is missing, removed or fails its manifest is not listed. A work without such chapters answers an empty list.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MangaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The readable chapters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterList"
+                },
+                "examples": {
+                  "chapters": {
+                    "$ref": "#/components/examples/ChapterList"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/chapters/{chapterId}/pages": {
+      "get": {
+        "operationId": "listPages",
+        "tags": ["reading"],
+        "summary": "Pages of a chapter",
+        "description": "The images of the newest verified download of the chapter, in reading order. The chapter ID stays the same when the download is replaced; `version` and the page IDs change.\n\nEach page's `contentType` and the content `version` reflect the image conversion configured on the server for the reading API: a page may be served in another format than the one stored, with the size of the stored image. When an administrator changes the conversion rules, the listed types and `version` may change (and with it the page IDs, so earlier page links answer `410 STALE_PAGE`) while the chapter ID stays the same.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ChapterId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageList"
+                },
+                "examples": {
+                  "pages": {
+                    "$ref": "#/components/examples/PageList"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/chapters/{chapterId}/pages/{pageId}": {
+      "get": {
+        "operationId": "getPage",
+        "tags": ["reading"],
+        "summary": "Image of a page",
+        "description": "The verified bytes of one page, in the `contentType` the page list announced. A page of a version that was replaced or removed, or whose served formats changed with the server's conversion rules, answers `410 STALE_PAGE`: request the page list again. If the server fails to convert a page, it is served as stored, with the `Content-Type` of the bytes sent.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ChapterId"
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "description": "A page ID from the page list.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Image"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "description": "The page belongs to a content version that is no longer current (`STALE_PAGE`).",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "stale": {
+                    "value": {
+                      "code": "STALE_PAGE"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "readingApiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key",
+        "description": "A personal reading API key (`mhk_` followed by 43 URL-safe characters) with the `reading` scope. The session cookie of the web application is not accepted here."
+      }
+    },
+    "parameters": {
+      "MangaId": {
+        "name": "mangaId",
+        "in": "path",
+        "required": true,
+        "description": "A server work ID in the key owner's personal library.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "ChapterId": {
+        "name": "chapterId",
+        "in": "path",
+        "required": true,
+        "description": "A chapter ID from a chapter list. IDs are opaque; an ID returned before the chapter keys existed still names the same chapter.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "headers": {
+      "NoStore": {
+        "description": "Always `no-store`.",
+        "schema": {
+          "type": "string",
+          "const": "no-store"
+        }
+      }
+    },
+    "responses": {
+      "Image": {
+        "description": "Image bytes with their media type.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        },
+        "content": {
+          "image/jpeg": {
+            "schema": {
+              "type": "string",
+              "contentMediaType": "image/jpeg"
+            }
+          },
+          "image/png": {
+            "schema": {
+              "type": "string",
+              "contentMediaType": "image/png"
+            }
+          },
+          "image/webp": {
+            "schema": {
+              "type": "string",
+              "contentMediaType": "image/webp"
+            }
+          },
+          "image/gif": {
+            "schema": {
+              "type": "string",
+              "contentMediaType": "image/gif"
+            }
+          },
+          "image/avif": {
+            "schema": {
+              "type": "string",
+              "contentMediaType": "image/avif"
+            }
+          }
+        }
+      },
+      "InvalidRequest": {
+        "description": "A query parameter is malformed or out of range (`INVALID_REQUEST`).",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "examples": {
+              "invalid": {
+                "value": {
+                  "code": "INVALID_REQUEST"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Unauthenticated": {
+        "description": "The `X-API-Key` header is missing, malformed, unknown or revoked, or the account that owns it is disabled or removed, or the key lacks the `reading` scope (`UNAUTHENTICATED`).",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "examples": {
+              "unauthenticated": {
+                "value": {
+                  "code": "UNAUTHENTICATED"
+                }
+              }
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The work is not in the library (`MANGA_NOT_FOUND`), has no stored cover (`COVER_NOT_FOUND`), or the chapter has no verified download in a work of the library (`CHAPTER_NOT_FOUND`), or the page is not part of the current version (`PAGE_NOT_FOUND`). Saved links return 404 once the work leaves the owner's personal library or the server catalog, even when files remain on the server.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "examples": {
+              "chapter": {
+                "value": {
+                  "code": "CHAPTER_NOT_FOUND"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "description": "A failure. `code` is stable; other properties may appear and must be ignored.",
+        "required": ["code"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "INVALID_REQUEST",
+              "UNAUTHENTICATED",
+              "MANGA_NOT_FOUND",
+              "COVER_NOT_FOUND",
+              "CHAPTER_NOT_FOUND",
+              "PAGE_NOT_FOUND",
+              "STALE_PAGE"
+            ]
+          }
+        }
+      },
+      "Link": {
+        "type": "string",
+        "minLength": 1,
+        "description": "A relative reference to resolve against the API base URL (ending in `/api/reading/v1/`).",
+        "not": {
+          "pattern": "^(/|[A-Za-z][A-Za-z0-9+.-]*:)"
+        }
+      },
+      "MangaSummary": {
+        "type": "object",
+        "required": ["id", "title", "url", "coverUrl", "nsfw"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "$ref": "#/components/schemas/Link"
+          },
+          "coverUrl": {
+            "description": "The stored cover, or null when the server has none.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Link"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nsfw": {
+            "description": "Whether the work is NSFW: its own classification, or what its installed source declares. The API never filters by it.",
+            "type": "boolean"
+          }
+        }
+      },
+      "MangaPage": {
+        "type": "object",
+        "required": ["items", "page", "size", "hasNextPage"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MangaSummary"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Manga": {
+        "type": "object",
+        "required": ["id", "title", "description", "genres", "status", "coverUrl", "chaptersUrl", "nsfw"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": ["string", "null"]
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "description": "As the source reported it; null when it never did.",
+            "oneOf": [
+              {
+                "type": "string",
+                "enum": ["ongoing", "completed", "hiatus", "cancelled", "unknown"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coverUrl": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Link"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chaptersUrl": {
+            "$ref": "#/components/schemas/Link"
+          },
+          "nsfw": {
+            "description": "Whether the work is NSFW: its own classification, or what its installed source declares. The API never filters by it.",
+            "type": "boolean"
+          }
+        }
+      },
+      "Chapter": {
+        "type": "object",
+        "required": ["id", "name", "number", "uploadedAt", "downloadedAt", "pageCount", "pagesUrl"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Opaque; stable while the chapter stays readable in this work, also when the source changes the chapter's own ID. A chapter is listed once, with its most recent verified download."
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": ["string", "null"],
+            "description": "The chapter number as the source spells it, such as `12` or `12.5`."
+          },
+          "uploadedAt": {
+            "type": ["string", "null"],
+            "description": "Publication date as the source reported it, when known."
+          },
+          "downloadedAt": {
+            "type": "integer",
+            "description": "When the server finished the download, in milliseconds since the epoch."
+          },
+          "pageCount": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pagesUrl": {
+            "$ref": "#/components/schemas/Link"
+          }
+        }
+      },
+      "ChapterList": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Chapter"
+            }
+          }
+        }
+      },
+      "Page": {
+        "type": "object",
+        "required": ["id", "index", "url", "width", "height", "contentType"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "url": {
+            "$ref": "#/components/schemas/Link"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "contentType": {
+            "type": "string",
+            "enum": ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"],
+            "description": "The type the page is served in, which reflects the image conversion configured on the server and may change when an administrator changes its rules (together with `version`)."
+          }
+        }
+      },
+      "PageList": {
+        "type": "object",
+        "required": ["chapterId", "version", "pages"],
+        "properties": {
+          "chapterId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The content version the page IDs belong to. It reflects the stored images and the image conversion configured on the server, so it changes when the download is replaced and may change when an administrator changes the conversion rules."
+          },
+          "pages": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/Page"
+            }
+          }
+        }
+      }
+    },
+    "examples": {
+      "MangaPage": {
+        "value": {
+          "items": [
+            {
+              "id": "lib-5d0b6f2e-8c1a-4c55-9a51-3f3f2a0e9b10",
+              "title": "Example work",
+              "url": "manga/lib-5d0b6f2e-8c1a-4c55-9a51-3f3f2a0e9b10",
+              "coverUrl": "manga/lib-5d0b6f2e-8c1a-4c55-9a51-3f3f2a0e9b10/cover?v=3a7bd3e2360a",
+              "nsfw": false
+            }
+          ],
+          "page": 1,
+          "size": 20,
+          "hasNextPage": false
+        }
+      },
+      "Manga": {
+        "value": {
+          "id": "lib-5d0b6f2e-8c1a-4c55-9a51-3f3f2a0e9b10",
+          "title": "Example work",
+          "description": "A synopsis.",
+          "genres": ["Action", "Drama"],
+          "status": "ongoing",
+          "coverUrl": "manga/lib-5d0b6f2e-8c1a-4c55-9a51-3f3f2a0e9b10/cover?v=3a7bd3e2360a",
+          "chaptersUrl": "manga/lib-5d0b6f2e-8c1a-4c55-9a51-3f3f2a0e9b10/chapters",
+          "nsfw": false
+        }
+      },
+      "ChapterList": {
+        "value": {
+          "items": [
+            {
+              "id": "kbGliLTVkMGI2ZjJlADdmM2MyYTEwLTZiMWUtNGMyZC05YThmLTBlNWQ0YzNiMmExOQ",
+              "name": "Chapter 1",
+              "number": "1",
+              "uploadedAt": "2026-01-01",
+              "downloadedAt": 1795882197116,
+              "pageCount": 18,
+              "pagesUrl": "chapters/kbGliLTVkMGI2ZjJlADdmM2MyYTEwLTZiMWUtNGMyZC05YThmLTBlNWQ0YzNiMmExOQ/pages"
+            }
+          ]
+        }
+      },
+      "PageList": {
+        "value": {
+          "chapterId": "kbGliLTVkMGI2ZjJlADdmM2MyYTEwLTZiMWUtNGMyZC05YThmLTBlNWQ0YzNiMmExOQ",
+          "version": "9f86d081884c7d65",
+          "pages": [
+            {
+              "id": "9f86d081884c7d65-0",
+              "index": 0,
+              "url": "chapters/kbGliLTVkMGI2ZjJlADdmM2MyYTEwLTZiMWUtNGMyZC05YThmLTBlNWQ0YzNiMmExOQ/pages/9f86d081884c7d65-0",
+              "width": 800,
+              "height": 1200,
+              "contentType": "image/webp"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

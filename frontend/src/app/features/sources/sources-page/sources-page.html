@@ -1,0 +1,50 @@
+<div class="page-heading">
+  <div>
+    <h1>{{ 'sources.text02' | translate }}</h1>
+  </div>
+  @if (!repositoriesTab()) {
+    <button type="button" class="button subtle" (click)="reload()">{{ 'sources.text04' | translate }}</button>
+  }
+</div>
+<nav class="source-tabs" [attr.aria-label]="'sourceManager.tabsNavigation' | translate">
+  @if (searchEnabled()) {
+    <a routerLink="/sources/search" routerLinkActive="active" ariaCurrentWhenActive="page">{{ 'sourceManager.tabSearch' | translate }}</a>
+  } @else {
+    <span class="source-tab-disabled" role="link" aria-disabled="true">{{ 'sourceManager.tabSearch' | translate }}</span>
+  }
+  @if (sourcesTabEnabled()) {
+    <a routerLink="/sources/installed" routerLinkActive="active" ariaCurrentWhenActive="page">{{
+      'sourceManager.tabSources' | translate
+    }}</a>
+  } @else {
+    <span class="source-tab-disabled" role="link" aria-disabled="true">{{ 'sourceManager.tabSources' | translate }}</span>
+  }
+  @if (admin()) {
+    <a routerLink="/sources/repositories" routerLinkActive="active" ariaCurrentWhenActive="page">{{
+      'sourceManager.tabRepositories' | translate
+    }}</a>
+  }
+</nav>
+@if (availability.managementError() || availability.sourcesError(); as error) {
+  <div role="alert" class="notice error">
+    {{ error | translate }}
+    <button type="button" class="text-button" (click)="reload()">{{ 'sources.text05' | translate }}</button>
+  </div>
+}
+@if (noInstallations()) {
+  <p class="notice" role="status">{{ 'sourceManager.searchNeedsInstallation' | translate }}</p>
+} @else if (searchTab() && !availability.managementReady() && !availability.managementError()) {
+  <p class="muted" role="status">{{ 'sourceManager.loadingInstallations' | translate }}</p>
+}
+@if (repositoriesTab()) {
+  <app-repository-management />
+} @else if (searchTab()) {
+  @if (searchEnabled()) {
+    <app-search-page />
+  }
+} @else if (sourcesTabEnabled()) {
+  <app-source-installations />
+}
+@if (availability.repositoriesError()) {
+  <p class="notice error" role="alert">{{ availability.repositoriesError() | translate }}</p>
+}

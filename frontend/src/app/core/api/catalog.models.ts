@@ -1,0 +1,116 @@
+// Public catalog contracts of the Kotlin application API. Identifiers are textual.
+export interface Source {
+  sourceRevision?: string;
+  id: string;
+  name: string;
+  language: string;
+  version: string;
+  capabilities: Record<string, boolean>;
+}
+
+export interface Choice {
+  value: string;
+  label: string;
+}
+
+export interface Definition {
+  id: string;
+  label: string;
+  type: string;
+  defaultValue: unknown;
+  description?: string | null;
+  choices: Choice[];
+  dynamic?: boolean;
+}
+
+export interface Preferences {
+  definitions: Definition[];
+  values: Record<string, unknown>;
+}
+
+export interface Manga {
+  libraryId?: string | null;
+  librarySourceId?: string | null;
+  bindingRevision?: number | null;
+  inLibrary?: boolean;
+  sourceId: string;
+  id: string;
+  title: string;
+  description: string | null;
+  genres: string[];
+  coverUrl: string | null;
+  url: string | null;
+  /** The category IDs of a library work. */
+  categories?: string[];
+  /** Whether the work is NSFW: a library work's effective classification, otherwise its installed source's. */
+  nsfw?: boolean;
+  /** A library work's own classification; absent outside the library. */
+  nsfwClassification?: WorkNsfw | null;
+}
+
+/** A library work's own NSFW classification: Yes, No or inherited from its installed source. */
+export type WorkNsfw = 'YES' | 'NO' | 'INHERIT';
+
+export interface Chapter {
+  id: string;
+  /** The chapter's own identity, also for works detached from their source. */
+  sourceId?: string;
+  mangaId?: string;
+  /** A completed download with files exists, so every role can read it. */
+  downloaded?: boolean;
+  name: string;
+  number: string | null;
+  /** The reader's zero-based order, computed by the server from canonical chapter numbers. */
+  readingOrder: number;
+  uploadedAt: string | null;
+  url: string | null;
+  /** In a library work, false once the source no longer lists the chapter. */
+  availableAtSource?: boolean;
+  /** Chapters of a library work that this one replaced as a repost. */
+  replaced?: ReplacedChapter[];
+  /**
+   * In a library work, the download the reader opens is of a previous version of the chapter (the
+   * source changed its ID); a curator can still download this version.
+   */
+  downloadedPreviousVersion?: boolean;
+  /** In a library work, the latest variant of this chapter number, which "Baixar versão mais atual" downloads. */
+  latestVersionId?: string | null;
+  /** The other current chapters with this chapter number, shown as one chapter with this one. */
+  variants?: ReplacedChapter[];
+  /** The downloaded chapter the reader opens for this chapter, which deleting its files names. */
+  downloadId?: string | null;
+}
+
+/** A library chapter the source replaced by a repost, shown with its replacement. */
+export interface ReplacedChapter {
+  id: string;
+  name: string;
+  number: string | null;
+  sourceId: string;
+  mangaId: string;
+  downloaded: boolean;
+  /** Whether the source still lists it, so it can be downloaded; a version a repost replaced never is. */
+  availableAtSource?: boolean;
+}
+
+export interface Details {
+  obtainedAt?: number;
+  addedAt?: number;
+  chaptersObtainedAt?: number | null;
+  chaptersNeedRefresh?: boolean;
+  manga: Manga;
+  chapters: Chapter[];
+}
+
+export type RefreshPart = 'ALL' | 'DETAILS' | 'CHAPTERS';
+
+export interface SearchResult {
+  items: Manga[];
+  page: number;
+  hasNextPage: boolean;
+}
+
+export interface CatalogCacheSettings {
+  searchTtlMinutes: number;
+  detailsTtlMinutes: number;
+}

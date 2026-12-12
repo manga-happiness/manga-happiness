@@ -1,0 +1,44 @@
+<div class="catalog-skeleton" [attr.data-kind]="kind()" role="status" [attr.aria-label]="label() | translate">
+  <span class="sr-only">{{ label() | translate }}</span>
+  <div aria-hidden="true">
+    @switch (kind()) {
+      @case ('details') {
+        <div class="skeleton-details">
+          <div class="skeleton-block skeleton-cover"></div>
+          <div class="skeleton-copy">
+            <div class="skeleton-block skeleton-eyebrow"></div>
+            <div class="skeleton-block skeleton-title"></div>
+            <div class="skeleton-block skeleton-line"></div>
+            <div class="skeleton-block skeleton-line"></div>
+            <div class="skeleton-block skeleton-short"></div>
+          </div>
+        </div>
+      }
+      @case ('chapters') {
+        @for (item of placeholders(); track item) {
+          <div class="skeleton-chapter">
+            <div class="skeleton-block skeleton-check"></div>
+            <div class="skeleton-copy">
+              <div class="skeleton-block skeleton-line"></div>
+              <div class="skeleton-block skeleton-short"></div>
+            </div>
+            <div class="skeleton-block skeleton-date"></div>
+          </div>
+        }
+      }
+      @case ('results') {
+        <div class="manga-grid">
+          @for (item of placeholders(); track item) {
+            <div class="panel skeleton-card">
+              <div class="skeleton-block skeleton-art"></div>
+              <div class="manga-caption">
+                <div class="skeleton-block skeleton-line"></div>
+                <div class="skeleton-block skeleton-short"></div>
+              </div>
+            </div>
+          }
+        </div>
+      }
+    }
+  </div>
+</div>

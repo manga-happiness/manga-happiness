@@ -1,0 +1,24 @@
+.deliveries {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deliveries li {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.state {
+  font-weight: 600;
+}
+
+.state.failed {
+  color: #b3261e;
+}
+
+.state.sent {
+  color: var(--accent);
+}

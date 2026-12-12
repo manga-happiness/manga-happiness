@@ -1,0 +1,89 @@
+import { SourceError } from '@manga-happiness/extractor-sdk';
+import type { SolverIdentityResult } from '../../domain/models/identity/solver-identity-result.js';
+import type { RuntimeSession } from '../../domain/models/session/runtime-session.js';
+import { solverCookieInput } from '../../domain/services/solver-cookies.js';
+import type { SolverCookie } from '../../domain/models/solver/solver-cookie.js';
+import type { SolverRequest } from '../../domain/models/solver/solver-request.js';
+import type { SolverClient } from '../../application/ports/solver-client.js';
+
+function flareProxy(address: string) {
+  const url = new URL(address);
+  const username = decodeURIComponent(url.username);
+  const password = decodeURIComponent(url.password);
+
+  return {
+    url: url.origin,
+    ...(username || password ? { username, password } : {}),
+  };
+}
+
+export class FlareSolverrClient implements SolverClient {
+  constructor(
+    private options: {
+      endpoint: string;
+      networkKey: string;
+      timeoutMs?: number;
+      fetch?: typeof globalThis.fetch;
+    },
+  ) {
+    if (!['http:', 'https:'].includes(new URL(options.endpoint).protocol)) {
+      throw new Error('FlareSolverr endpoint must be HTTP or HTTPS');
+    }
+
+    if (!Number.isFinite(options.timeoutMs ?? 60000) || (options.timeoutMs ?? 60000) <= 0) {
+      throw new RangeError('Solver timeout must be positive');
+    }
+  }
+
+  async solve(session: RuntimeSession, request: SolverRequest): Promise<SolverIdentityResult> {
+    const generation = session.generation;
+    const identity = session.identity;
+    const timeoutMs = Math.max(1, Math.min(this.options.timeoutMs ?? 60000, request.timeoutMs ?? Number.POSITIVE_INFINITY));
+    const signal = request.signal ? AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+    const cookies = session.jar.getCookiesSync(request.url).map((cookie) => ({
+      name: cookie.key,
+      value: cookie.value,
+      domain: cookie.domain,
+      path: cookie.path,
+      secure: cookie.secure,
+      httpOnly: cookie.httpOnly,
+    }));
+    const response = await (this.options.fetch ?? globalThis.fetch)(new URL('/v1', this.options.endpoint), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      signal,
+      body: JSON.stringify({
+        cmd: 'request.get',
+        url: request.url,
+        maxTimeout: timeoutMs,
+        cookies,
+        ...(identity.proxy ? { proxy: flareProxy(identity.proxy) } : {}),
+      }),
+    });
+
+    if (!response.ok) {
+      await response.body?.cancel();
+
+      throw new SourceError('HTTP_ERROR', 'FlareSolverr is unavailable', {
+        status: response.status,
+      });
+    }
+
+    const data = (await response.json()) as {
+      status?: string;
+      solution?: { userAgent?: string; cookies?: SolverCookie[] };
+    };
+
+    if (data.status !== 'ok' || !data.solution?.userAgent || !Array.isArray(data.solution.cookies)) {
+      throw new SourceError('INVALID_RESPONSE', 'FlareSolverr returned no compatible solution');
+    }
+
+    return {
+      generation,
+      userAgent: data.solution.userAgent,
+      cookies: data.solution.cookies.map((cookie) => solverCookieInput(cookie, request.url)),
+      networkKey: this.options.networkKey,
+      ...(identity.proxy ? { proxy: identity.proxy } : {}),
+    };
+  }
+}

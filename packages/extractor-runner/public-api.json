@@ -1,0 +1,11 @@
+{
+  "package": "@manga-happiness/extractor-runner",
+  "exports": {
+    "ProtocolOutput": "value",
+    "publicError": "value",
+    "Runner": "value",
+    "RunnerError": "value",
+    "RunnerOptions": "type",
+    "StdioHost": "value"
+  }
+}

@@ -1,0 +1,24 @@
+.bulk-work-cover {
+  background: var(--line);
+}
+
+.bulk-work-selectable {
+  .bulk-work-label {
+    cursor: pointer;
+  }
+
+  // The label activates the checkbox across the row. The checkbox and the details link stay above it.
+  .bulk-work-label::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+  }
+
+  &:hover {
+    background: var(--line);
+  }
+}
+
+.bulk-work-open:hover {
+  background: var(--line);
+}

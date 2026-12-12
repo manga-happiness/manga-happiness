@@ -1,0 +1,9 @@
+<div class="save-bar-status">
+  <ng-content />
+</div>
+<button type="button" class="button primary" data-save-bar [disabled]="disabled() || busy()" (click)="save.emit()">
+  @if (busy()) {
+    <svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg>
+  }
+  {{ 'common.save' | translate }}
+</button>

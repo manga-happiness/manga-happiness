@@ -1,0 +1,149 @@
+package app.mangahappiness.domain
+
+import app.mangahappiness.domain.models.catalog.CatalogSnapshot
+import app.mangahappiness.domain.models.catalog.Chapter
+import app.mangahappiness.domain.models.catalog.Manga
+import app.mangahappiness.domain.models.catalog.MangaDetails
+import app.mangahappiness.domain.models.catalog.MangaIdentity
+import app.mangahappiness.domain.models.imports.AssignmentOrigin
+import app.mangahappiness.domain.models.imports.ChapterImportItem
+import app.mangahappiness.domain.models.imports.ImportAssignment
+import app.mangahappiness.domain.models.imports.ImportDetection
+import app.mangahappiness.domain.models.imports.ImportItemKind
+import app.mangahappiness.domain.models.imports.ImportedChapterIdentity
+import app.mangahappiness.domain.models.imports.SuggestionLayer
+import app.mangahappiness.domain.models.library.LibraryChapter
+import app.mangahappiness.domain.models.library.LibraryEntry
+import app.mangahappiness.domain.models.source.SourceReference
+import app.mangahappiness.domain.services.ChapterImportBusinessService
+import app.mangahappiness.domain.services.ChapterImportBusinessService.Blocker
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class ChapterImportRulesTest {
+    private fun chapter(
+        id: String,
+        number: String?,
+        name: String = "Capítulo $number",
+    ) = Chapter(SourceReference("source", id, """{"id":"$id"}"""), "manga", name, number)
+
+    private fun entry(
+        title: String,
+        chapters: List<LibraryChapter>,
+        libraryId: String = "lib-$title",
+    ): LibraryEntry {
+        val details = MangaDetails(Manga(SourceReference("source", "manga", "{}"), title), chapters.map { it.chapter })
+        return LibraryEntry(MangaIdentity("source", "manga"), CatalogSnapshot(details, 1), 1, "rev-$title", libraryId, chapters = chapters)
+    }
+
+    private fun item(
+        id: String,
+        path: String,
+        kind: ImportItemKind = ImportItemKind.ARCHIVE,
+        detection: ImportDetection = ImportDetection(chapterName = ChapterImportBusinessService.itemName(path, kind)),
+    ) = ChapterImportItem(id, "session", 0, path, kind, 1, 1, detection = detection, marked = true)
+
+    @Test
+    fun `natural order compares numbers by value`() {
+        assertEquals(
+            listOf("1.jpg", "2.jpg", "10.jpg"),
+            listOf("10.jpg", "2.jpg", "1.jpg").sortedWith(ChapterImportBusinessService.naturalOrder),
+        )
+        assertEquals(
+            listOf("a/page 2.png", "a/Page 10.png", "b/page 1.png"),
+            listOf("b/page 1.png", "a/Page 10.png", "a/page 2.png").sortedWith(ChapterImportBusinessService.naturalOrder),
+        )
+        assertEquals(
+            listOf("000001__000001.jpg", "000001__000002.jpg", "000002__000001.jpg"),
+            listOf("000002__000001.jpg", "000001__000002.jpg", "000001__000001.jpg").sortedWith(ChapterImportBusinessService.naturalOrder),
+        )
+    }
+
+    @Test
+    fun `titles match without case, accents or punctuation`() {
+        assertEquals(
+            ChapterImportBusinessService.normalizedTitle("Solo Leveling"),
+            ChapterImportBusinessService.normalizedTitle("  SOLO-leveling! "),
+        )
+        assertEquals(ChapterImportBusinessService.normalizedTitle("Ação"), ChapterImportBusinessService.normalizedTitle("acao"))
+    }
+
+    @Test
+    fun `the Mihon layout gives the work title and the chapter without the scanlator`() {
+        assertEquals(
+            "Solo Leveling" to "Capítulo 10",
+            ChapterImportBusinessService.mihonLayout("Toon Livre (PT-BR)/Solo Leveling/Equipe_Capítulo 10", ImportItemKind.FOLDER),
+        )
+        assertEquals(
+            "Solo Leveling" to "Chapter 3",
+            ChapterImportBusinessService.mihonLayout("downloads/MangaDex (EN)/Solo Leveling/Chapter 3.cbz", ImportItemKind.ARCHIVE),
+        )
+        assertNull(ChapterImportBusinessService.mihonLayout("Solo Leveling/Chapter 3.cbz", ImportItemKind.ARCHIVE))
+        assertNull(ChapterImportBusinessService.mihonLayout("Uploads/Solo Leveling/Chapter 3", ImportItemKind.FOLDER))
+    }
+
+    @Test
+    fun `numbers come from the manifest, then ComicInfo, then the name without the work title`() {
+        val manifest = ImportDetection(ImportedChapterIdentity("s", "m", "c", "7.5"), comicNumber = "8", chapterName = "Cap 9")
+        assertEquals("7.5", ChapterImportBusinessService.number(item("a", "a.cbz", detection = manifest), null)?.text)
+        assertEquals("8", ChapterImportBusinessService.number(item("b", "b.cbz", detection = manifest.copy(identity = null)), null)?.text)
+        val named = item("c", "Kingdom 3 - Cap. 45.cbz")
+        assertEquals("45", ChapterImportBusinessService.number(named, "Kingdom 3")?.text)
+        assertNull(ChapterImportBusinessService.number(item("d", "extras.cbz"), null))
+        assertNull(ChapterImportBusinessService.layer(item("d", "extras.cbz")))
+        assertEquals(SuggestionLayer.NAME, ChapterImportBusinessService.layer(named))
+    }
+
+    @Test
+    fun `a chosen work matches the chapter by number, keeps a picked chapter and suggestions never assign`() {
+        val list = listOf(LibraryChapter(chapter("c45", "45"), 1, 1), LibraryChapter(chapter("c46", "46"), 1, 1))
+        val work = entry("Kingdom", list)
+        val named = item("a", "Cap. 45.cbz")
+        val suggestion =
+            ChapterImportBusinessService.suggestWork(
+                named.copy(detection = named.detection.copy(folderTitle = "KINGDOM")),
+                listOf(work, entry("Other", emptyList())),
+            )
+        assertEquals(work.libraryId to SuggestionLayer.MIHON, suggestion)
+        assertNull(named.assignment)
+
+        val assigned = ChapterImportBusinessService.assignWork(named, work)
+        assertEquals(ImportAssignment(work.libraryId, "c45", AssignmentOrigin.USER), assigned.assignment)
+        val picked = ChapterImportBusinessService.chooseChapter(assigned, work, "c46")
+        assertEquals("c46", ChapterImportBusinessService.assignWork(picked, work).assignment?.chapterId)
+        assertNull(ChapterImportBusinessService.assignWork(item("b", "Cap. 99.cbz"), work).assignment?.chapterId)
+    }
+
+    @Test
+    fun `a chapter replaced by reposts resolves to the version listed now`() {
+        val work =
+            entry(
+                "Reposted",
+                listOf(
+                    LibraryChapter(chapter("old", "5"), 1, 1, availableAtSource = false, supersededBy = "middle"),
+                    LibraryChapter(chapter("middle", "5"), 1, 1, availableAtSource = false, supersededBy = "new"),
+                    LibraryChapter(chapter("new", "5"), 1, 1),
+                    LibraryChapter(chapter("loop-a", "6"), 1, 1, supersededBy = "loop-b"),
+                    LibraryChapter(chapter("loop-b", "6"), 1, 1, supersededBy = "loop-a"),
+                ),
+            )
+        assertEquals("new", ChapterImportBusinessService.currentVersion(work, "old")?.id)
+        assertEquals("new", ChapterImportBusinessService.currentVersion(work, "new")?.id)
+        assertEquals("loop-b", ChapterImportBusinessService.currentVersion(work, "loop-a")?.id)
+        assertNull(ChapterImportBusinessService.currentVersion(work, "unknown"))
+    }
+
+    @Test
+    fun `duplicates of one chapter and pending marked items block the confirmation`() {
+        val target = ImportAssignment("lib", "c12", AssignmentOrigin.USER)
+        val first = item("a", "a.cbz").copy(assignment = target)
+        val second = item("b", "b.cbz").copy(assignment = target)
+        assertEquals(setOf("a", "b"), ChapterImportBusinessService.conflicts(listOf(first, second)))
+        assertEquals(setOf(Blocker.CONFLICTS), ChapterImportBusinessService.blockers(listOf(first, second)))
+        assertTrue(ChapterImportBusinessService.blockers(listOf(first, second.copy(marked = false))).isEmpty())
+        assertEquals(setOf(Blocker.PENDING_ITEMS), ChapterImportBusinessService.blockers(listOf(first, item("c", "c.cbz"))))
+        assertEquals(setOf(Blocker.NOTHING_MARKED), ChapterImportBusinessService.blockers(listOf(first.copy(marked = false))))
+    }
+}

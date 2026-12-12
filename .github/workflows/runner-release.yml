@@ -1,0 +1,44 @@
+name: Runner release
+
+# Publishes a runner release for a `runner-v<semver>` tag: the bundle, its notices and
+# `runner-release.json` signed with the project's Ed25519 key. The backend downloads only
+# releases whose signature matches the public key shipped in the image.
+on:
+  push:
+    tags:
+      - 'runner-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+          cache: npm
+      - name: Pin npm
+        run: npm install --global npm@12.2.2
+      - name: Reproducible install
+        run: npm ci
+      - name: Build workspaces
+        run: npm run build --workspaces
+      - name: Runner release checks
+        run: npm run runner-release:test
+      - name: Build and sign the release
+        env:
+          SIGNING_KEY: ${{ secrets.RUNNER_RELEASE_SIGNING_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/runner-release-key.pem"
+          node scripts/runner-release.mjs build --out .build/runner-release --version "${GITHUB_REF_NAME#runner-v}" --key "$RUNNER_TEMP/runner-release-key.pem"
+          rm -f "$RUNNER_TEMP/runner-release-key.pem"
+      - name: Verify against the public key of the image
+        run: node scripts/runner-release.mjs verify --dir .build/runner-release --public-key infra/runner-release/public-key.pem
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" .build/runner-release/* --title "Runner ${GITHUB_REF_NAME#runner-v}" --notes "Runner release ${GITHUB_REF_NAME#runner-v}."

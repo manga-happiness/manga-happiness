@@ -1,0 +1,21 @@
+# Reviewed exceptions of the secret scan (`gitleaks git` in CI, `gitleaks dir` before a commit).
+# Every entry is one exact value that is public on purpose; add one only after reviewing it.
+title = "Manga Happiness secret scan"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fixed secrets keys of throwaway test databases (bytes 0..31 and 32..1)"
+regexes = [
+  '''^AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=$''',
+  '''^IB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgE=$''',
+]
+
+[[allowlists]]
+description = "Fixed development secrets key of dev.env, used only by local development databases"
+regexes = ['''^8n9A7ABDwDgEcryO5hsO1bLL9tiXVu7/2GznNeYDqUk=$''']
+
+[[allowlists]]
+description = "Automatic backup password of BackupApiTest"
+regexes = ['''^segredo-do-agendamento-123$''']

@@ -1,0 +1,202 @@
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">{{ 'logs.eyebrow' | translate }}</p>
+    <h1>{{ 'logs.title' | translate }}</h1>
+    <p>{{ 'logs.description' | translate }}</p>
+  </div>
+</div>
+
+<section class="panel" aria-labelledby="log-filters-title">
+  <h2 id="log-filters-title" class="sr-only">{{ 'logs.filters.title' | translate }}</h2>
+  <div class="filters">
+    <fieldset class="choice-group">
+      <legend>{{ 'logs.filters.levels' | translate }}</legend>
+      @for (level of levels; track level) {
+        <label class="choice">
+          <input
+            type="checkbox"
+            [checked]="logs.filter().levels.includes(level)"
+            (change)="toggleLevel(level, $any($event.target).checked)"
+          />
+          {{ 'logs.levels.' + level | translate }}
+        </label>
+      }
+    </fieldset>
+    <fieldset class="choice-group">
+      <legend>{{ 'logs.filters.origins' | translate }}</legend>
+      @for (origin of origins; track origin) {
+        <label class="choice">
+          <input
+            type="checkbox"
+            [checked]="logs.filter().origins.includes(origin)"
+            (change)="toggleOrigin(origin, $any($event.target).checked)"
+          />
+          {{ 'logs.origins.' + origin | translate }}
+        </label>
+      }
+    </fieldset>
+    <div class="field">
+      <label for="log-text">{{ 'logs.filters.text' | translate }}</label>
+      <input
+        id="log-text"
+        type="search"
+        autocomplete="off"
+        [maxlength]="textMax"
+        [placeholder]="'logs.filters.textPlaceholder' | translate"
+        [ngModel]="logs.filter().text"
+        (ngModelChange)="logs.setText($event)"
+      />
+    </div>
+    <div class="field">
+      <label for="log-tags">{{ 'logs.filters.tags' | translate }}</label>
+      <input
+        id="log-tags"
+        autocomplete="off"
+        spellcheck="false"
+        [maxlength]="textMax"
+        [placeholder]="'logs.filters.tagsPlaceholder' | translate"
+        [ngModel]="logs.filter().tags"
+        (ngModelChange)="logs.setTags($event)"
+      />
+      <small>{{ 'logs.filters.tagsHint' | translate }}</small>
+    </div>
+    <form class="context-form" (ngSubmit)="addContext()">
+      <div class="field">
+        <label for="log-context-key">{{ 'logs.filters.context' | translate }}</label>
+        <select id="log-context-key" name="contextKey" [ngModel]="contextKey()" (ngModelChange)="contextKey.set($event)">
+          @for (key of contextKeys; track key) {
+            <option [value]="key">{{ 'logs.context.' + key | translate }}</option>
+          }
+        </select>
+      </div>
+      <div class="field">
+        <label for="log-context-value">{{ 'logs.filters.contextValue' | translate }}</label>
+        <input
+          id="log-context-value"
+          name="contextValue"
+          autocomplete="off"
+          maxlength="200"
+          [ngModel]="contextValue()"
+          (ngModelChange)="contextValue.set($event)"
+        />
+      </div>
+      <button type="submit" class="button" [disabled]="!contextValue().trim()">{{ 'logs.filters.addContext' | translate }}</button>
+    </form>
+    @if (logs.filter().context.length) {
+      <ul class="context-chips" [attr.aria-label]="'logs.filters.activeContext' | translate">
+        @for (entry of logs.filter().context; track entry.key + ':' + entry.value) {
+          <li class="chip">
+            <span>{{ 'logs.context.' + entry.key | translate }}: {{ entry.value }}</span>
+            <button
+              type="button"
+              class="chip-remove"
+              [attr.aria-label]="'logs.filters.removeContext' | translate: { key: entry.key, value: entry.value }"
+              (click)="logs.removeContext(entry)"
+            >
+              <svg lucideX aria-hidden="true"></svg>
+            </button>
+          </li>
+        }
+      </ul>
+    }
+  </div>
+</section>
+
+<section class="panel mt-6" aria-labelledby="log-records-title">
+  <div class="records-toolbar">
+    <h2 id="log-records-title">{{ 'logs.records.title' | translate }}</h2>
+    <p class="status" role="status">{{ 'logs.states.' + logs.state() | translate }}</p>
+    <div class="toolbar-actions">
+      <button type="button" class="button" (click)="toggleOrder()">
+        @if (logs.order() === 'desc') {
+          <svg lucideArrowDownWideNarrow aria-hidden="true"></svg>{{ 'logs.actions.newestFirst' | translate }}
+        } @else {
+          <svg lucideArrowUpNarrowWide aria-hidden="true"></svg>{{ 'logs.actions.oldestFirst' | translate }}
+        }
+      </button>
+      @if (logs.state() === 'paused') {
+        <button type="button" class="button" (click)="logs.resume()">
+          <svg lucidePlay aria-hidden="true"></svg>{{ 'logs.actions.resume' | translate }}
+        </button>
+      } @else {
+        <button type="button" class="button" [disabled]="logs.state() === 'loading' || logs.state() === 'failure'" (click)="logs.pause()">
+          <svg lucidePause aria-hidden="true"></svg>{{ 'logs.actions.pause' | translate }}
+        </button>
+      }
+      <button type="button" class="button" [disabled]="logs.state() === 'loading'" (click)="logs.clear()">
+        <svg lucideEraser aria-hidden="true"></svg>{{ 'logs.actions.clear' | translate }}
+      </button>
+      <a class="button" [href]="logs.exportUrl()" download>
+        <svg lucideDownload aria-hidden="true"></svg>{{ 'logs.actions.export' | translate }}
+      </a>
+    </div>
+  </div>
+
+  @if (logs.error()) {
+    <div class="notice error" role="alert">
+      {{ logs.error() | translate }}
+      <button type="button" class="text-button ml-2" (click)="logs.reload()">
+        <svg lucideRotateCw aria-hidden="true"></svg>{{ 'logs.actions.retry' | translate }}
+      </button>
+    </div>
+  }
+  @if (logs.gap() === 'retention') {
+    <p class="notice" role="status">{{ 'logs.gaps.retention' | translate }}</p>
+  }
+  @if (logs.cleared()) {
+    <p class="muted text-sm">{{ 'logs.records.cleared' | translate }}</p>
+  }
+
+  @if (logs.order() === 'asc' && logs.hasOlder()) {
+    <ng-container [ngTemplateOutlet]="older" />
+  }
+  <div #list class="records" tabindex="0" [attr.aria-label]="'logs.records.title' | translate" (scroll)="scrolled(list)">
+    @for (record of logs.ordered(); track record.id) {
+      <article class="record" [attr.data-level]="record.level">
+        <header class="record-header">
+          <time class="record-time" [attr.datetime]="record.at">{{ localTime(record) }}</time>
+          <span class="level" [attr.data-level]="record.level">{{ 'logs.levels.' + record.level | translate }}</span>
+          <span class="origin">{{ 'logs.origins.' + record.origin | translate }}</span>
+          @if (record.label) {
+            <span class="label">{{ record.label }}</span>
+          }
+          <span class="logger" [title]="record.logger">{{ record.logger }}</span>
+          @for (entry of entries(record.context); track entry[0]) {
+            <span class="context">{{ entry[0] }}={{ entry[1] }}</span>
+          }
+          @for (entry of entries(record.tags); track entry[0]) {
+            <span class="tag">#{{ entry[0] }}={{ entry[1] }}</span>
+          }
+          @if (record.truncated) {
+            <span class="truncated">{{ 'logs.records.truncated' | translate }}</span>
+          }
+        </header>
+        <pre class="message">{{ record.message }}</pre>
+        @if (record.stack) {
+          <pre class="stack">{{ record.stack }}</pre>
+        }
+      </article>
+    } @empty {
+      @if (logs.state() !== 'loading') {
+        <p class="muted empty">{{ 'logs.records.empty' | translate }}</p>
+      }
+    }
+  </div>
+  @if (logs.order() === 'desc' && logs.hasOlder()) {
+    <ng-container [ngTemplateOutlet]="older" />
+  }
+</section>
+
+<ng-template #older>
+  <div class="older">
+    <p-button
+      [label]="'logs.actions.older' | translate"
+      [outlined]="true"
+      [loading]="logs.olderLoading()"
+      [disabled]="logs.olderLoading()"
+      (onClick)="logs.loadOlder()"
+    >
+      <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+    </p-button>
+  </div>
+</ng-template>

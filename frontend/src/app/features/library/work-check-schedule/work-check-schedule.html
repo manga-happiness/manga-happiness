@@ -1,0 +1,77 @@
+<button
+  type="button"
+  class="button subtle check-trigger"
+  aria-haspopup="dialog"
+  [attr.aria-expanded]="checkPanel.overlayVisible"
+  (click)="checkPanel.toggle($event)"
+>
+  {{ 'checks.workAction' | translate }}
+  <svg lucideChevronDown class="size-4 shrink-0" aria-hidden="true"></svg>
+</button>
+<p-popover #checkPanel appendTo="body" [ariaLabel]="'checks.workTitle' | translate">
+  <section class="check-panel" aria-labelledby="work-check-title" [attr.aria-busy]="!!busy()">
+    <h2 id="work-check-title" class="text-base">{{ 'checks.workTitle' | translate }}</h2>
+    @if (schedule(); as value) {
+      <p class="muted flex flex-wrap gap-x-3 text-sm">
+        @if (value.mode === 'DISABLED') {
+          <span>{{ 'checks.workDisabled' | translate }}</span>
+        } @else {
+          @if (value.intervalDays !== null) {
+            <span>{{ 'checks.workInterval' | translate: { days: value.intervalDays } }}</span>
+          }
+          @if (value.nextCheckAt !== null) {
+            <span>{{ 'checks.workNext' | translate: { date: (value.nextCheckAt | uiDate: 'dateTime') } }}</span>
+          } @else {
+            <span>{{ 'checks.workDue' | translate }}</span>
+          }
+        }
+      </p>
+      <div class="flex flex-wrap items-end gap-3">
+        @if (editable()) {
+          <div class="field mb-0">
+            <label for="work-check-mode">{{ 'checks.workMode' | translate }}</label>
+            <select id="work-check-mode" name="mode" [disabled]="!!busy()" [ngModel]="mode()" (ngModelChange)="mode.set($event)">
+              <option value="AUTO">{{ 'checks.mode.AUTO' | translate }}</option>
+              <option value="FIXED">{{ 'checks.mode.FIXED' | translate }}</option>
+              <option value="DISABLED">{{ 'checks.mode.DISABLED' | translate }}</option>
+            </select>
+          </div>
+          @if (mode() === 'FIXED') {
+            <div class="field mb-0">
+              <label for="work-check-days">{{ 'checks.workDays' | translate }}</label>
+              <input
+                id="work-check-days"
+                name="days"
+                type="number"
+                min="1"
+                max="365"
+                [disabled]="!!busy()"
+                [ngModel]="fixedDays()"
+                (ngModelChange)="fixedDays.set($event)"
+              />
+            </div>
+          }
+          <p-button [label]="'checks.workSave' | translate" [loading]="busy() === 'save'" [disabled]="!!busy()" (onClick)="save()">
+            <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+          </p-button>
+        }
+        <p-button
+          severity="secondary"
+          [outlined]="true"
+          [label]="'checks.workRun' | translate"
+          [loading]="busy() === 'run'"
+          [disabled]="!!busy()"
+          (onClick)="run()"
+        >
+          <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+        </p-button>
+      </div>
+    }
+    @if (status()) {
+      <p class="notice success mt-2" role="status">{{ status() | translate }}</p>
+    }
+    @if (error()) {
+      <div class="notice error mt-2" role="alert">{{ error() | translate }}</div>
+    }
+  </section>
+</p-popover>

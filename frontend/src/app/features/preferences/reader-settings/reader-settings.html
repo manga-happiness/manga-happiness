@@ -1,0 +1,30 @@
+<app-settings-section
+  headingId="reader-defaults-title"
+  [heading]="'preferences.reader.title' | translate"
+  [description]="'preferences.reader.description' | translate"
+>
+  @if (reader.loadError()) {
+    <div class="notice error mb-4" role="alert">
+      {{ reader.loadError() | translate }}
+      <button type="button" class="text-button ml-2" (click)="reader.load()">{{ 'preferences.reader.reload' | translate }}</button>
+    </div>
+  }
+  <app-reader-options-form [options]="reader.draft()" [disabled]="reader.loading()" (changed)="edit($event)" />
+</app-settings-section>
+<app-settings-section
+  headingId="apply-all-title"
+  [heading]="'preferences.reader.applyAll.heading' | translate"
+  [description]="'preferences.reader.applyAll.description' | translate"
+>
+  @if (reader.discardError()) {
+    <div class="notice error mb-4" role="alert">{{ reader.discardError() | translate }}</div>
+  }
+  @if (reader.discarded() !== null) {
+    <p class="notice success mb-4" role="status">
+      {{ 'preferences.reader.applyAll.done' | translate: { count: reader.discarded() } }}
+    </p>
+  }
+  <button type="button" class="button subtle" [disabled]="reader.discarding()" (click)="applyToAll()">
+    {{ 'preferences.reader.applyAll.action' | translate }}
+  </button>
+</app-settings-section>

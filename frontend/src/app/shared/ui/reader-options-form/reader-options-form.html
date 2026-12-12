@@ -1,0 +1,67 @@
+<div class="reader-options grid gap-5">
+  <fieldset [disabled]="disabled()">
+    <legend>{{ 'readerOptions.mode.label' | translate }}</legend>
+    <div class="flex flex-wrap gap-4">
+      <label class="choice"
+        ><input type="radio" [name]="id + '-mode'" [checked]="options().mode === 'paged'" (change)="set({ mode: 'paged' })" />
+        {{ 'readerOptions.mode.paged' | translate }}</label
+      >
+      <label class="choice"
+        ><input type="radio" [name]="id + '-mode'" [checked]="options().mode === 'vertical'" (change)="set({ mode: 'vertical' })" />
+        {{ 'readerOptions.mode.vertical' | translate }}</label
+      >
+    </div>
+  </fieldset>
+  <fieldset [disabled]="disabled() || options().mode === 'vertical'">
+    <legend>{{ 'readerOptions.direction.label' | translate }}</legend>
+    <div class="flex flex-wrap gap-4">
+      <label class="choice"
+        ><input type="radio" [name]="id + '-direction'" [checked]="options().direction === 'rtl'" (change)="set({ direction: 'rtl' })" />
+        {{ 'readerOptions.direction.rtl' | translate }}</label
+      >
+      <label class="choice"
+        ><input type="radio" [name]="id + '-direction'" [checked]="options().direction === 'ltr'" (change)="set({ direction: 'ltr' })" />
+        {{ 'readerOptions.direction.ltr' | translate }}</label
+      >
+    </div>
+  </fieldset>
+  <fieldset [disabled]="disabled() || options().mode === 'vertical'">
+    <legend>{{ 'readerOptions.doublePage.label' | translate }}</legend>
+    <label class="choice"
+      ><input type="checkbox" [checked]="options().doublePage" #doublePage (change)="set({ doublePage: doublePage.checked })" />
+      {{ 'readerOptions.doublePage.enabled' | translate }}</label
+    >
+    <div class="mt-3 max-w-60">
+      <label class="block text-xs" [for]="id + '-start'">{{ 'readerOptions.doublePage.start' | translate }}</label>
+      <input
+        type="number"
+        min="1"
+        step="1"
+        inputmode="numeric"
+        [id]="id + '-start'"
+        [value]="options().doublePageStart"
+        [disabled]="!options().doublePage"
+        [attr.aria-invalid]="startError()"
+        [attr.aria-describedby]="id + '-start-hint'"
+        #start
+        (change)="setStart(start.value)"
+      />
+      <small [id]="id + '-start-hint'" class="muted block" [class.danger]="startError()">
+        {{ (startError() ? 'readerOptions.doublePage.invalid' : 'readerOptions.doublePage.hint') | translate }}
+      </small>
+    </div>
+  </fieldset>
+  <fieldset [disabled]="disabled()">
+    <legend>{{ 'readerOptions.fit.label' | translate }}</legend>
+    <div class="flex flex-wrap gap-4">
+      <label class="choice"
+        ><input type="radio" [name]="id + '-fit'" [checked]="options().fit === 'screen'" (change)="set({ fit: 'screen' })" />
+        {{ 'readerOptions.fit.screen' | translate }}</label
+      >
+      <label class="choice"
+        ><input type="radio" [name]="id + '-fit'" [checked]="options().fit === 'width'" (change)="set({ fit: 'width' })" />
+        {{ 'readerOptions.fit.width' | translate }}</label
+      >
+    </div>
+  </fieldset>
+</div>

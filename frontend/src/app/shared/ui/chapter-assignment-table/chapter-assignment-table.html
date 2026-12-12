@@ -1,0 +1,133 @@
+<div class="table-wrap">
+  @if (chapterChoices().length) {
+    <app-chapter-status-filter class="mb-3" [(selected)]="statuses.selected" [feedback]="statuses" />
+  }
+  <table class="review">
+    <caption class="sr-only">
+      {{
+        texts().caption | translate
+      }}
+    </caption>
+    <thead>
+      <tr>
+        <th scope="col">
+          <input
+            type="checkbox"
+            [checked]="allSelected()"
+            [disabled]="!selectable().length"
+            [attr.aria-label]="texts().selectVisible | translate"
+            (change)="selectAll.emit($any($event.target).checked)"
+          />
+        </th>
+        @if (markable()) {
+          <th scope="col">{{ texts().columns.mark | translate }}</th>
+        }
+        <th scope="col">{{ texts().columns.item | translate }}</th>
+        <th scope="col">{{ texts().columns.status | translate }}</th>
+        <th scope="col">{{ texts().columns.work | translate }}</th>
+        <th scope="col">{{ texts().columns.chapter | translate }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of rows(); track row.id) {
+        <tr [class.conflict]="row.conflict" [class.invalid]="row.invalid">
+          <td>
+            <input
+              type="checkbox"
+              [checked]="selected().has(row.id)"
+              [disabled]="!row.selectable"
+              [attr.aria-label]="texts().selectItem | translate: { name: row.name }"
+              (change)="selectRow.emit({ id: row.id, checked: $any($event.target).checked })"
+            />
+          </td>
+          @if (markable()) {
+            <td>
+              @if (row.marked !== null) {
+                <input
+                  type="checkbox"
+                  [checked]="row.marked"
+                  [disabled]="row.markDisabled || busy()"
+                  [attr.aria-label]="texts().markItem | translate: { name: row.name }"
+                  (change)="mark.emit({ id: row.id, marked: $any($event.target).checked })"
+                />
+              }
+            </td>
+          }
+          <td>
+            <ng-container [ngTemplateOutlet]="item()" [ngTemplateOutletContext]="{ $implicit: row.id }" />
+          </td>
+          <td>
+            <span class="status" [class.failed]="row.status.tone === 'failed'" [class.complete]="row.status.tone === 'complete'">
+              {{ row.status.key | translate }}
+            </span>
+            @for (note of row.statusNotes; track $index) {
+              <span class="block text-sm" [class.muted]="note.tone === 'muted'" [class.inline-warning]="note.tone === 'warning'">
+                {{ note.key | translate: note.params }}
+              </span>
+            }
+          </td>
+          <td>
+            @if (row.work; as work) {
+              <span>{{ work.title }}</span>
+              @for (note of work.notes; track $index) {
+                <span class="muted block text-sm">{{ note.key | translate: note.params }}</span>
+              }
+            } @else if (row.suggestion; as suggestion) {
+              <span class="suggestion">
+                {{ suggestion.label.key | translate: suggestion.label.params }}
+                @for (note of suggestion.notes; track $index) {
+                  <span class="muted block text-sm">{{ note.key | translate: note.params }}</span>
+                }
+              </span>
+              @if (suggestion.acceptable) {
+                <button
+                  type="button"
+                  class="text-button inline-flex items-center gap-1"
+                  [disabled]="busy()"
+                  [attr.aria-label]="texts().acceptFor | translate: { name: row.name, title: suggestion.title }"
+                  (click)="accept.emit(row.id)"
+                >
+                  <svg lucideCheck class="size-4" aria-hidden="true"></svg>{{ texts().accept | translate }}
+                </button>
+              }
+            } @else if (row.noWork; as note) {
+              <span class="muted">{{ note.key | translate: note.params }}</span>
+            }
+          </td>
+          <td>
+            @if (row.chapters; as chapters) {
+              <select
+                [disabled]="busy()"
+                [attr.aria-label]="texts().chapterFor | translate: { name: row.name }"
+                (change)="chapter(row, $event)"
+              >
+                @if (!row.chapterId) {
+                  <option value="">{{ texts().chooseChapter | translate }}</option>
+                }
+                @for (chapter of chapters; track chapter.id) {
+                  <option [value]="chapter.id" [selected]="chapter.id === row.chapterId" [hidden]="!visibleChapters().has(chapter)">
+                    {{ chapter.previousVersion ? (texts().previousVersion | translate: { name: chapter.name }) : chapter.name }}
+                  </option>
+                }
+                @if (missing(row) && row.chosen; as chosen) {
+                  <option [value]="chosen.id" selected>
+                    {{ chosen.previousVersion ? (texts().previousVersion | translate: { name: chosen.name }) : chosen.name }}
+                  </option>
+                }
+              </select>
+            }
+            @for (note of row.chapterNotes; track $index) {
+              <span class="block text-sm" [class.muted]="note.tone === 'muted'" [class.inline-warning]="note.tone === 'warning'">
+                {{ note.key | translate: note.params }}
+              </span>
+            }
+          </td>
+        </tr>
+      } @empty {
+        <tr>
+          <td [attr.colspan]="columns()" class="muted">{{ texts().empty | translate }}</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>

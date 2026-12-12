@@ -1,0 +1,19 @@
+@let current = request();
+<p-confirmdialog
+  [header]="current ? (current.header | translate) : ''"
+  [acceptLabel]="current ? (current.accept | translate) : ''"
+  [rejectLabel]="current ? (current.reject | translate) : ''"
+  defaultFocus="reject"
+  [style]="{ width: '36rem', maxWidth: 'calc(100vw - 2rem)' }"
+>
+  <ng-template #icon>
+    @if (current?.destructive) {
+      <svg lucideTriangleAlert class="confirmation-icon" aria-hidden="true"></svg>
+    }
+  </ng-template>
+  <ng-template #message>
+    @if (current) {
+      <p class="m-0">{{ current.message | translate: current.params }}</p>
+    }
+  </ng-template>
+</p-confirmdialog>

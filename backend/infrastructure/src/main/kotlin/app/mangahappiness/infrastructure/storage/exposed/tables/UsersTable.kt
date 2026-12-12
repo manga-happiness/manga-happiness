@@ -1,0 +1,27 @@
+package app.mangahappiness.infrastructure.storage.exposed.tables
+
+import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.core.lowerCase
+
+/** The `users` table of the business schema. */
+internal object UsersTable : Table("users") {
+    val id = integer("id").autoIncrement()
+    val publicId = text("public_id")
+    val username = text("username")
+    val passwordHash = text("password_hash")
+    val role = text("role")
+    val disabled = integer("disabled")
+    val language = text("language")
+    val createdAt = long("created_at")
+    val updatedAt = long("updated_at")
+    val passwordChangedAt = long("password_changed_at")
+    val hideNsfw = bool("hide_nsfw")
+    val hideNsfwOpds = bool("hide_nsfw_opds")
+
+    override val primaryKey = PrimaryKey(id)
+
+    init {
+        uniqueIndex(publicId)
+        index("users_username_key", true, functions = listOf(username.lowerCase()))
+    }
+}

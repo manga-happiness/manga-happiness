@@ -1,0 +1,26 @@
+.maintenance-progress {
+  height: 0.5rem;
+}
+
+.maintenance-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.maintenance-counts > div {
+  padding-top: 0.375rem;
+  border-top: 1px solid var(--line);
+}
+
+.maintenance-counts dt {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.maintenance-counts dd {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}

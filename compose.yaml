@@ -1,0 +1,59 @@
+# Manga Happiness - example Docker Compose setup.
+# Put this file next to a .env file (see .env.example) and run: docker compose up -d
+name: manga-happiness
+services:
+  manga-happiness:
+    # The latest build of master. Pin a version from the releases page once there is one.
+    image: ghcr.io/manga-happiness/manga-happiness:edge
+    restart: unless-stopped
+    environment:
+      # Encrypts the secrets kept in the database. Create it once (see .env.example) and keep a copy.
+      MANGA_SECRETS_KEY: ${MANGA_SECRETS_KEY:?Set MANGA_SECRETS_KEY in .env (see .env.example)}
+      # The address people use to open the application, for the links it sends.
+      MANGA_PUBLIC_URL: ${MANGA_PUBLIC_URL:-http://localhost:8080}
+      # A path prefix when a reverse proxy serves the application under one, such as /manga.
+      MANGA_BASE_PATH: ${MANGA_BASE_PATH:-}
+      # Owner of the downloaded chapters (run `id` on the host). 10002 and 10003 are reserved.
+      # Do not use `user:` for this; the container must start as root.
+      # MANGA_PUID: 1000
+      # MANGA_PGID: 1000
+      # MANGA_UMASK: "022"
+      JAVA_TOOL_OPTIONS: >-
+        -Xms${MANGA_JVM_XMS:-48m} -Xmx${MANGA_JVM_XMX:-128m} -XX:+UseSerialGC -XX:TrimNativeHeapInterval=5000
+        -XX:TieredStopAtLevel=1 ${MANGA_JAVA_EXTRA_OPTIONS:-}
+    ports:
+      - ${MANGA_LISTEN_ADDRESS:-127.0.0.1}:${MANGA_HTTP_PORT:-8080}:8080
+    volumes:
+      # Database, backups, covers and installed sources.
+      - business:/var/lib/manga-business
+      # Source sessions and browser profiles.
+      - runtime:/var/lib/manga-runtime
+      # Downloaded chapters, in library/, owned by MANGA_PUID:MANGA_PGID.
+      - ${MANGA_DOWNLOADS_PATH:-./downloads}:/downloads
+    networks: [private]
+    # An init process reaps the runner processes the backend's launcher leaves when it is killed.
+    init: true
+    # The browser that solves verifications runs in this container.
+    shm_size: 1gb
+    tmpfs:
+      # `exec`: the SQLite driver loads its native library from /tmp.
+      - /tmp:mode=1777,size=512m,exec
+    depends_on:
+      - flaresolverr
+
+  # Solves Cloudflare-style checks. Set http://flaresolverr:8191 in Server settings > Runner.
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: warning
+      LOG_HTML: 'false'
+    networks: [private]
+    shm_size: 1gb
+
+networks:
+  private:
+
+volumes:
+  business:
+  runtime:

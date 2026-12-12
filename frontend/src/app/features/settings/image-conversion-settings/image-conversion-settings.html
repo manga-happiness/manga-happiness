@@ -1,0 +1,139 @@
+<app-settings-section
+  headingId="image-conversion-title"
+  [heading]="'imageConversion.title' | translate"
+  [description]="'imageConversion.description' | translate"
+>
+  @if (maintenance.loadError(); as loadError) {
+    <div class="notice error" role="alert">
+      {{ loadError | translate }}
+      <button type="button" class="text-button ml-2" (click)="maintenance.load()">{{ 'imageConversion.retry' | translate }}</button>
+    </div>
+  }
+  @if (other(); as other) {
+    <p class="notice m-0 mt-4" role="status" data-maintenance="other">
+      {{ 'chapterMaintenance.otherRunning' | translate: { name: ('chapterMaintenance.kinds.' + other.kind | translate) } }}
+    </p>
+  }
+
+  <div class="mt-4 grid max-w-md gap-3">
+    <div class="field mb-0">
+      <label for="image-conversion-format">{{ 'imageConversion.format' | translate }}</label>
+      <p-select
+        inputId="image-conversion-format"
+        [options]="formats()"
+        optionLabel="label"
+        optionValue="value"
+        [placeholder]="'imageConversion.formatPlaceholder' | translate"
+        [fluid]="true"
+        [disabled]="locked()"
+        [ngModel]="format()"
+        (ngModelChange)="format.set($event)"
+      >
+        <ng-template #dropdownicon><svg lucideChevronDown class="size-4" aria-hidden="true"></svg></ng-template>
+      </p-select>
+    </div>
+    <div class="field mb-0">
+      <label for="image-conversion-quality">{{ 'imageConversion.quality' | translate }}</label>
+      <p-inputnumber
+        inputId="image-conversion-quality"
+        [min]="qualityRange.min"
+        [max]="qualityRange.max"
+        [useGrouping]="false"
+        [fluid]="true"
+        [disabled]="qualityDisabled()"
+        ariaDescribedBy="image-conversion-quality-hint image-conversion-quality-help"
+        [ngModel]="quality()"
+        (ngModelChange)="quality.set($event)"
+      />
+      <small id="image-conversion-quality-hint" class="muted">
+        {{ 'imageConversion.qualityHint' | translate: { min: qualityRange.min, max: qualityRange.max } }}
+      </small>
+      @if (format() !== 'PNG' && !qualityValid()) {
+        <small class="field-error" role="alert">
+          {{ 'imageConversion.qualityInvalid' | translate: { min: qualityRange.min, max: qualityRange.max } }}
+        </small>
+      }
+      <app-image-encoding-notes helpId="image-conversion-quality-help" [format]="format()" />
+    </div>
+    <div class="field mb-0">
+      <app-image-source-formats
+        fieldId="image-conversion-source-formats"
+        [target]="format()"
+        [locked]="locked()"
+        [selected]="sourceFormats()"
+        (selectedChange)="sourceFormats.set($event)"
+      />
+    </div>
+    <div class="field mb-0">
+      <span class="field-label" aria-hidden="true">{{ 'imageConversion.categories' | translate }}</span>
+      <app-category-multi-select
+        [label]="'imageConversion.categories'"
+        [categories]="categories.categories()"
+        [disabled]="locked()"
+        [selected]="categoryIds()"
+        (selectedChange)="categoryIds.set($event)"
+      />
+      <small class="muted">
+        {{ (categoryIds().length ? 'imageConversion.categoriesSelected' : 'imageConversion.allCategories') | translate }}
+      </small>
+    </div>
+  </div>
+
+  <div class="mt-4 flex flex-wrap items-center gap-3">
+    <p-button
+      [label]="'imageConversion.start' | translate"
+      [loading]="maintenance.busy() === 'start-image-format'"
+      [disabled]="!canStart()"
+      (onClick)="start()"
+    >
+      <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+    </p-button>
+    @if (active()) {
+      <p-button
+        severity="secondary"
+        [outlined]="true"
+        [label]="'imageConversion.cancel' | translate"
+        [loading]="maintenance.busy() === 'cancel'"
+        [disabled]="!!maintenance.busy() || run()?.state === 'CANCELLING'"
+        (onClick)="cancel()"
+      >
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+    }
+    @if (error(); as error) {
+      <p class="notice error m-0" role="alert">{{ error | translate }}</p>
+    }
+  </div>
+
+  @if (run(); as run) {
+    <app-maintenance-run-progress class="mt-6 block" [run]="run">
+      <p class="muted text-sm" data-image-conversion="summary">
+        @if (run.quality !== null) {
+          {{
+            'imageConversion.runSummary'
+              | translate
+                : {
+                    format: ('imageConversion.formats.' + run.format | translate),
+                    quality: run.quality,
+                    state: ('chapterMaintenance.state.' + run.state | translate),
+                  }
+          }}
+        } @else {
+          {{
+            'imageConversion.runSummaryWithoutQuality'
+              | translate
+                : {
+                    format: ('imageConversion.formats.' + run.format | translate),
+                    state: ('chapterMaintenance.state.' + run.state | translate),
+                  }
+          }}
+        }
+      </p>
+      <p class="muted text-sm" data-image-conversion="source-formats">
+        {{ 'imageConversion.runSourceFormats' | translate: { formats: runSourceFormats() } }}
+      </p>
+    </app-maintenance-run-progress>
+  } @else if (maintenance.loaded()) {
+    <p class="muted mt-6 text-sm">{{ 'imageConversion.noRuns' | translate }}</p>
+  }
+</app-settings-section>

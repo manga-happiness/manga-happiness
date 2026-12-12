@@ -1,0 +1,62 @@
+<fieldset class="opds-options grid gap-3" [disabled]="disabled()">
+  <legend class="sr-only">{{ 'apiKeys.opds.optionsNamed' | translate: { name: key().name } }}</legend>
+  <label class="flex items-start gap-2">
+    <input #progress type="checkbox" [checked]="options().recordProgress" (change)="toggle('recordProgress', progress)" />
+    <span class="grid gap-1">
+      {{ 'apiKeys.opds.recordProgress' | translate }}
+      <small class="muted">{{ 'apiKeys.opds.recordProgressHint' | translate }}</small>
+    </span>
+  </label>
+  <label class="flex items-start gap-2">
+    <input #download type="checkbox" [checked]="options().markReadOnDownload" (change)="toggle('markReadOnDownload', download)" />
+    <span class="grid gap-1">
+      {{ 'apiKeys.opds.markReadOnDownload' | translate }}
+      <small class="muted">{{ 'apiKeys.opds.markReadOnDownloadHint' | translate }}</small>
+    </span>
+  </label>
+  <label class="flex items-start gap-2">
+    <input #title type="checkbox" [checked]="options().titleState" (change)="toggle('titleState', title)" />
+    <span class="grid gap-1">
+      {{ 'apiKeys.opds.titleState' | translate }}
+      <small class="muted">{{ 'apiKeys.opds.titleStateHint' | translate }}</small>
+    </span>
+  </label>
+  <div class="field mb-0 max-w-md">
+    <label [for]="idPrefix() + '-cbz'">{{ 'apiKeys.opds.cbzMediaType' | translate }}</label>
+    <p-select
+      [inputId]="idPrefix() + '-cbz'"
+      [options]="mediaTypes()"
+      optionLabel="label"
+      optionValue="value"
+      [fluid]="true"
+      [disabled]="disabled()"
+      [ngModel]="options().cbzMediaType"
+      (ngModelChange)="set('cbzMediaType', $event)"
+    >
+      <ng-template #dropdownicon><svg lucideChevronDown class="size-4" aria-hidden="true"></svg></ng-template>
+    </p-select>
+    <small class="muted block">{{ 'apiKeys.opds.cbzMediaTypeHint' | translate }}</small>
+  </div>
+  @if (showAutomations()) {
+    <div class="field mb-0 max-w-md">
+      <span class="field-label" [id]="idPrefix() + '-automations'">{{ 'apiKeys.opds.automations' | translate }}</span>
+      <p-multiselect
+        [options]="automationOptions()"
+        optionLabel="label"
+        optionValue="value"
+        [ariaLabelledBy]="idPrefix() + '-automations'"
+        [placeholder]="'apiKeys.opds.automationsPlaceholder' | translate"
+        [showToggleAll]="false"
+        [showHeader]="false"
+        [filter]="false"
+        [fluid]="true"
+        [disabled]="disabled()"
+        [ngModel]="chosen()"
+        (ngModelChange)="selectAutomations($event)"
+      >
+        <ng-template #dropdownicon><svg lucideChevronDown class="size-4" aria-hidden="true"></svg></ng-template>
+      </p-multiselect>
+      <small class="muted block">{{ 'apiKeys.opds.automationsHint' | translate }}</small>
+    </div>
+  }
+</fieldset>

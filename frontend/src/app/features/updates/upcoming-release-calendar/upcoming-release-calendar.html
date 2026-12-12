@@ -1,0 +1,154 @@
+<p-dialog
+  [visible]="true"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [header]="'updates.calendar.title' | translate"
+  [closeAriaLabel]="'updates.calendar.close' | translate"
+  [style]="{ width: 'min(54rem, 94vw)', maxHeight: '90dvh' }"
+  (visibleChange)="$event || closed.emit()"
+>
+  <div class="mb-4 pt-2">
+    <p-message severity="warn" variant="outlined">
+      <ng-template #icon>
+        <svg lucideTriangleAlert class="size-4 shrink-0" aria-hidden="true"></svg>
+      </ng-template>
+      {{ 'updates.calendar.estimate' | translate }}
+    </p-message>
+  </div>
+
+  @if (hideNsfw() !== undefined) {
+    <div class="mb-5 flex flex-wrap items-end gap-3">
+      <app-chapter-status-filter [labelled]="true" [selected]="statuses()" (selectedChange)="setStatuses($event)" />
+      <app-nsfw-toggle [hide]="hideNsfw() ?? true" (hideChange)="setHideNsfw($event)" />
+    </div>
+  }
+
+  <div class="calendar-layout grid gap-5">
+    <section [attr.aria-label]="'updates.calendar.grid' | translate">
+      <div class="mb-3 flex items-center justify-between gap-2">
+        <button
+          class="button subtle calendar-arrow"
+          type="button"
+          [disabled]="!canGoBack()"
+          [attr.aria-label]="'updates.calendar.previous' | translate"
+          (click)="navigate(-1)"
+        >
+          <svg lucideChevronLeft class="size-4" aria-hidden="true"></svg>
+        </button>
+        <h3 aria-live="polite" class="text-center font-semibold">{{ monthLabel() }}</h3>
+        <button
+          class="button subtle calendar-arrow"
+          type="button"
+          [disabled]="!canGoForward()"
+          [attr.aria-label]="'updates.calendar.next' | translate"
+          (click)="navigate(1)"
+        >
+          <svg lucideChevronRight class="size-4" aria-hidden="true"></svg>
+        </button>
+      </div>
+      <div class="calendar-grid grid grid-cols-7 gap-1 text-center">
+        @for (label of weekdays(); track label) {
+          <span class="text-xs text-muted">{{ label }}</span>
+        }
+        @if (state() === 'loading') {
+          @for (day of days(); track day.key) {
+            <span class="block" aria-hidden="true" [style.grid-column-start]="day.column">
+              <p-skeleton height="2.4rem" borderRadius="0.4rem" />
+            </span>
+          }
+        } @else {
+          @for (day of days(); track day.key) {
+            <button
+              type="button"
+              class="calendar-day"
+              [class.calendar-upcoming]="day.upcoming"
+              [style.grid-column-start]="day.column"
+              [attr.aria-current]="day.key === today ? 'date' : null"
+              [attr.aria-pressed]="day.key === selectedKey()"
+              [attr.aria-label]="
+                (day.hasReleases ? 'updates.calendar.showDayWithReleases' : 'updates.calendar.showDay')
+                  | translate: { day: dayLabel().format(day.date) }
+              "
+              (click)="selectDay(day.date, releaseDay)"
+            >
+              {{ day.date.getDate() }}
+              @if (day.hasReleases) {
+                <span class="calendar-markers" aria-hidden="true" [attr.data-markers]="day.markers.length">
+                  @for (slot of day.markers; track slot) {
+                    <span class="calendar-marker"></span>
+                  }
+                </span>
+              }
+            </button>
+          }
+        }
+      </div>
+    </section>
+
+    <div class="calendar-releases min-w-0" [attr.aria-busy]="state() === 'loading'">
+      <h3 #releaseDay [attr.data-calendar-day]="selectedKey() ?? 'upcoming'" tabindex="-1" class="mb-2 text-sm font-semibold">
+        @if (selectedDay(); as date) {
+          {{ dayLabel().format(date) }}
+        } @else {
+          {{ 'updates.calendar.upcoming' | translate }}
+        }
+      </h3>
+      @if (state() === 'loading') {
+        <div class="calendar-skeleton grid gap-3" role="status">
+          <span class="sr-only">{{ 'updates.calendar.loading' | translate }}</span>
+          @for (group of selectedDay() ? [0] : [0, 1]; track group) {
+            <div class="grid gap-1" aria-hidden="true">
+              @if (!selectedDay()) {
+                <p-skeleton width="12rem" height="0.75rem" styleClass="mb-1" />
+              }
+              @for (row of selectedDay() ? [0, 1, 2] : [0, 1]; track row) {
+                <div class="flex items-center gap-3 p-1">
+                  <p-skeleton width="2rem" height="3rem" />
+                  <p-skeleton width="60%" height="0.875rem" />
+                </div>
+              }
+            </div>
+          }
+        </div>
+      } @else if (state() === 'failed') {
+        <div class="notice error" role="alert">
+          {{ 'updates.calendar.error' | translate }}
+          <button type="button" class="text-button" (click)="load()">{{ 'updates.retry' | translate }}</button>
+        </div>
+      } @else if (!selectedDay()) {
+        @if (!upcomingReleases().length) {
+          <p class="text-muted" role="status">{{ 'updates.calendar.upcomingEmpty' | translate }}</p>
+        } @else {
+          <div class="grid gap-3">
+            @for (group of upcomingReleases(); track group.key) {
+              <section [attr.aria-label]="dayLabel().format(group.date)">
+                <h4 class="mb-1 text-xs font-bold text-muted">{{ dayLabel().format(group.date) }}</h4>
+                <ng-container *ngTemplateOutlet="works; context: { $implicit: group.items }" />
+              </section>
+            }
+          </div>
+        }
+      } @else if (!selectedReleases().length) {
+        <p class="text-muted" role="status">{{ 'updates.calendar.empty' | translate }}</p>
+      } @else {
+        <ng-container *ngTemplateOutlet="works; context: { $implicit: selectedReleases() }" />
+      }
+    </div>
+
+    <ng-template #works let-items>
+      <ul class="grid list-none gap-1 p-0">
+        @for (item of items; track item.libraryId) {
+          <li>
+            <a class="calendar-work flex items-center gap-3 rounded p-1" [routerLink]="route(item.sourceId, item.libraryId)">
+              <span class="relative block h-12 w-8 shrink-0 overflow-hidden rounded" aria-hidden="true">
+                <app-manga-cover class="calendar-cover" [title]="item.title" [url]="item.coverUrl" />
+              </span>
+              <span class="wrap-anywhere">{{ item.title }}</span>
+            </a>
+          </li>
+        }
+      </ul>
+    </ng-template>
+  </div>
+</p-dialog>

@@ -1,0 +1,28 @@
+<app-settings-section
+  headingId="opds-settings-title"
+  [heading]="'opds.settings.title' | translate"
+  [description]="'opds.settings.description' | translate"
+>
+  @if (error()) {
+    <div role="alert" class="notice error">
+      {{ error() | translate }}
+      @if (allowed() === null) {
+        <button type="button" class="text-button" (click)="load()">{{ 'opds.settings.retry' | translate }}</button>
+      }
+    </div>
+  }
+  @if (allowed() !== null) {
+    <div class="flex items-start gap-3">
+      <p-toggleswitch
+        inputId="opds-allowed"
+        [ngModelOptions]="{ standalone: true }"
+        [ngModel]="allowed()"
+        (ngModelChange)="allowed.set($event)"
+      />
+      <div>
+        <label for="opds-allowed">{{ 'opds.settings.allowed' | translate }}</label>
+        <p class="text-[11px] text-muted">{{ 'opds.settings.allowedHint' | translate }}</p>
+      </div>
+    </div>
+  }
+</app-settings-section>

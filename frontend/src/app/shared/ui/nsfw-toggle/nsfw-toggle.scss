@@ -1,0 +1,16 @@
+:host {
+  display: block;
+}
+
+.nsfw-hidden {
+  display: block;
+  margin-block-start: 0.25rem;
+}
+
+/* The segmented control sits among the filter fields: same surface, border and shadow as them. */
+p-selectbutton {
+  justify-self: start;
+  border: 1px solid var(--p-multiselect-border-color);
+  background: var(--p-multiselect-background);
+  box-shadow: var(--p-multiselect-shadow);
+}

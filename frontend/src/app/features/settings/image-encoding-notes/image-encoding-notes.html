@@ -1,0 +1,14 @@
+@if (qualityHelp()) {
+  <small [id]="helpId()" class="muted block" data-image-encoding="help">{{ 'imageConversion.qualityHelp' | translate }}</small>
+}
+@if (recommendation(); as recommendation) {
+  <p class="muted mt-2 mb-0 text-sm" data-image-encoding="recommendation">{{ recommendation | translate }}</p>
+}
+@if (webp()) {
+  <p class="notice warning mt-2 mb-0" role="note" data-image-encoding="webp">
+    {{ 'imageConversion.webpLimit' | translate: { limit: (webpLimit | uiNumber) } }}
+  </p>
+}
+@if (png()) {
+  <p class="notice warning mt-2 mb-0" role="note" data-image-encoding="png">{{ 'imageConversion.pngGrowth' | translate }}</p>
+}

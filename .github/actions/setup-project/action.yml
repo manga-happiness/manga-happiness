@@ -1,0 +1,100 @@
+name: Set up the project
+description: >-
+  Node 26.13.0 with npm 12.2.2, the npm cache, a reproducible install and, optionally, the Playwright
+  Chromium. A composite action has no post step: the job saves the caches named in the outputs in its
+  last steps, with `if: always()`, so a failed run still keeps them.
+
+inputs:
+  chromium:
+    description: Install the Playwright Chromium (with its system packages on Linux only).
+    required: false
+    default: 'false'
+  libvips:
+    description: >-
+      Install the libvips of infra/backend.Dockerfile, AVIF decoding included (Linux only, Ubuntu 24.04
+      runners). The backend refuses to start without it.
+    required: false
+    default: 'false'
+
+outputs:
+  npm-cache-path:
+    description: The npm cache folder.
+    value: ${{ steps.npm-paths.outputs.path }}
+  npm-cache-key:
+    description: The npm cache key (operating system and lockfile hash).
+    value: ${{ steps.npm-cache.outputs.cache-primary-key }}
+  npm-cache-hit:
+    description: Whether the npm cache was restored for the exact key.
+    value: ${{ steps.npm-cache.outputs.cache-hit }}
+  playwright-cache-path:
+    description: The Playwright browsers folder, when Chromium was requested.
+    value: ${{ steps.playwright-paths.outputs.path }}
+  playwright-cache-key:
+    description: The Playwright cache key (operating system and Playwright version), when Chromium was requested.
+    value: ${{ steps.playwright-cache.outputs.cache-primary-key }}
+  playwright-cache-hit:
+    description: Whether the Playwright browsers were restored for the exact key.
+    value: ${{ steps.playwright-cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    # No `cache: npm`: setup-node saves its cache only when the job succeeds.
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 26.13.0
+    - name: Pin npm
+      shell: bash
+      run: npm install --global npm@12.2.2
+    - id: npm-paths
+      name: Locate the npm cache
+      shell: bash
+      run: echo "path=$(npm config get cache)" >> "$GITHUB_OUTPUT"
+    - id: npm-cache
+      name: Restore the npm cache
+      uses: actions/cache/restore@v5
+      with:
+        path: ${{ steps.npm-paths.outputs.path }}
+        key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+        restore-keys: npm-${{ runner.os }}-
+    - name: Reproducible install
+      shell: bash
+      run: npm ci
+    # The same pinned packages as infra/backend.Dockerfile and infra/vips-dev.Dockerfile.
+    - name: Install libvips
+      if: inputs.libvips == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends libvips-tools=8.15.1-1.1build4 libheif-plugin-aomdec=1.17.6-1ubuntu4.11
+    - id: playwright-paths
+      if: inputs.chromium == 'true'
+      name: Locate the Playwright browsers
+      shell: bash
+      run: |
+        version=$(node -p "require('./packages/source-runtime/package.json').dependencies.playwright")
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          path="$LOCALAPPDATA\\ms-playwright"
+        else
+          path="$HOME/.cache/ms-playwright"
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "path=$path" >> "$GITHUB_OUTPUT"
+    - id: playwright-cache
+      if: inputs.chromium == 'true'
+      name: Restore the Playwright browsers
+      uses: actions/cache/restore@v5
+      with:
+        path: ${{ steps.playwright-paths.outputs.path }}
+        key: playwright-${{ runner.os }}-${{ steps.playwright-paths.outputs.version }}
+    # Without the browser in the cache this downloads it; with it, this only checks it.
+    - name: Install controlled-test Chromium
+      if: inputs.chromium == 'true'
+      shell: bash
+      run: npx --no-install playwright install chromium
+    # Headless Chromium needs these apt packages on Linux. On Windows `--with-deps` only adds the
+    # optional Media Foundation feature (about 4 minutes), which headless Chromium does not use.
+    - name: Install Chromium system packages (Linux)
+      if: inputs.chromium == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: npx --no-install playwright install-deps chromium

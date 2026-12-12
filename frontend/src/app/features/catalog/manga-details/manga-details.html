@@ -1,0 +1,381 @@
+@if (downloadError()) {
+  <div class="notice error" role="alert">{{ downloadError() | translate }}</div>
+}
+@if (downloads.error(); as error) {
+  <div class="notice error" role="alert">{{ error | translate }}</div>
+}
+@if (sent(); as count) {
+  <p class="notice success" role="status">
+    {{ 'search.sent' | translate: { count: count | uiNumber } }}
+    <a routerLink="/downloads" class="inline-flex items-center gap-1"
+      >{{ 'search.text10' | translate }} <svg lucideArrowRight class="size-4 shrink-0"></svg
+    ></a>
+  </p>
+}
+@if (data(); as details) {
+  <section class="panel manga-details">
+    @if (showActions()) {
+      <button type="button" class="text-button inline-flex items-center gap-1" (click)="back.emit()">
+        <svg lucideArrowLeft class="size-4 shrink-0"></svg>
+        {{ backLabel() | translate }}
+      </button>
+    }
+
+    @if (showActions()) {
+      <div class="toolbar-actions">
+        @if (removable()) {
+          <button type="button" class="button subtle danger" [disabled]="busy()" (click)="remove.emit()">
+            {{ 'library.remove' | translate }}
+          </button>
+        } @else {
+          <button type="button" class="button primary" [disabled]="busy()" (click)="add.emit()">
+            {{ 'library.add' | translate }}
+          </button>
+        }
+      </div>
+    }
+    @if (updatingDetails()) {
+      <app-catalog-skeleton kind="details" />
+    }
+    <div class="details-heading" [class.details-loading]="updatingDetails()">
+      @if (!updatingDetails()) {
+        <div class="cover-frame relative self-start" tabindex="-1" [class.refreshing]="coverRefreshing()">
+          <div class="manga-art large" aria-hidden="true">
+            <app-manga-cover [url]="details.manga.coverUrl" [title]="details.manga.title" />
+          </div>
+          @if (coverRefresh() && editable()) {
+            <div class="cover-refresh absolute right-1 top-1">
+              <app-refresh-button
+                [label]="'library.refreshCover' | translate"
+                [compact]="true"
+                [busy]="busy() || coverRefreshing() || !sourceAvailable()"
+                (refresh)="refreshCover.emit()"
+              />
+            </div>
+          }
+        </div>
+      }
+      <div class="details-summary">
+        @if (!updatingDetails()) {
+          <div class="source-line">
+            <span>{{
+              details.manga.sourceId === 'unknown'
+                ? ('migration.unknownSource' | translate)
+                : availability.sourceName(details.manga.sourceId)
+            }}</span>
+            @if (details.manga.url) {
+              <a class="inline-flex items-center gap-1 inline-link" [href]="details.manga.url" target="_blank" rel="noopener noreferrer">
+                {{ 'search.text12' | translate }}
+                <svg lucideExternalLink class="size-4 shrink-0" aria-hidden="true"></svg>
+              </a>
+            }
+          </div>
+          <div class="work-title">
+            <h2>{{ details.manga.title }}</h2>
+            @if (editable()) {
+              <app-refresh-button
+                [label]="'catalog.refreshDetails' | translate"
+                [busy]="busy() || !sourceAvailable()"
+                (refresh)="refresh.emit('DETAILS')"
+              />
+            }
+          </div>
+        }
+        <div class="reading-next" aria-live="polite">
+          @if (nextLabel(); as label) {
+            @if (nextDownload(); as download) {
+              <div class="relative inline-flex">
+                <button type="button" class="button primary" disabled>
+                  <svg lucidePlay class="size-4 shrink-0" aria-hidden="true"></svg>{{ label.key | translate: label.params }}
+                </button>
+                <span
+                  class="reading-download-progress"
+                  [class.indeterminate]="download.percent === null"
+                  [style.--progress]="(download.percent ?? 0) + '%'"
+                  role="progressbar"
+                  [attr.aria-label]="'catalog.downloadingChapter' | translate: { name: download.name }"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  [attr.aria-valuenow]="download.percent"
+                ></span>
+              </div>
+            } @else if (nextRoute(); as route) {
+              <a class="button primary" [routerLink]="route" [queryParams]="readerParams()">
+                <svg lucidePlay class="size-4 shrink-0" aria-hidden="true"></svg>{{ label.key | translate: label.params }}
+              </a>
+            }
+          } @else if (progress.next()?.kind === 'upToDate') {
+            <p class="notice success inline-flex items-center gap-2" role="status">
+              <svg lucideBookCheck class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'progress.upToDate' | translate }}
+            </p>
+          } @else if (progress.loading() && !progress.next()) {
+            <p class="muted" role="status">{{ 'progress.loading' | translate }}</p>
+          }
+        </div>
+        @if (!updatingDetails()) {
+          <div class="synopsis">
+            <p id="work-synopsis">
+              {{ (synopsisExpanded() ? details.manga.description : synopsisPreview()) || ('search.noDescription' | translate) }}
+            </p>
+            @if (synopsisPreview() !== details.manga.description && details.manga.description) {
+              <button
+                type="button"
+                class="text-button synopsis-toggle"
+                aria-controls="work-synopsis"
+                [attr.aria-expanded]="synopsisExpanded()"
+                (click)="synopsisExpanded.set(!synopsisExpanded())"
+              >
+                {{ (synopsisExpanded() ? 'catalog.synopsisLess' : 'catalog.synopsisMore') | translate }}
+              </button>
+            }
+          </div>
+          @if (details.manga.genres.length) {
+            <div class="genre-list">
+              @for (genre of details.manga.genres; track genre) {
+                <span>{{ genre }}</span>
+              }
+            </div>
+          }
+        }
+        <div class="work-controls" [class.library-work-controls]="!showActions()">
+          <ng-content select="[workCategories]" />
+          <button
+            #trackersButton
+            type="button"
+            class="button subtle"
+            [attr.aria-label]="
+              trackers.links().length ? ('trackerLink.actionLinked' | translate: { count: trackers.links().length }) : null
+            "
+            (click)="linking.set(true)"
+          >
+            <svg lucideLink class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'trackerLink.action' | translate }}
+            @if (trackers.links().length) {
+              <span class="linked-count" aria-hidden="true">{{ trackers.links().length }}</span>
+            }
+          </button>
+        </div>
+      </div>
+    </div>
+    @if (editable() && availability.sourceBlocked(details.manga.sourceId)) {
+      <p class="notice" role="status">{{ 'sourceManager.admissionBlocked' | translate }}</p>
+    }
+    @if (editable() && !sourceAvailable()) {
+      <p class="notice">{{ 'migration.sourceUnavailable' | translate }}</p>
+    }
+    <div class="empty:hidden">
+      @for (link of trackers.links(); track link.connectionId) {
+        @if (link.lastError) {
+          <p class="notice error" role="alert">
+            {{
+              'trackerLink.lastError'
+                | translate: { provider: trackers.providerName(link.provider), reason: (errorKey(link.lastError) | translate) }
+            }}
+          </p>
+        }
+      }
+      @for (failure of unreportedSyncFailures(); track failure.connectionId) {
+        <p class="notice error" role="alert">
+          {{ 'trackerLink.syncFailed' | translate: { reason: (errorKey(failure.error) | translate) } }}
+        </p>
+      }
+      @if (progress.markError(); as error) {
+        <p class="notice error" role="alert">{{ 'progress.markError' | translate: { reason: (error | translate) } }}</p>
+      }
+    </div>
+    <div class="chapter-toolbar grid gap-x-4 gap-y-2 md:grid-cols-[auto_minmax(0,1fr)] md:items-center">
+      <div>
+        <h3 class="flex items-center gap-2">
+          {{ 'search.text13' | translate }}
+          <span class="muted">{{ matchingChapters().length | uiNumber }}</span>
+          @if (editable()) {
+            <app-refresh-button [label]="'catalog.refreshChapters' | translate" [busy]="busy()" (refresh)="refresh.emit('CHAPTERS')" />
+          }
+        </h3>
+        @if (typeof details.chaptersObtainedAt === 'number') {
+          <div class="muted text-xs">
+            {{ 'catalog.chaptersObtainedAt' | translate: { dateTime: (details.chaptersObtainedAt | uiDate: 'dateTime') } }}
+          </div>
+        }
+      </div>
+      <div class="flex flex-wrap items-center gap-2 empty:hidden md:justify-end">
+        <app-chapter-status-filter [selected]="selectedStatuses()" (selectedChange)="changeStatus($event)" />
+        <ng-content select="[workCheck]" />
+        @if (editable()) {
+          <button
+            type="button"
+            class="button subtle inline-flex items-center gap-2"
+            [disabled]="!canDownloadBatch()"
+            [attr.aria-busy]="submitting()"
+            aria-haspopup="menu"
+            [attr.aria-expanded]="!!downloadMenu.visible"
+            [attr.aria-controls]="downloadMenu.visible ? 'chapter-download-menu_list' : null"
+            (click)="downloadMenu.toggle($event)"
+          >
+            @if (submitting()) {
+              <svg lucideLoaderCircle class="size-4 shrink-0 motion-safe:animate-spin" aria-hidden="true"></svg>
+            } @else {
+              <svg lucideDownload class="size-4 shrink-0" aria-hidden="true"></svg>
+            }
+            {{ 'catalog.downloadMenu' | translate }}
+          </button>
+          <p-tieredmenu
+            #downloadMenu
+            id="chapter-download-menu"
+            [model]="downloadMenuItems()"
+            [popup]="true"
+            appendTo="body"
+            [ariaLabel]="'catalog.downloadMenu' | translate"
+          />
+        }
+      </div>
+      @if (progress.error(); as error) {
+        <p class="notice error md:col-span-2" role="alert">
+          {{ 'progress.loadError' | translate: { reason: (error | translate) } }}
+          <button type="button" class="text-button ml-2" (click)="progress.reload()">{{ 'progress.retry' | translate }}</button>
+        </p>
+      }
+    </div>
+    <div class="chapter-list">
+      @if (updatingChapters() || waitingForStatus()) {
+        <app-catalog-skeleton kind="chapters" [count]="pageChapters().length || 4" />
+      } @else if (!needsProgress() || !progress.error()) {
+        @for (chapter of pageChapters(); track chapter.id) {
+          @let row = rowStates().get(chapter.id);
+          @let state = row?.state;
+          @let reading = progress.chapters().get(chapter.id);
+          @let read = reading?.state === 'read';
+          @let route = readRoute(chapter);
+          <div class="chapter-row" [class.read]="read">
+            <ng-template #chapterContents>
+              <strong>{{ chapter.name }}</strong>
+              @if (chapter.number || chapter.uploadedAt) {
+                <small class="chapter-meta muted flex flex-wrap items-baseline gap-x-2">
+                  @if (chapter.number) {
+                    <span>{{ 'search.text16' | translate: { p0: chapter.number } }}</span>
+                  }
+                  @if (chapter.uploadedAt) {
+                    <time>{{ chapter.uploadedAt | uiDate }}</time>
+                  }
+                </small>
+              }
+              @if (chapter.availableAtSource === false) {
+                <small class="source-state muted">
+                  <svg lucideCloudOff class="size-3 shrink-0" aria-hidden="true"></svg>{{ 'catalog.unavailableAtSource' | translate }}
+                </small>
+              }
+              @if (row?.previousVersion) {
+                @let latestName = latestVersionName(chapter);
+                <small class="source-state muted">
+                  <svg lucideHistory class="size-3 shrink-0" aria-hidden="true"></svg
+                  >{{
+                    latestName
+                      ? ('catalog.previousVersionFilesLatest' | translate: { name: latestName })
+                      : ('catalog.previousVersionFiles' | translate)
+                  }}
+                </small>
+              }
+              @if (read) {
+                <small class="reading-state read">
+                  <svg lucideCheck class="size-3 shrink-0" aria-hidden="true"></svg>{{ 'progress.state.read' | translate }}
+                </small>
+              } @else if (reading?.state === 'reading' && reading?.position) {
+                <small class="reading-state muted">{{
+                  'progress.state.reading' | translate: { page: (reading?.position?.sourcePage ?? 0) + 1 }
+                }}</small>
+              }
+            </ng-template>
+            @if (route) {
+              <a
+                class="chapter-link grid min-w-0 flex-1 gap-1"
+                [routerLink]="route"
+                [queryParams]="readerParams()"
+                [attr.aria-label]="'reader.readChapter' | translate: { name: chapter.name }"
+              >
+                <ng-container [ngTemplateOutlet]="chapterContents" />
+              </a>
+            } @else {
+              <div class="grid min-w-0 flex-1 gap-1">
+                <ng-container [ngTemplateOutlet]="chapterContents" />
+              </div>
+            }
+            <app-chapter-actions
+              [chapterName]="chapter.name"
+              [read]="read"
+              [markDisabled]="progress.markingPrevious() || progress.marking().has(chapter.id)"
+              [showDownload]="editable()"
+              [downloadState]="state?.kind === 'downloaded' ? 'DOWNLOADED' : state?.kind === 'active' ? 'QUEUED' : 'NOT_DOWNLOADED'"
+              [percent]="state?.kind === 'active' ? state.percent : null"
+              [canDownload]="canDownload()"
+              [available]="chapter.availableAtSource !== false"
+              [canDeleteDownloads]="canDeleteDownloads()"
+              [canCancelDownloads]="canCancelDownloads()"
+              [removeDisabled]="!!downloads.removing()"
+              [cancelDisabled]="!!downloads.cancelling()"
+              [menuItems]="chapterMenuItems().get(chapter.id) ?? []"
+              (markReading)="markChapter(chapter, $event)"
+              (requestDownload)="downloadOne(chapter)"
+              (requestRemoval)="state?.kind === 'downloaded' && state.downloadId && askRemoval(state.downloadId, chapter.name)"
+              (requestCancellation)="state?.kind === 'active' && askCancel(state.jobId, chapter.name)"
+            />
+            @if (chapter.variants?.length) {
+              <ul class="replaced-chapters" [attr.aria-label]="'catalog.otherVariants' | translate: { name: chapter.name }">
+                @for (variant of chapter.variants; track variant.id) {
+                  @let variantLink = variantRoute(variant);
+                  <li class="muted">
+                    @if (variantLink) {
+                      <a
+                        [routerLink]="variantLink"
+                        [queryParams]="readerParams()"
+                        [attr.aria-label]="'catalog.readOtherVariant' | translate: { name: variant.name }"
+                        >{{ 'catalog.otherVariant' | translate: { name: variant.name } }}</a
+                      >
+                    } @else {
+                      <span>{{ 'catalog.otherVariant' | translate: { name: variant.name } }}</span>
+                    }
+                  </li>
+                }
+              </ul>
+            }
+            @if (chapter.replaced?.length) {
+              <ul class="replaced-chapters" [attr.aria-label]="'catalog.replacedChapters' | translate: { name: chapter.name }">
+                @for (old of chapter.replaced; track old.id) {
+                  @let oldRoute = replacedRoute(old);
+                  <li class="muted">
+                    @if (oldRoute) {
+                      <a
+                        [routerLink]="oldRoute"
+                        [queryParams]="readerParams()"
+                        [attr.aria-label]="'catalog.readReplacedChapter' | translate: { name: old.name }"
+                        >{{ 'catalog.replacedChapter' | translate: { name: old.name } }}</a
+                      >
+                    } @else {
+                      <span>{{ 'catalog.replacedChapter' | translate: { name: old.name } }}</span>
+                    }
+                  </li>
+                }
+              </ul>
+            }
+          </div>
+        } @empty {
+          <p class="notice">{{ (selectedStatuses().length ? 'chapterStatus.noMatches' : 'search.text18') | translate }}</p>
+        }
+      }
+    </div>
+    @if (paginated() && !updatingChapters() && !waitingForStatus()) {
+      <nav class="mt-4" [attr.aria-label]="'catalog.chapterPagination' | translate">
+        <p-paginator
+          [first]="(currentPage() - 1) * chaptersPerPage()"
+          [rows]="chaptersPerPage()"
+          [rowsPerPageOptions]="chaptersPerPageOptions"
+          [totalRecords]="matchingChapters().length"
+          [pageLinkSize]="compactPaginator() ? 3 : 5"
+          [showFirstLastIcon]="!compactPaginator()"
+          [dt]="compactPaginator() ? compactPaginatorTokens : undefined"
+          [locale]="language.locale()"
+          (onPageChange)="changePage($event)"
+        />
+      </nav>
+    }
+  </section>
+}
+<app-tracker-link-dialog [open]="linking()" [workTitle]="data().manga.title" (closed)="closeLinking()" />

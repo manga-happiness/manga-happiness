@@ -1,0 +1,109 @@
+<section class="panel" aria-labelledby="mihon-review-title">
+  <h2 id="mihon-review-title" class="mb-3">{{ 'mihon.review.title' | translate }}</h2>
+  <p class="muted mb-3">{{ 'mihon.review.description' | translate }}</p>
+  <app-chapter-status-filter [(selected)]="statuses.selected" [feedback]="statuses" />
+  <label class="field mb-4 max-w-xs">
+    {{ 'mihon.review.filterLabel' | translate }}
+    <select [value]="filter()" (change)="setFilter($any($event.target).value)">
+      @for (value of filters; track value) {
+        <option [value]="value">{{ 'mihon.review.filter.' + value | translate: { count: (counts()[value] | uiNumber) } }}</option>
+      }
+    </select>
+  </label>
+  <ul class="m-0 grid list-none gap-3 p-0" [attr.aria-label]="'mihon.review.listLabel' | translate">
+    @for (work of works(); track work.key) {
+      <li class="work" [hidden]="!visibleWorks().has(work)" [class.skipped]="work.state === 'SKIPPED'">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div class="min-w-0 flex-1">
+            <p class="title">{{ work.title || ('mihon.review.untitled' | translate) }}</p>
+            <p class="muted text-sm">
+              {{ sourceNames().get(work.upstreamSource) }} ·
+              <span class="status" [class.waiting]="work.state === 'PENDING'" [class.complete]="work.state === 'MATCHED'">{{
+                'mihon.review.state.' + work.state | translate
+              }}</span>
+              @if (work.state === 'PENDING' && work.reason) {
+                · {{ 'mihon.reason.' + work.reason | translate }}
+              }
+            </p>
+            @if (work.target; as target) {
+              <p class="text-sm">
+                {{
+                  (work.manual ? 'mihon.review.targetManual' : 'mihon.review.targetAuto')
+                    | translate: { title: target.title ?? target.mangaId }
+                }}
+                @if (!target.libraryId) {
+                  <span class="muted"> · {{ 'mihon.review.newWork' | translate }}</span>
+                }
+              </p>
+            }
+            @if (kind() === 'personal' && work.chapters) {
+              <p class="muted text-sm">
+                {{ 'mihon.review.chapters' | translate: { read: (work.chaptersRead | uiNumber), total: (work.chapters | uiNumber) } }}
+                @if (work.categories.length) {
+                  · {{ 'mihon.review.categories' | translate: { names: work.categories.join(', ') } }}
+                }
+              </p>
+            }
+          </div>
+          <div class="flex flex-wrap gap-2">
+            @if (work.state === 'SKIPPED') {
+              <button type="button" class="button" [disabled]="imports.busy()" (click)="imports.skip(work, false)">
+                {{ 'mihon.review.include' | translate }}
+              </button>
+            } @else {
+              <button
+                type="button"
+                class="button"
+                [disabled]="imports.busy()"
+                [attr.aria-label]="'mihon.review.chooseLabel' | translate: { title: work.title }"
+                (click)="openPicker(work)"
+              >
+                {{ (work.target ? 'mihon.review.change' : 'mihon.review.choose') | translate }}
+              </button>
+              <button
+                type="button"
+                class="text-button"
+                [disabled]="imports.busy()"
+                [attr.aria-label]="'mihon.review.skipLabel' | translate: { title: work.title }"
+                (click)="imports.skip(work, true)"
+              >
+                {{ 'mihon.review.skip' | translate }}
+              </button>
+            }
+          </div>
+        </div>
+        @if (kind() === 'personal' && work.links.length && work.state !== 'SKIPPED') {
+          <ul class="m-0 list-none p-0 mt-2 grid gap-1">
+            @for (link of work.links; track link.provider) {
+              <li class="flex flex-wrap items-center gap-2 text-sm">
+                <label class="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    [checked]="link.state !== 'SKIPPED'"
+                    [disabled]="imports.busy()"
+                    (change)="imports.skipLink(work, link.provider, link.state !== 'SKIPPED')"
+                  />
+                  {{
+                    'mihon.review.link'
+                      | translate: { provider: ('mihon.provider.' + link.provider | translate), title: link.remoteTitle || link.remoteId }
+                  }}
+                </label>
+              </li>
+            }
+          </ul>
+        }
+        @if (picking() === work.key) {
+          <app-mihon-target-picker
+            class="mt-3 block"
+            [kind]="kind()"
+            [title]="work.title"
+            (chosen)="choose(work, $event)"
+            (cancelled)="closePicker()"
+          />
+        }
+      </li>
+    } @empty {
+      <li class="muted">{{ 'mihon.review.empty' | translate }}</li>
+    }
+  </ul>
+</section>

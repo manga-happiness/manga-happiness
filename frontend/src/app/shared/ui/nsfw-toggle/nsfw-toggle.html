@@ -1,0 +1,27 @@
+<div class="grid gap-2">
+  <span [id]="labelId" class="muted text-sm" [class.sr-only]="!labelled()">{{ 'nsfw.toggle.label' | translate }}</span>
+  <p-selectbutton
+    [options]="options"
+    optionValue="value"
+    [allowEmpty]="false"
+    [ariaLabelledBy]="labelId"
+    [ngModelOptions]="{ standalone: true }"
+    [ngModel]="hide()"
+    [disabled]="disabled()"
+    (ngModelChange)="change($event)"
+  >
+    <ng-template #item let-option>
+      <span class="inline-flex items-center gap-1.5">
+        @if (option.value) {
+          <svg lucideEyeOff class="size-4" aria-hidden="true"></svg>
+        } @else {
+          <svg lucideEye class="size-4" aria-hidden="true"></svg>
+        }
+        {{ (labelled() ? option.short : option.long) | translate }}
+      </span>
+    </ng-template>
+  </p-selectbutton>
+</div>
+@if (hide() && hidden() > 0) {
+  <small class="nsfw-hidden" role="status">{{ 'nsfw.toggle.hidden' | translate: { count: hidden() } }}</small>
+}

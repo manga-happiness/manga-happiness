@@ -1,0 +1,64 @@
+<section class="panel" aria-labelledby="mihon-report-title">
+  <h2 id="mihon-report-title" class="mb-3">{{ 'mihon.report.title' | translate }}</h2>
+  <app-chapter-status-filter [(selected)]="statuses.selected" [feedback]="statuses" />
+  <ul class="m-0 list-none p-0 grid gap-1">
+    <li>{{ 'mihon.report.applied' | translate: { count: (totals().applied | uiNumber) } }}</li>
+    @if (kind() === 'server') {
+      <li>{{ 'mihon.report.admitted' | translate: { count: (totals().admitted | uiNumber) } }}</li>
+    } @else {
+      <li>{{ 'mihon.report.chapters' | translate: { count: (totals().chapters | uiNumber) } }}</li>
+      <li>{{ 'mihon.report.unmatched' | translate: { count: (totals().unmatched | uiNumber) } }}</li>
+      <li>{{ 'mihon.report.categories' | translate: { count: (totals().categories | uiNumber) } }}</li>
+      <li>
+        {{ 'mihon.report.links' | translate: { created: (totals().linksCreated | uiNumber), kept: (totals().linksKept | uiNumber) } }}
+      </li>
+    }
+    <li>{{ 'mihon.report.skipped' | translate: { count: (totals().skipped | uiNumber) } }}</li>
+    @if (totals().failed) {
+      <li class="inline-error">{{ 'mihon.report.failed' | translate: { count: (totals().failed | uiNumber) } }}</li>
+    }
+  </ul>
+
+  @if (problems().length) {
+    <h3 class="mt-4 mb-2">{{ 'mihon.report.problemsTitle' | translate }}</h3>
+    <ul class="m-0 list-none p-0 grid gap-1 text-sm">
+      @for (work of problems(); track work.key) {
+        <li>
+          {{ work.title }} ·
+          @if (work.state === 'FAILED') {
+            {{ 'mihon.report.workFailed' | translate }}
+          } @else {
+            {{ 'mihon.report.workUnmatched' | translate: { count: (work.result?.chaptersUnmatched ?? 0 | uiNumber) } }}
+          }
+        </li>
+      }
+    </ul>
+  }
+
+  @if (ignored().length) {
+    <h3 class="mt-4 mb-2">{{ 'mihon.report.ignoredTitle' | translate }}</h3>
+    <ul class="m-0 list-none p-0 grid gap-1 text-sm">
+      @for (entry of ignored(); track entry[0]) {
+        <li>{{ 'mihon.ignored.' + entry[0] | translate: { count: (entry[1] | uiNumber) } }}</li>
+      }
+    </ul>
+  }
+
+  @if (kind() === 'personal' && pendingLinks().length) {
+    <h3 class="mt-4 mb-2">{{ 'mihon.report.pendingLinksTitle' | translate }}</h3>
+    <p class="muted text-sm">{{ 'mihon.report.pendingLinksDescription' | translate }}</p>
+    <ul class="m-0 list-none p-0 mt-2 grid gap-1 text-sm">
+      @for (item of pendingLinks(); track item.work.key + item.link.provider) {
+        <li>{{ item.work.title }} · {{ 'mihon.provider.' + item.link.provider | translate }}</li>
+      }
+    </ul>
+    <div class="mt-3 flex flex-wrap gap-2">
+      <a class="button" routerLink="/preferences" [queryParams]="{ page: 'trackers' }">{{
+        'mihon.credentials.authenticate' | translate
+      }}</a>
+      <button type="button" class="button primary" [disabled]="imports.busy()" (click)="imports.applyPendingLinks()">
+        {{ 'mihon.report.applyLinks' | translate }}
+      </button>
+    </div>
+  }
+</section>

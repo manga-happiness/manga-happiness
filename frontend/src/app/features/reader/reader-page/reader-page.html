@@ -1,0 +1,117 @@
+<div class="reader" [class.vertical]="options().mode === 'vertical'">
+  @switch (session.status()) {
+    @case ('ready') {
+      @if (chapter(); as current) {
+        <h1 class="sr-only">{{ current.work.title }} · {{ current.chapter.name }}</h1>
+        @if (options().mode === 'vertical') {
+          <app-vertical-viewer
+            [images]="current.images"
+            [sizes]="session.sizes()"
+            [sources]="session.sources()"
+            [online]="current.origin === 'online'"
+            [fit]="options().fit"
+            [start]="start()"
+            (want)="session.want($event)"
+            (position)="positionChanged($event)"
+            (measured)="session.measure($event.index, $event.width, $event.height)"
+            (failed)="session.imageFailed($event)"
+            (reachedEnd)="ended()"
+          />
+        } @else {
+          <app-paged-viewer
+            [screen]="display()"
+            [preload]="adjacent()"
+            [sources]="session.sources()"
+            [fit]="options().fit"
+            [total]="current.images.length"
+            (measured)="session.measure($event.index, $event.width, $event.height)"
+            (failed)="session.imageFailed($event)"
+          />
+        }
+        @if (transition(); as kind) {
+          <div class="overlay">
+            <app-chapter-transition
+              [kind]="kind"
+              [current]="current.chapter.name"
+              [target]="kind === 'next' ? current.next : current.previous"
+              [commentsUrl]="current.commentsUrl"
+              (proceed)="openNeighbour($event)"
+              (stay)="stay()"
+              (leave)="leave()"
+            />
+          </div>
+        }
+        @if (session.error()) {
+          <div class="image-error notice error" role="alert">
+            {{ 'reader.imageError' | translate }}
+            <button type="button" class="text-button ml-2" (click)="session.retry()">{{ 'reader.retry' | translate }}</button>
+          </div>
+        }
+      }
+    }
+    @case ('verification') {
+      <div class="overlay">
+        <app-verification-notice
+          [verification]="session.verification()"
+          [canResolve]="curator()"
+          (resolved)="session.continueAfterVerification()"
+          (retry)="session.retry()"
+        />
+      </div>
+    }
+    @case ('unavailable') {
+      <div class="overlay">
+        <section class="message" role="alert">
+          <h1>{{ 'reader.unavailable.title' | translate }}</h1>
+          <p>{{ 'reader.unavailable.' + (session.unavailableReason() ?? 'UNKNOWN') | translate }}</p>
+          <button type="button" class="button primary mt-6" (click)="leave()">
+            <svg lucideArrowLeft class="size-4" aria-hidden="true"></svg>{{ 'reader.back' | translate }}
+          </button>
+        </section>
+      </div>
+    }
+    @case ('error') {
+      <div class="overlay">
+        <section class="message" role="alert">
+          <h1>{{ 'reader.error.title' | translate }}</h1>
+          <p>{{ session.error() | translate }}</p>
+          <div class="mt-6 flex flex-wrap justify-center gap-3">
+            <button type="button" class="button primary" (click)="session.retry()">{{ 'reader.retry' | translate }}</button>
+            <button type="button" class="button subtle" (click)="leave()">{{ 'reader.back' | translate }}</button>
+          </div>
+        </section>
+      </div>
+    }
+    @default {
+      <p class="loading" role="status">{{ 'reader.loading' | translate }}</p>
+    }
+  }
+  <app-reader-controls
+    [visible]="controls()"
+    [work]="chapter()?.work?.title ?? ''"
+    [chapter]="chapter()?.chapter?.name ?? ''"
+    [position]="position() + 1"
+    [total]="chapter()?.images?.length ?? 0"
+    [mode]="options().mode"
+    [direction]="options().direction"
+    [fit]="options().fit"
+    [fullscreen]="fullscreen()"
+    [fullscreenAvailable]="fullscreenAvailable"
+    [hasPrevious]="!!chapter()?.previous?.origin"
+    [hasNext]="!!chapter()?.next?.origin"
+    [hasPreviousPage]="(!!chapter() && position() > 0) || transition() === 'next'"
+    [hasNextPage]="!!chapter()?.images?.length && transition() !== 'next'"
+    (requested)="command($event)"
+    (hovering)="hover($event)"
+  />
+</div>
+<app-reader-preferences-dialog
+  [open]="preferencesOpen()"
+  [options]="options()"
+  [customized]="session.customized()"
+  [saving]="session.preferencesSaving()"
+  [error]="session.preferencesError()"
+  (changed)="session.customize($event)"
+  (useDefault)="session.useDefault()"
+  (closed)="preferencesOpen.set(false)"
+/>

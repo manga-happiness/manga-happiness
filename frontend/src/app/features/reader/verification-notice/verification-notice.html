@@ -1,0 +1,33 @@
+<section class="verification panel" role="alert" aria-labelledby="verification-title">
+  <div class="flex items-start gap-3">
+    <svg lucideShieldAlert class="mt-1 size-5 shrink-0" aria-hidden="true"></svg>
+    <div>
+      <h2 id="verification-title">{{ 'reader.verification.title' | translate }}</h2>
+      @switch (view()) {
+        @case ('checking') {
+          <p class="mt-2">{{ 'reader.verification.checking' | translate }}</p>
+        }
+        @case ('waiting') {
+          <p class="mt-2">{{ 'reader.verification.waiting' | translate }}</p>
+          @if (expiry(); as time) {
+            <p class="mt-2 font-semibold">
+              {{ 'reader.verification.expiry' | translate: { time: time, minutes: minutes() } }}
+            </p>
+          }
+          @if (canResolve() && current(); as value) {
+            <a class="button primary mt-4" [routerLink]="['/interventions', value.verificationId]">
+              {{ 'reader.verification.resolve' | translate }}
+            </a>
+          }
+        }
+        @case ('resolved') {
+          <p class="mt-2">{{ 'reader.verification.resolved' | translate }}</p>
+        }
+        @default {
+          <p class="mt-2">{{ 'reader.verification.ended' | translate }}</p>
+          <button type="button" class="button primary mt-4" (click)="tryAgain()">{{ 'reader.verification.retry' | translate }}</button>
+        }
+      }
+    </div>
+  </div>
+</section>

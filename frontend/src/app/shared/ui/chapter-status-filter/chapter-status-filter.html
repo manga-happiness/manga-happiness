@@ -1,0 +1,38 @@
+<div [class.grid]="labelled()" [class.gap-2]="labelled()">
+  @if (labelled()) {
+    <span class="muted text-sm" [id]="labelId">{{ 'chapterStatus.label' | translate }}</span>
+  }
+  <p-multiselect
+    [options]="options()"
+    optionLabel="label"
+    optionValue="value"
+    [ariaLabel]="labelled() ? undefined : ('chapterStatus.label' | translate)"
+    [ariaLabelledBy]="labelled() ? labelId : undefined"
+    [placeholder]="'chapterStatus.label' | translate"
+    [selectedItemsLabel]="'chapterStatus.selectionCount' | translate"
+    [showToggleAll]="false"
+    [showHeader]="false"
+    [filter]="false"
+    [fluid]="true"
+    [ngModel]="selected()"
+    (ngModelChange)="select($event)"
+  >
+    <ng-template #footer>
+      @if (selected().length) {
+        <div class="px-3 pb-2">
+          <button type="button" class="text-button" (click)="select([])">{{ 'chapterStatus.clear' | translate }}</button>
+        </div>
+      }
+    </ng-template>
+  </p-multiselect>
+</div>
+@if (feedback(); as state) {
+  @if (state.pending()) {
+    <small role="status">{{ 'chapterStatus.loading' | translate }}</small>
+  } @else if (state.failed()) {
+    <small role="alert">
+      {{ 'chapterStatus.error' | translate }}
+      <button type="button" class="text-button" (click)="state.retry()">{{ 'library.retry' | translate }}</button>
+    </small>
+  }
+}

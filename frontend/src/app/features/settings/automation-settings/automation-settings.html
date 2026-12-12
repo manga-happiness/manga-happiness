@@ -1,0 +1,20 @@
+@if (loaded()) {
+  <div class="grid gap-4">
+    @if (downloads(); as value) {
+      <app-download-settings [value]="value" (valueChange)="downloads.set($event)" />
+    }
+    @if (readahead(); as value) {
+      <app-readahead-settings [value]="value" (valueChange)="readahead.set($event)" />
+    }
+    @if (removal(); as value) {
+      <app-removal-settings [value]="value" (valueChange)="removal.set($event)" />
+    }
+  </div>
+} @else if (loadError()) {
+  <div class="notice error" role="alert">
+    {{ loadError() | translate }}
+    <button type="button" class="text-button ml-2" (click)="load()">{{ 'categories.retry' | translate }}</button>
+  </div>
+} @else {
+  <p role="status">{{ 'checks.loading' | translate }}</p>
+}

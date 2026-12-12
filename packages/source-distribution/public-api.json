@@ -1,0 +1,22 @@
+{
+  "package": "@manga-happiness/source-distribution",
+  "exports": {
+    "BundledDependency": "type",
+    "bundleSource": "value",
+    "dependencyNotices": "value",
+    "dependencyNoticesPath": "value",
+    "DistributionClient": "value",
+    "DistributionCredentialStore": "type",
+    "DistributionHeader": "type",
+    "DistributionOptions": "type",
+    "FileDistributionCredentialStore": "value",
+    "FilePackageJournalStorage": "value",
+    "InstalledSourceCatalog": "value",
+    "LocalSourcePackageStore": "value",
+    "SourceBundle": "type",
+    "SourceBundleOptions": "type",
+    "sourcePackageArchive": "value",
+    "SourcePackageStore": "value",
+    "validateDistributionHeaders": "value"
+  }
+}

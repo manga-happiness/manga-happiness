@@ -1,0 +1,51 @@
+// The save bar sticks only within its parent, so the parent must span the whole form.
+:host {
+  position: sticky;
+  bottom: -1px;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem 1rem;
+  margin-top: 1rem;
+  padding: 0.75rem 0 calc(0.75rem + 1px);
+  border-top: 1px solid transparent;
+  background: #f6f7f2;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+// Only while it floats over the form: a divider and a soft shadow separate it from the content.
+:host(.stuck) {
+  border-top-color: var(--line);
+  box-shadow: 0 -10px 16px -14px rgb(37 53 44 / 35%);
+}
+
+.save-bar-status {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.save-bar-status:empty {
+  display: none;
+}
+
+button {
+  min-block-size: 44px;
+  min-inline-size: 9rem;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  button {
+    inline-size: 100%;
+  }
+}

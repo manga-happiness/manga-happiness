@@ -1,0 +1,18 @@
+import type { SourceContext } from '@manga-happiness/extractor-sdk';
+import type { RuntimeSession } from '../domain/models/session/runtime-session.js';
+import type { InterventionSnapshot } from '../domain/models/intervention/intervention-snapshot.js';
+import type { IdentityUpdate } from '../domain/models/identity/identity-update.js';
+
+export interface StandaloneContext extends SourceContext {
+  session: RuntimeSession;
+  controls: {
+    snapshot(): InterventionSnapshot[];
+    subscribe(listener: (snapshot: InterventionSnapshot) => void): () => void;
+    cancelOperation(operationId: string): void;
+    /** True while the operation waits for or takes part in an automatic challenge resolution. */
+    waitingForSolver(operationId: string): boolean;
+    configure(command: IdentityUpdate): Promise<void>;
+    retrySession(expectedGeneration: number): Promise<void>;
+  };
+  close(): Promise<void>;
+}

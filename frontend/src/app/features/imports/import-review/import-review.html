@@ -1,0 +1,118 @@
+@if (session(); as session) {
+  <section class="panel" aria-labelledby="import-review-title">
+    <h2 id="import-review-title" class="mb-3">{{ 'imports.reviewTitle' | translate }}</h2>
+    <p class="muted">{{ 'imports.reviewDescription' | translate }}</p>
+
+    <div class="toolbar mt-3 flex flex-wrap items-end gap-3">
+      <app-chapter-status-filter [(selected)]="itemStatuses.selected" [feedback]="itemStatuses" />
+      <label class="field mb-0">
+        <span>{{ 'imports.filter' | translate }}</span>
+        <select (change)="chooseFilter($event)">
+          @for (option of filters; track option) {
+            <option [value]="option" [selected]="option === filter()">
+              {{ 'imports.filters.' + option | translate: { count: (counts()[option] | uiNumber) } }}
+            </option>
+          }
+        </select>
+      </label>
+      <label class="field mb-0 min-w-[14rem] flex-1">
+        <span>{{ 'imports.batchWork' | translate }}</span>
+        <select (change)="chooseWork($event)">
+          <option value="" [selected]="!work()">{{ 'imports.chooseWork' | translate }}</option>
+          @let matchingWorks = visibleWorks();
+          @for (entry of imports.works(); track entry.libraryId) {
+            <option [value]="entry.libraryId" [selected]="entry.libraryId === work()" [hidden]="!matchingWorks.includes(entry)">
+              {{ entry.title }}
+            </option>
+          }
+        </select>
+      </label>
+      <app-chapter-status-filter [(selected)]="workStatuses.selected" [feedback]="workStatuses" />
+      <app-nsfw-toggle [labelled]="false" [hide]="nsfw.hide()" (hideChange)="nsfw.set($event)" />
+      <p-button
+        [label]="'imports.assign' | translate: { count: (selection().length | uiNumber) }"
+        [disabled]="!work() || !selection().length || imports.busy()"
+        (onClick)="assignSelected()"
+      />
+      <p-button
+        severity="secondary"
+        [outlined]="true"
+        [label]="'imports.acceptSuggestions' | translate"
+        [disabled]="!selection().length || imports.busy()"
+        (onClick)="acceptSelected()"
+      />
+    </div>
+    <div class="mt-2 flex flex-wrap items-center gap-3 text-sm">
+      <button type="button" class="text-button" [disabled]="!selection().length || imports.busy()" (click)="markSelected(true)">
+        {{ 'imports.markSelected' | translate }}
+      </button>
+      <button type="button" class="text-button" [disabled]="!selection().length || imports.busy()" (click)="markSelected(false)">
+        {{ 'imports.unmarkSelected' | translate }}
+      </button>
+      <button type="button" class="text-button" [disabled]="!selection().length || imports.busy()" (click)="clearSelected()">
+        {{ 'imports.clearSelected' | translate }}
+      </button>
+      <span class="muted">{{ 'imports.missingWork' | translate }}</span>
+      <a class="inline-link inline-flex items-center gap-1" routerLink="/sources/search">
+        <svg lucideSearch class="size-4" aria-hidden="true"></svg>{{ 'imports.searchWork' | translate }}
+      </a>
+      <button type="button" class="text-button inline-flex items-center gap-1" (click)="imports.loadWorks()">
+        <svg lucideRefreshCw class="size-4" aria-hidden="true"></svg>{{ 'imports.reloadWorks' | translate }}
+      </button>
+    </div>
+
+    <app-chapter-assignment-table
+      class="mt-4 block"
+      [rows]="rows()"
+      [selected]="selected()"
+      [texts]="texts"
+      [busy]="imports.busy()"
+      [markable]="true"
+      [item]="itemCell"
+      (selectRow)="toggle($event.id, $event.checked)"
+      (selectAll)="toggleVisible($event)"
+      (mark)="imports.mark([$event.id], $event.marked)"
+      (accept)="imports.acceptSuggestions([$event])"
+      (chooseChapter)="chooseChapter($event.id, $event.chapterId)"
+    />
+    <ng-template #itemCell let-id>
+      @if (itemOf(id); as item) {
+        <span class="path">{{ item.path }}</span>
+        <span class="muted block text-sm">
+          {{ 'imports.itemDetails' | translate: { images: (item.imageCount | uiNumber), size: (item.bytes | uiBytes) } }}
+          @if (item.number) {
+            · {{ 'imports.number' | translate: { number: item.number } }}
+          }
+        </span>
+      }
+    </ng-template>
+
+    <div class="confirm mt-4">
+      <label class="flex items-center gap-2">
+        <input type="checkbox" [checked]="session.replaceExisting" [disabled]="imports.busy()" (change)="replace($event)" />
+        <span>{{ 'imports.replaceExisting' | translate }}</span>
+      </label>
+      <p class="muted text-sm">{{ (session.replaceExisting ? 'imports.replaceOn' : 'imports.replaceOff') | translate }}</p>
+      @if (summary().length) {
+        <h3 class="mt-3">{{ 'imports.summaryTitle' | translate }}</h3>
+        <ul class="summary">
+          @for (entry of summary(); track entry.title) {
+            <li>{{ 'imports.summaryWork' | translate: { title: entry.title, count: (entry.count | uiNumber) } }}</li>
+          }
+        </ul>
+      }
+      @for (blocker of blockers(); track blocker) {
+        <p class="inline-warning" role="status">{{ 'imports.blocker.' + blocker | translate }}</p>
+      }
+      <p-button
+        class="mt-3 inline-block"
+        [label]="'imports.confirm' | translate"
+        [loading]="imports.busy()"
+        [disabled]="blockers().length > 0 || imports.busy()"
+        (onClick)="confirm()"
+      >
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+    </div>
+  </section>
+}

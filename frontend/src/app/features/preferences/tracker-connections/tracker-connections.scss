@@ -1,0 +1,40 @@
+:host {
+  display: grid;
+  gap: 1rem;
+}
+.connection {
+  padding-top: 4px;
+}
+/* Every header keeps the name in a column of the same width, so the status tags line up. */
+.heading {
+  display: grid;
+  grid-template-columns: min(16rem, 55vw) auto;
+  align-items: center;
+  gap: 12px;
+}
+.name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account {
+  font-weight: 450;
+}
+.triggers label {
+  display: grid;
+  gap: 3px;
+  cursor: pointer;
+}
+.hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+.provider {
+  max-width: 260px;
+}
+.provider.signing {
+  width: min(24rem, 100%);
+  max-width: none;
+}

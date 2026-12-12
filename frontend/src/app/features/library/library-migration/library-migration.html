@@ -1,0 +1,126 @@
+<section class="panel repository-management" aria-labelledby="migration-heading">
+  <h2 id="migration-heading">{{ 'migration.title' | translate }}</h2>
+  <p>{{ 'migration.help' | translate }}</p>
+  @if (error()) {
+    <p role="alert" class="notice error">{{ error() | translate }}</p>
+  }
+  <form class="repository-form" (ngSubmit)="searchAll()">
+    <div class="field">
+      <label for="migration-query">{{ 'migration.query' | translate }}</label><input
+        id="migration-query"
+        name="migrationQuery"
+        [ngModel]="query()"
+        (ngModelChange)="query.set($event)"
+        maxlength="4096"
+        [attr.aria-invalid]="!canSearch()"
+        aria-describedby="migration-query-hint"
+      />
+      @if (!canSearch()) {
+        <p id="migration-query-hint" class="mt-2 text-xs text-muted" role="status">
+          {{ 'search.queryRequired' | translate }}
+        </p>
+      }
+    </div>
+    <button type="submit" class="button primary" [disabled]="!canSearch() || confirming() || loadingTargets() || targets().length === 0">
+      {{ 'migration.search' | translate }}
+    </button>
+    @if (searching()) {
+      <button type="button" class="button subtle" (click)="cancelSearches()">
+        {{ 'migration.cancelSearch' | translate }}
+      </button>
+    }
+  </form>
+  @if (loadingTargets()) {
+    <p role="status">{{ 'migration.loadingTargets' | translate }}</p>
+  }
+  <app-chapter-status-filter [(selected)]="statuses.selected" [feedback]="statuses" />
+  <app-nsfw-toggle [labelled]="false" class="mt-2" [hide]="nsfw.hide()" (hideChange)="nsfw.set($event)" />
+  @for (source of targets(); track source.id) {
+    <section class="migration-source" [attr.data-source-id]="source.id">
+      <h3>{{ source.name }}</h3>
+      <small>{{ source.id }}</small>
+      @if (results()[source.id]; as result) {
+        @if (result.loading) {
+          <p role="status">{{ 'migration.searching' | translate }}</p>
+        }
+        @if (result.error) {
+          <p class="notice error" role="alert">
+            {{ result.error | translate }}
+            <button
+              type="button"
+              class="text-button"
+              (click)="searchSource(source, result.page)"
+              [disabled]="result.loading || confirming()"
+            >
+              {{ 'library.retry' | translate }}
+            </button>
+          </p>
+          <a routerLink="/interventions">{{ 'migration.recover' | translate }}</a>
+        }
+        @for (choice of visibleChoices(result.items); track choice.id) {
+          <div class="repository-row">
+            <strong>{{ choice.manga.title }}</strong><button
+              type="button"
+              class="button subtle"
+              [disabled]="confirming()"
+              [attr.aria-label]="'migration.selectTitle' | translate: { title: choice.manga.title }"
+              (click)="selected.set(choice)"
+            >
+              {{ 'migration.select' | translate }}
+            </button>
+          </div>
+        } @empty {
+          @if (!result.loading && !result.error) {
+            <p>{{ 'migration.empty' | translate }}</p>
+          }
+        }
+        @if (!result.error && !result.loading) {
+          <div class="toolbar-actions">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 button subtle"
+              [disabled]="result.page <= 1 || confirming()"
+              (click)="searchSource(source, result.page - 1)"
+            >
+              <svg lucideArrowLeft class="size-4 shrink-0"></svg>
+              {{ 'search.text21' | translate }}</button
+            ><span>{{ 'search.text22' | translate: { p0: result.page | uiNumber } }}</span
+            ><button
+              type="button"
+              class="inline-flex items-center gap-1 button subtle"
+              [disabled]="!result.hasNext || confirming()"
+              (click)="searchSource(source, result.page + 1)"
+            >
+              {{ 'search.text23' | translate }} <svg lucideArrowRight class="size-4 shrink-0"></svg>
+            </button>
+          </div>
+        }
+      }
+    </section>
+  } @empty {
+    @if (!loadingTargets()) {
+      <p>{{ 'migration.noTargets' | translate }}</p>
+    }
+  }
+  @if (selected(); as choice) {
+    <section class="migration-preview" aria-labelledby="migration-confirm-heading">
+      <h3 id="migration-confirm-heading">{{ 'migration.confirmTitle' | translate }}</h3>
+      <p>{{ choice.manga.title }} · {{ sourceName(choice.sourceId) }}</p>
+      <p>{{ 'migration.confirmHelp' | translate }}</p>
+      <div class="toolbar-actions">
+        <button type="button" class="button subtle" [disabled]="confirming()" (click)="selected.set(null)">
+          {{ 'migration.chooseAnother' | translate }}</button><button
+          type="button"
+          class="button primary"
+          [disabled]="confirming()"
+          (click)="confirm()"
+        >
+          {{ 'migration.confirm' | translate }}
+        </button>
+      </div>
+    </section>
+  }
+  <button type="button" class="text-button" [disabled]="confirming()" (click)="close()">
+    {{ 'migration.abandon' | translate }}
+  </button>
+</section>

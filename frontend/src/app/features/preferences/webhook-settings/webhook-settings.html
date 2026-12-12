@@ -1,0 +1,92 @@
+@if (directory.error()) {
+  <div class="notice error" role="alert">
+    {{ directory.error() | translate: { name: directory.errorDetail() } }}
+  </div>
+}
+@if (webhook() === undefined) {
+  @if (directory.status()) {
+    <p class="notice success" role="status">{{ directory.status() | translate }}</p>
+  }
+  <app-settings-section
+    headingId="webhook-list-title"
+    [heading]="'webhooks.listTitle' | translate"
+    [description]="'webhooks.description' | translate"
+  >
+    <p-button sectionActions [label]="'webhooks.new' | translate" [disabled]="!!directory.busy()" (onClick)="open('new')">
+      <ng-template #icon><svg lucidePlus class="size-4 shrink-0" aria-hidden="true"></svg></ng-template>
+    </p-button>
+    @if (admin()) {
+      <p class="m-0 mb-4">
+        <a routerLink="/settings" [queryParams]="{ page: 'integrations' }" fragment="webhooks">{{ 'webhooks.overviewLink' | translate }}</a>
+      </p>
+    }
+    <ul class="webhook-list">
+      @for (webhook of directory.webhooks(); track webhook.id) {
+        <li class="flex flex-wrap items-center gap-3">
+          <div class="grid min-w-0 flex-1 gap-1">
+            <strong>{{ webhook.name }}</strong>
+            <span class="muted break-all text-sm">{{ webhook.method }} {{ webhook.url }}</span>
+            <span class="muted text-sm">
+              @if (!webhook.enabled) {
+                {{ 'webhooks.disabled' | translate }}
+              } @else {
+                {{ 'webhooks.eventCount' | translate: { count: webhook.events.length } }}
+              }
+            </span>
+          </div>
+          <a
+            class="icon-action"
+            [routerLink]="[]"
+            [queryParams]="{ page: 'webhooks', webhook: webhook.id }"
+            [attr.aria-label]="'webhooks.editLabel' | translate: { name: webhook.name }"
+          >
+            <svg lucidePencil class="size-4 shrink-0" aria-hidden="true"></svg>
+          </a>
+          <button
+            type="button"
+            class="icon-action"
+            [disabled]="!!directory.busy()"
+            [attr.aria-label]="'webhooks.removeLabel' | translate: { name: webhook.name }"
+            (click)="directory.remove(webhook)"
+          >
+            <svg lucideTrash class="size-4 shrink-0" aria-hidden="true"></svg>
+          </button>
+        </li>
+      } @empty {
+        @if (directory.loaded()) {
+          <li class="muted">{{ 'webhooks.empty' | translate }}</li>
+        }
+      }
+    </ul>
+  </app-settings-section>
+} @else {
+  <a class="text-button inline-flex items-center gap-2 justify-self-start" [routerLink]="[]" [queryParams]="{ page: 'webhooks' }">
+    <svg lucideArrowLeft class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'webhooks.backToList' | translate }}
+  </a>
+  @if (editing() !== undefined) {
+    <app-webhook-editor
+      [webhook]="editing() ?? null"
+      [categories]="categories.categories()"
+      [busy]="directory.busy()"
+      [preview]="directory.preview()"
+      (saved)="save($event)"
+      (previewed)="preview($event)"
+      (tested)="directory.test($event)"
+    />
+    @if (editing()) {
+      <app-webhook-history
+        [deliveries]="directory.deliveries()"
+        [busy]="!!directory.busy()"
+        (resend)="directory.resend($event)"
+        (refresh)="directory.refreshDeliveries()"
+      />
+    }
+    <app-save-bar [busy]="directory.busy() === 'save'" [disabled]="!!directory.busy() || !editor()?.valid()" (save)="submit()">
+      @if (directory.status()) {
+        <p class="notice success m-0" role="status">{{ directory.status() | translate }}</p>
+      }
+    </app-save-bar>
+  } @else if (directory.busy() === 'load') {
+    <p role="status">{{ 'library.loading' | translate }}</p>
+  }
+}

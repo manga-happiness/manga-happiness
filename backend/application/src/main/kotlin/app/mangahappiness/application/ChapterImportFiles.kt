@@ -1,0 +1,40 @@
+package app.mangahappiness.application
+
+import app.mangahappiness.application.models.ImportInspection
+import app.mangahappiness.application.models.ReceivedImportFile
+import app.mangahappiness.application.models.StagedImportItem
+import java.io.InputStream
+
+/**
+ * The files of chapter import sessions, kept in a private folder per session under the download
+ * staging directory. Paths are relative, validated segment by segment and never followed through
+ * links; nothing outside a session folder is read or written.
+ */
+interface ChapterImportFiles {
+    /**
+     * Streams one uploaded file to [path] in session [sessionId], replacing a previous upload of the
+     * same path. Throws [ChapterImportFailure] `IMPORT_INVALID_PATH` or `IMPORT_UNSUPPORTED_FILE`
+     * before writing, and `IMPORT_FILE_TOO_LARGE` (leaving nothing behind) beyond [maxBytes].
+     */
+    fun receive(
+        sessionId: String,
+        path: String,
+        input: InputStream,
+        maxBytes: Long,
+    ): ReceivedImportFile
+
+    /** The items of the upload: each archive, and each folder that directly holds images, in natural order. */
+    fun items(sessionId: String): List<StagedImportItem>
+
+    /** Reads [item] without decoding images: image headers, archive safety, platform manifest and `ComicInfo.xml`. */
+    fun inspect(
+        sessionId: String,
+        item: StagedImportItem,
+    ): ImportInspection
+
+    /** Deletes every file of the session; a missing session folder is already discarded. */
+    fun discard(sessionId: String)
+
+    /** The session folders that exist, to remove the ones no session keeps. */
+    fun sessions(): List<String>
+}

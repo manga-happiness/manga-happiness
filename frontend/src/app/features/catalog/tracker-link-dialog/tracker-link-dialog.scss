@@ -1,0 +1,146 @@
+.results {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.results li {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.result {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.result:hover:not(:disabled),
+.result:focus-visible {
+  border-color: var(--accent);
+  background: #f4f7ef;
+}
+.result:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.alternatives {
+  font-size: 12px;
+  color: var(--muted);
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.open {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.linked {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+form .field {
+  margin-bottom: 0;
+}
+.entry {
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+}
+.entry .full {
+  grid-column: 1 / -1;
+}
+.hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.skeleton-block {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #e8ede3;
+}
+.skeleton-block::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, #ffffff80, transparent);
+  transform: translateX(-100%);
+  animation: tracker-shimmer 1.4s ease-in-out infinite;
+}
+.skeleton-result {
+  gap: 8px;
+  cursor: default;
+}
+.skeleton-title {
+  width: 60%;
+  height: 14px;
+}
+.skeleton-line {
+  width: 85%;
+  height: 10px;
+}
+.skeleton-short {
+  width: 40%;
+  height: 9px;
+}
+.skeleton-label {
+  width: 45%;
+  height: 11px;
+}
+.skeleton-input {
+  height: 38px;
+}
+.skeleton-button {
+  width: 88px;
+  height: 38px;
+}
+.skeleton-tabs {
+  display: flex;
+  gap: 24px;
+  padding: 14px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.skeleton-tab {
+  width: 9rem;
+  height: 16px;
+}
+.skeleton-linked {
+  height: 66px;
+  border-radius: 8px;
+}
+@keyframes tracker-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-block::after {
+    animation: none;
+  }
+}
+/* A value filled in for the user that is not saved yet. */
+input.unsaved {
+  border-color: #c98a12;
+  border-style: dashed;
+  background: #fff8e8;
+}
+.unsaved-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #8a5b00;
+}

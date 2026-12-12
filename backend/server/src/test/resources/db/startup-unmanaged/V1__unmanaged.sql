@@ -1,0 +1,1 @@
+CREATE TABLE unmanaged_probe (id INTEGER PRIMARY KEY);

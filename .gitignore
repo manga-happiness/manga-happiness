@@ -1,0 +1,37 @@
+node_modules/
+dist/
+build/
+.build/
+out/
+.gradle/
+.kotlin/
+.angular/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+data/
+downloads/
+# Maintained Angular feature code, not runtime downloads.
+!frontend/src/app/features/downloads/
+sessions/
+# Maintained session code of the TypeScript packages, not runtime session data.
+!packages/*/src/**/sessions/
+profiles/
+infra/secrets/
+*.db
+*.db-shm
+*.db-wal
+*.part
+*.log
+.idea/
+.vscode/
+# Planning artifacts and their agent skills stay on the maintainer's disk.
+openspec/
+.agents/skills/openspec-*/
+.agents/skills/.openspec-target
+.claude/skills/openspec-*
+# Local agent configuration.
+.claude/launch.json
+.claude/settings.local.json

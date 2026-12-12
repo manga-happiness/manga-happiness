@@ -1,0 +1,24 @@
+@let chapter = item();
+<app-chapter-actions
+  [chapterName]="chapter.chapterName"
+  [read]="read()"
+  [markDisabled]="pending()"
+  [downloadState]="chapter.downloadState"
+  [available]="chapter.availableAtSource"
+  [canDownload]="canDownload() && !pending()"
+  [canDeleteDownloads]="canDelete()"
+  [canCancelDownloads]="!!activeJob()"
+  [removeDisabled]="pending()"
+  [cancelDisabled]="pending()"
+  [percent]="percent()"
+  [queuedOnly]="activeJob()?.status === 'QUEUED' || !activeJob()"
+  [menuItems]="menuItems()"
+  (markReading)="mark($event)"
+  (requestDownload)="download()"
+  (requestRemoval)="remove()"
+  (requestCancellation)="cancel()"
+  (menuOpen)="loadMenu()"
+/>
+@if (error(); as failure) {
+  <p class="mt-2 text-sm" role="alert">{{ failure | translate }}</p>
+}

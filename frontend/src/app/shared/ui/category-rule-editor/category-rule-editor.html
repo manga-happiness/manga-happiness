@@ -1,0 +1,26 @@
+<div class="grid gap-3">
+  <div class="grid max-w-md gap-1">
+    <span class="text-sm font-semibold">{{ 'categories.ruleInclude' | translate }}</span>
+    <small class="muted">{{ 'categories.ruleIncludeHint' | translate }}</small>
+    <app-category-multi-select
+      [categories]="categories()"
+      [label]="'categories.ruleInclude'"
+      [uncategorized]="true"
+      [disabled]="disabled()"
+      [selected]="rule().include"
+      (selectedChange)="include($event)"
+    />
+  </div>
+  <div class="grid max-w-md gap-1">
+    <span class="text-sm font-semibold">{{ 'categories.ruleExclude' | translate }}</span>
+    <small class="muted">{{ 'categories.ruleExcludeHint' | translate }}</small>
+    <app-category-multi-select
+      [categories]="categories()"
+      [label]="'categories.ruleExclude'"
+      [uncategorized]="true"
+      [disabled]="disabled()"
+      [selected]="rule().exclude"
+      (selectedChange)="exclude($event)"
+    />
+  </div>
+</div>

@@ -1,0 +1,12 @@
+<button
+  type="button"
+  class="results-refresh"
+  [class.compact]="compact()"
+  [disabled]="busy()"
+  [attr.aria-label]="label()"
+  [title]="label()"
+  [attr.aria-busy]="busy()"
+  (click)="refresh.emit()"
+>
+  <svg lucideRefreshCw></svg>
+</button>

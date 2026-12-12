@@ -1,0 +1,77 @@
+:host {
+  display: block;
+  height: 100%;
+}
+
+.viewport {
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.viewport.fit-width {
+  overflow-y: auto;
+  align-items: flex-start;
+}
+
+.stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  width: 100%;
+}
+
+.fit-width .stage {
+  height: auto;
+  align-items: flex-start;
+}
+
+// Fit to screen: the largest size that keeps the whole image visible, enlarging small images too.
+img {
+  display: block;
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+.double img {
+  max-width: 50%;
+}
+
+.fit-width img {
+  width: 100%;
+  max-height: none;
+  height: auto;
+}
+
+.fit-width .double img {
+  width: 50%;
+}
+
+.placeholder {
+  display: block;
+  width: min(60vw, calc(100vh * 0.66));
+  aspect-ratio: 2 / 3;
+  max-height: 100%;
+  border-radius: 4px;
+  background: #ffffff10;
+}
+
+.preload {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.preload img {
+  width: 1px;
+  height: 1px;
+}

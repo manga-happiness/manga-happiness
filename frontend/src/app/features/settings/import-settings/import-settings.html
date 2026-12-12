@@ -1,0 +1,74 @@
+<app-settings-section
+  class="import-settings"
+  headingId="import-settings-title"
+  [heading]="'settings.imports.title' | translate"
+  [description]="'settings.imports.help' | translate"
+>
+  @if (error()) {
+    <div role="alert" class="notice error">
+      {{ error() | translate }}
+      @if (!form()) {
+        <button type="button" class="text-button" (click)="load()">{{ 'settings.imports.retry' | translate }}</button>
+      }
+    </div>
+  }
+  @if (form(); as form) {
+    <form novalidate>
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div class="field mb-0">
+          <label for="import-file-limit">{{ 'settings.imports.file' | translate }}</label>
+          <div class="input-unit">
+            <input
+              id="import-file-limit"
+              name="fileGb"
+              type="number"
+              min="0.001"
+              [max]="bounds.maxFileGb"
+              step="0.1"
+              required
+              aria-describedby="import-limits-hint"
+              [ngModel]="form.fileGb"
+              (ngModelChange)="change('fileGb', $event)"
+            /><span>{{ 'settings.imports.gb' | translate }}</span>
+          </div>
+        </div>
+        <div class="field mb-0">
+          <label for="import-session-limit">{{ 'settings.imports.session' | translate }}</label>
+          <div class="input-unit">
+            <input
+              id="import-session-limit"
+              name="sessionGb"
+              type="number"
+              min="0.001"
+              [max]="bounds.maxSessionGb"
+              step="1"
+              required
+              aria-describedby="import-limits-hint"
+              [ngModel]="form.sessionGb"
+              (ngModelChange)="change('sessionGb', $event)"
+            /><span>{{ 'settings.imports.gb' | translate }}</span>
+          </div>
+        </div>
+        <div class="field mb-0">
+          <label for="import-files-limit">{{ 'settings.imports.files' | translate }}</label>
+          <input
+            id="import-files-limit"
+            name="files"
+            type="number"
+            min="1"
+            [max]="bounds.maxFiles"
+            step="1"
+            required
+            aria-describedby="import-limits-hint"
+            [ngModel]="form.files"
+            (ngModelChange)="change('files', $event)"
+          />
+        </div>
+      </div>
+      <p id="import-limits-hint" class="mt-2 text-xs text-muted">{{ 'settings.imports.range' | translate }}</p>
+      @if (!valid()) {
+        <p role="alert" class="notice error">{{ 'settings.imports.invalid' | translate }}</p>
+      }
+    </form>
+  }
+</app-settings-section>

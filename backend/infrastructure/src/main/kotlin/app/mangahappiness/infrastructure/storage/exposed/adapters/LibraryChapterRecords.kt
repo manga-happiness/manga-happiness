@@ -1,0 +1,197 @@
+package app.mangahappiness.infrastructure.storage.exposed.adapters
+
+import app.mangahappiness.domain.models.catalog.ChapterNumber
+import app.mangahappiness.domain.models.catalog.MangaDetails
+import app.mangahappiness.domain.models.library.ChapterDiscovery
+import app.mangahappiness.domain.models.library.DiscoveryOrigin
+import app.mangahappiness.domain.models.library.LibraryChapter
+import app.mangahappiness.domain.services.ChapterListBusinessService
+import app.mangahappiness.infrastructure.storage.CatalogJson
+import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterDiscoveriesTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterDiscoveryItemsTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterUpdateItemsTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.DomainEventsTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryChaptersTable
+import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.jdbc.batchInsert
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.update
+import org.jetbrains.exposed.v1.jdbc.upsert
+import java.util.UUID
+
+/**
+ * The durable chapter list of library works with its discoveries, written inside the library
+ * adapter's transactions. A repost shares the chapter key of the chapter it replaced, so each user's
+ * read state follows it, and a discovery writes its `chapters.discovered` domain event in
+ * the same transaction.
+ */
+internal class LibraryChapterRecords(
+    private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val updates: ChapterUpdateEvents? = null,
+) {
+    fun load(libraryId: String): List<LibraryChapter> =
+        ServerLibraryChaptersTable
+            .selectAll()
+            .where { ServerLibraryChaptersTable.libraryId eq libraryId }
+            .orderBy(ServerLibraryChaptersTable.position to SortOrder.ASC)
+            .map(::domain)
+
+    fun loadAll(libraryIds: Collection<String>): Map<String, List<LibraryChapter>> =
+        if (libraryIds.isEmpty()) {
+            emptyMap()
+        } else {
+            ServerLibraryChaptersTable
+                .selectAll()
+                .where { ServerLibraryChaptersTable.libraryId inList libraryIds }
+                .orderBy(ServerLibraryChaptersTable.libraryId to SortOrder.ASC, ServerLibraryChaptersTable.position to SortOrder.ASC)
+                .groupBy({ it[ServerLibraryChaptersTable.libraryId] }, ::domain)
+        }
+
+    /** Replaces the list of [libraryId] with [details] as a baseline seen at [at]. */
+    fun baseline(
+        libraryId: String,
+        details: MangaDetails,
+        at: Long,
+    ): List<LibraryChapter> {
+        ServerLibraryChaptersTable.deleteWhere { ServerLibraryChaptersTable.libraryId eq libraryId }
+        val merged = ChapterListBusinessService.merge(emptyList(), details.chapters, details.manga.title, at, baseline = true)
+        write(libraryId, merged.chapters)
+        return merged.chapters
+    }
+
+    /**
+     * Merges [details] into the list of [libraryId] at [now]. A work without a durable list yet
+     * first takes [stored] as its baseline. Returns the discovery, or null when nothing new appeared.
+     */
+    fun merge(
+        libraryId: String,
+        stored: MangaDetails,
+        details: MangaDetails,
+        now: Long,
+        origin: DiscoveryOrigin,
+        runId: String?,
+    ): ChapterDiscovery? {
+        val previous =
+            load(libraryId).ifEmpty {
+                ChapterListBusinessService.merge(emptyList(), stored.chapters, stored.manga.title, now, baseline = true).chapters
+            }
+        val merged = ChapterListBusinessService.merge(previous, details.chapters, details.manga.title, now)
+        write(libraryId, merged.chapters)
+        val advances = merged.discovered.mapTo(mutableSetOf()) { it.reference.id } + merged.reposts.values
+        if (advances.isNotEmpty()) {
+            recordUpdates(libraryId, merged.chapters.filter { it.id in advances }, now)
+            updates?.changed(libraryId)
+        }
+        if (merged.discovered.isEmpty()) return null
+        val discovery = ChapterDiscovery(newId(), libraryId, origin, runId, now, merged.discovered)
+        ChapterDiscoveriesTable.insert {
+            it[discoveryId] = discovery.id
+            it[ChapterDiscoveriesTable.libraryId] = libraryId
+            it[ChapterDiscoveriesTable.origin] = origin.name
+            it[ChapterDiscoveriesTable.runId] = runId
+            it[discoveredAt] = now
+            it[automationState] = PENDING
+        }
+        ChapterDiscoveryItemsTable.batchInsert(discovery.chapters, shouldReturnGeneratedValues = false) { chapter ->
+            this[ChapterDiscoveryItemsTable.discoveryId] = discovery.id
+            this[ChapterDiscoveryItemsTable.chapterId] = chapter.reference.id
+            this[ChapterDiscoveryItemsTable.name] = chapter.name
+            this[ChapterDiscoveryItemsTable.number] = chapter.number
+            this[ChapterDiscoveryItemsTable.numberCanonical] = chapter.canonicalNumber?.text
+            this[ChapterDiscoveryItemsTable.outcome] = null
+            this[ChapterDiscoveryItemsTable.jobId] = null
+        }
+        DomainEventsTable.insert {
+            it[eventId] = newId()
+            it[kind] = "chapters.discovered"
+            it[subjectKey] = discovery.id
+            it[DomainEventsTable.libraryId] = libraryId
+            it[payloadJson] = CatalogJson.encode(mapOf("discoveryId" to discovery.id))
+            it[createdAt] = now
+            it[dispatched] = 0
+        }
+        return discovery
+    }
+
+    private fun recordUpdates(
+        work: String,
+        chapters: List<LibraryChapter>,
+        at: Long,
+    ) {
+        val updates = ChapterUpdateItemsTable
+        for (chapter in chapters.distinctBy { it.key }) {
+            updates.upsert(updates.libraryId, updates.chapterKey) {
+                it[libraryId] = work
+                it[chapterKey] = checkNotNull(chapter.key)
+                it[chapterId] = chapter.id
+                it[recordedAt] = at
+            }
+        }
+    }
+
+    /**
+     * Writes every chapter of [list] at its position; chapters already stored keep their row. The
+     * downloaded chapters of the work without a key take the key the list now gives them.
+     */
+    private fun write(
+        libraryId: String,
+        list: List<LibraryChapter>,
+    ) {
+        val existing =
+            ServerLibraryChaptersTable
+                .selectAll()
+                .where { ServerLibraryChaptersTable.libraryId eq libraryId }
+                .associate { it[ServerLibraryChaptersTable.chapterId] to it[ServerLibraryChaptersTable.id] }
+        list.forEachIndexed { position, chapter ->
+            val key = checkNotNull(chapter.key) { "A stored chapter always has a key" }
+            val row = existing[chapter.id]
+            if (row == null) {
+                ServerLibraryChaptersTable.insert {
+                    it[ServerLibraryChaptersTable.libraryId] = libraryId
+                    it[chapterId] = chapter.id
+                    it[chapterJson] = CatalogJson.encodeChapter(chapter.chapter)
+                    it[numberCanonical] = chapter.chapter.canonicalNumber?.text
+                    it[ServerLibraryChaptersTable.position] = position
+                    it[firstSeenAt] = chapter.firstSeenAt
+                    it[lastSeenAt] = chapter.lastSeenAt
+                    it[availableAtSource] = chapter.availableAtSource.bit()
+                    it[supersededBy] = chapter.supersededBy
+                    it[chapterKey] = key
+                }
+            } else {
+                ServerLibraryChaptersTable.update({ ServerLibraryChaptersTable.id eq row }) {
+                    it[chapterJson] = CatalogJson.encodeChapter(chapter.chapter)
+                    it[numberCanonical] = chapter.chapter.canonicalNumber?.text
+                    it[ServerLibraryChaptersTable.position] = position
+                    it[firstSeenAt] = chapter.firstSeenAt
+                    it[lastSeenAt] = chapter.lastSeenAt
+                    it[availableAtSource] = chapter.availableAtSource.bit()
+                    it[supersededBy] = chapter.supersededBy
+                    it[chapterKey] = key
+                }
+            }
+        }
+        DownloadedChapterRecords.key(libraryId)
+    }
+
+    private fun domain(row: ResultRow): LibraryChapter {
+        val chapter = CatalogJson.chapter(row[ServerLibraryChaptersTable.chapterJson])
+        return LibraryChapter(
+            chapter.withCanonicalNumber(ChapterNumber.parseCanonical(row[ServerLibraryChaptersTable.numberCanonical])),
+            row[ServerLibraryChaptersTable.firstSeenAt],
+            row[ServerLibraryChaptersTable.lastSeenAt],
+            row[ServerLibraryChaptersTable.availableAtSource] == 1,
+            row[ServerLibraryChaptersTable.supersededBy],
+            row[ServerLibraryChaptersTable.chapterKey],
+        )
+    }
+
+    private companion object {
+        const val PENDING = "PENDING"
+    }
+}

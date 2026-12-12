@@ -1,0 +1,16 @@
+<configuration>
+  <!-- Console logging of the backend; credentials, query strings and payloads are never logged. -->
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %5level [%thread] %logger{36}%replace( [%X{process}]){' \[\]', ''} : %msg%n</pattern>
+    </encoder>
+  </appender>
+  <logger name="io.ktor" level="WARN"/>
+  <logger name="Exposed" level="WARN"/>
+  <logger name="org.jetbrains.exposed" level="WARN"/>
+  <logger name="com.zaxxer.hikari" level="WARN"/>
+  <logger name="org.flywaydb" level="WARN"/>
+  <root level="INFO">
+    <appender-ref ref="CONSOLE"/>
+  </root>
+</configuration>

@@ -1,0 +1,15 @@
+export { FileDistributionCredentialStore } from './infrastructure/distribution/file-distribution-credential-store.js';
+export { validateDistributionHeaders } from './domain/services/distribution-headers.js';
+export type { DistributionCredentialStore } from './application/stores/distribution-credential-store.js';
+export type { DistributionHeader } from './domain/models/distribution/distribution-header.js';
+export { DistributionClient } from './infrastructure/distribution/distribution-client.js';
+export type { DistributionOptions } from './infrastructure/distribution/distribution-options.js';
+export { InstalledSourceCatalog } from './infrastructure/packages/installed-source-catalog.js';
+export { FilePackageJournalStorage } from './infrastructure/packages/file-package-journal-storage.js';
+export { LocalSourcePackageStore } from './infrastructure/packages/local-source-package-store.js';
+export { SourcePackageStore } from './infrastructure/packages/source-package-store.js';
+export type { BundledDependency } from './domain/models/publication/bundled-dependency.js';
+export { dependencyNotices, dependencyNoticesPath } from './domain/services/dependency-notices.js';
+export type { SourceBundle } from './infrastructure/publication/source-bundle.js';
+export type { SourceBundleOptions } from './infrastructure/publication/source-bundle-options.js';
+export { bundleSource, sourcePackageArchive } from './infrastructure/publication/source-bundling.js';

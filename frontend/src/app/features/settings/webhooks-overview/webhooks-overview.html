@@ -1,0 +1,43 @@
+<p class="muted mb-4">{{ 'webhooks.overviewDescription' | translate }}</p>
+@if (error()) {
+  <div class="notice error" role="alert">
+    {{ error() | translate }}
+    <button type="button" class="text-button ml-2" (click)="load()">{{ 'categories.retry' | translate }}</button>
+  </div>
+}
+<app-settings-section headingId="webhook-overview-title" [heading]="'webhooks.overviewTitle' | translate">
+  <ul class="overview">
+    @for (item of webhooks(); track item.webhook.id) {
+      <li class="grid gap-1">
+        <div class="flex flex-wrap items-baseline gap-2">
+          <strong>{{ item.webhook.name }}</strong>
+          <span class="muted text-sm">{{ 'webhooks.ownedBy' | translate: { owner: item.owner } }}</span>
+          @if (!item.webhook.enabled) {
+            <span class="muted text-sm">{{ 'webhooks.disabled' | translate }}</span>
+          }
+        </div>
+        <span class="break-all text-sm">{{ item.webhook.method }} {{ item.webhook.url }}</span>
+        <span class="muted text-sm">
+          @for (event of item.webhook.events; track event; let last = $last) {
+            {{ 'webhooks.event.' + event | translate }}{{ last ? '' : ', ' }}
+          }
+        </span>
+        @if (item.webhook.headerNames.length) {
+          <span class="muted text-sm">{{ 'webhooks.headerNames' | translate: { names: item.webhook.headerNames.join(', ') } }}</span>
+        }
+        @if (item.lastState; as state) {
+          <span class="muted text-sm"
+            >{{
+              'webhooks.lastDelivery'
+                | translate: { state: ('webhooks.state.' + state | translate), date: (item.lastAt | uiDate: 'dateTime') }
+            }}
+          </span>
+        }
+      </li>
+    } @empty {
+      @if (loaded()) {
+        <li class="muted">{{ 'webhooks.overviewEmpty' | translate }}</li>
+      }
+    }
+  </ul>
+</app-settings-section>

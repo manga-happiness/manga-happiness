@@ -1,0 +1,155 @@
+<p-dialog
+  [visible]="true"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [closable]="!saving()"
+  [closeOnEscape]="!saving()"
+  [closeAriaLabel]="'library.bulk.cancel' | translate"
+  [header]="'library.bulk.title' | translate"
+  [style]="{ width: 'min(38rem, 94vw)', height: 'min(36rem, 90dvh)' }"
+  [contentStyle]="{ display: 'flex', flexDirection: 'column', minHeight: '0', overflow: 'visible' }"
+  (visibleChange)="$event || close()"
+>
+  <div class="grid shrink-0 gap-3 pb-3">
+    <app-library-search-field inputId="server-work-query" [maxLength]="200" [value]="filters().query" (valueChange)="search($event)" />
+    <app-chapter-status-filter [selected]="filters().statuses" (selectedChange)="filterStatuses($event)" />
+    <app-nsfw-toggle [labelled]="false" [hide]="filters().hideNsfw" (hideChange)="filterNsfw($event)" />
+    <app-category-multi-select
+      [categories]="categories()"
+      [label]="'library.filterServerCategories'"
+      [uncategorized]="true"
+      [selected]="filters().categoryIds"
+      (selectedChange)="filter($event)"
+    />
+  </div>
+  <div #resultArea class="library-bulk-results min-h-0 flex-1 overflow-y-auto overscroll-contain">
+    @if (loadError(); as reason) {
+      <div class="notice error mt-4" role="alert">
+        {{ reason | translate }}
+        <button type="button" class="text-button ml-2" (click)="retry()">{{ 'library.retry' | translate }}</button>
+      </div>
+    } @else {
+      @if (loading()) {
+        <span role="status" class="sr-only">{{ 'library.loading' | translate }}</span>
+      }
+      <p-table
+        [value]="rows()"
+        dataKey="libraryId"
+        [selectionPageOnly]="true"
+        [selection]="selected()"
+        (selectionChange)="setVisibleSelection($event)"
+        size="small"
+        [tableStyle]="{ tableLayout: 'fixed' }"
+        [pt]="{ table: { 'aria-label': ('library.bulk.results' | translate) } }"
+        [attr.aria-busy]="loading()"
+      >
+        <ng-template #header>
+          <tr>
+            <th scope="col" class="w-12">
+              <p-tableHeaderCheckbox [ariaLabel]="'library.bulk.selectPage' | translate" [disabled]="loading() || saving()" />
+            </th>
+            <th scope="col">{{ 'library.bulk.work' | translate }}</th>
+            <th scope="col" class="w-14">
+              <span class="sr-only">{{ 'library.bulk.openDetails' | translate }}</span>
+            </th>
+          </tr>
+        </ng-template>
+        <ng-template #body let-work>
+          @if (loading()) {
+            <tr class="library-bulk-skeleton" aria-hidden="true">
+              <td><p-skeleton width="1rem" height="1rem" /></td>
+              <td>
+                <div class="flex items-center gap-3">
+                  <p-skeleton width="2.5rem" height="3.5rem" />
+                  <div class="grid w-2/3 gap-2">
+                    <p-skeleton width="85%" height="0.875rem" />
+                    <p-skeleton width="45%" height="0.75rem" />
+                  </div>
+                </div>
+              </td>
+              <td><p-skeleton width="1.75rem" height="1.75rem" /></td>
+            </tr>
+          } @else {
+            <tr class="bulk-work-row relative" [class.bulk-work-selectable]="!saving()">
+              <td>
+                <input
+                  #choice
+                  type="checkbox"
+                  class="relative z-10"
+                  [id]="'bulk-work-' + work.libraryId"
+                  [attr.aria-label]="work.title"
+                  [disabled]="saving()"
+                  [checked]="selectedIds().has(work.libraryId)"
+                  (change)="toggle(work, choice.checked)"
+                />
+              </td>
+              <td>
+                <label class="bulk-work-label flex items-center gap-3" [for]="'bulk-work-' + work.libraryId">
+                  <span class="bulk-work-cover relative block h-14 w-10 shrink-0 overflow-hidden rounded">
+                    <app-manga-cover [url]="work.coverUrl" [title]="work.title" />
+                  </span>
+                  <span class="grid min-w-0 gap-1">
+                    <span class="bulk-work-title font-medium break-words">{{ work.title }}</span>
+                    <span class="muted text-sm">{{
+                      work.sourceId === 'unknown' ? ('migration.unknownSource' | translate) : availability.sourceName(work.sourceId)
+                    }}</span>
+                  </span>
+                </label>
+              </td>
+              <td>
+                <a
+                  class="bulk-work-open relative z-10 grid size-9 place-items-center rounded"
+                  [routerLink]="route(work.sourceId, work.libraryId)"
+                  target="_blank"
+                  rel="noopener"
+                  [attr.aria-label]="'library.bulk.details' | translate: { title: work.title }"
+                  [title]="'library.bulk.openDetails' | translate"
+                >
+                  <svg lucideExternalLink class="size-4" aria-hidden="true"></svg>
+                </a>
+              </td>
+            </tr>
+          }
+        </ng-template>
+        <ng-template #emptymessage>
+          <tr>
+            <td colspan="3">
+              @if (emptyServer()) {
+                <div class="grid justify-items-start gap-3 py-3">
+                  <p class="muted m-0">{{ 'library.bulk.serverEmpty' | translate }}</p>
+                  <a class="button primary" routerLink="/sources/search">{{ 'search.text02' | translate }}</a>
+                </div>
+              } @else {
+                <p class="muted m-0 py-3">{{ (hasFilters() ? 'library.bulk.empty' : 'library.bulk.noAvailable') | translate }}</p>
+              }
+            </td>
+          </tr>
+        </ng-template>
+      </p-table>
+    }
+  </div>
+  <app-library-pagination
+    class="shrink-0"
+    [label]="'library.bulk.pagination'"
+    [page]="filters().page"
+    [hasMore]="results()?.hasMore ?? false"
+    [busy]="loading() || saving()"
+    [nextDisabled]="!!loadError()"
+    (pageChange)="turn($event)"
+  />
+  @if (submitError(); as reason) {
+    <div class="notice error mt-4 shrink-0" role="alert">{{ reason | translate }}</div>
+  }
+  <ng-template #footer>
+    <p-button severity="secondary" [label]="'library.bulk.cancel' | translate" [disabled]="saving()" (onClick)="close()" />
+    <p-button
+      [label]="'library.bulk.add' | translate: { qty: selected().length }"
+      [disabled]="!selected().length || saving()"
+      [loading]="saving()"
+      (onClick)="add()"
+    >
+      <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg></ng-template>
+    </p-button>
+  </ng-template>
+</p-dialog>

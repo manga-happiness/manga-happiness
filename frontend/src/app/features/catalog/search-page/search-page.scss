@@ -1,0 +1,65 @@
+@use 'breakpoints' as bp;
+
+.search-panel {
+  padding: 24px;
+}
+.search-controls {
+  display: flex;
+  gap: 17px;
+  align-items: flex-end;
+}
+.search-controls .field {
+  margin: 0;
+  min-width: 160px;
+}
+.search-controls .query-field {
+  flex: 1;
+}
+.filters {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid #edf1e6;
+}
+.filters .field {
+  min-width: 170px;
+  margin-bottom: 0;
+}
+.results-heading {
+  margin-top: 31px;
+}
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 30px;
+  margin-top: 30px;
+  font-size: 11px;
+  color: #7f8b75;
+}
+@media (max-width: bp.$mobile) {
+  // Shared `.panel` padding wins on mobile, as before the component split.
+  .search-panel {
+    padding: 20px;
+  }
+  .search-controls {
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  .search-controls .field {
+    min-width: 100%;
+    flex: 1;
+  }
+  .search-controls .query-field {
+    min-width: 100%;
+  }
+  .filters {
+    gap: 12px;
+  }
+  .filters .field {
+    min-width: 140px;
+    flex: 1;
+  }
+}

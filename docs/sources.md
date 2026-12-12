@@ -1,0 +1,39 @@
+# Sources
+
+A source is a small package that knows how to search one site and read its works. Manga Happiness ships with no sources and no repository: administrators add the repositories they trust and install the sources they want, one by one.
+
+> [!CAUTION]
+> Sources run code on your server, with network access and access to the sessions of other sources. There are no per-source permissions. Install only from repositories whose maintainers you trust.
+
+## Add a repository
+
+1. Open **Sources > Repositories** and choose **Add repository**.
+2. Paste the address of the repository index (an `index.json` URL) and, for a private repository, the HTTP headers it needs, such as `Authorization`.
+3. Save. Adding a repository installs nothing.
+
+The sources of the project are published at:
+
+```text
+https://raw.githubusercontent.com/manga-happiness/extensions/master/index.json
+```
+
+Their code is in [manga-happiness/extensions-source](https://github.com/manga-happiness/extensions-source). Any other repository that follows the same format works the same way; no repository is official or added by default.
+
+Header values are kept encrypted with `MANGA_SECRETS_KEY` and sent only to the repository's own origin.
+
+## Install and update sources
+
+- **Sources > Sources** lists what the registered repositories offer. Choose **Install source** on the ones you want.
+- When a repository publishes a newer version, the installed source shows **Update to** that version. Updating keeps the library, downloads and reading progress.
+- Opening the list of new sources reads every repository index again. Administrators can also schedule that refresh in **Server settings > Catalog and repositories**; it never installs or updates a source by itself.
+- Each source may have its own preferences and, in **Server settings > Proxies**, its own outbound proxy.
+
+Removing a repository keeps the sources already installed from it. Uninstalling a source ends its work in progress; its downloaded chapters stay on disk and readable.
+
+## Search and read
+
+Curators and administrators search one source or all of them in **Search sources**, open a work and add it to the **Server library**, where readers find it. Chapters are read from their download or, without one, online through the source. When a site asks for a verification that FlareSolverr cannot solve, it appears in **Verifications**, where a curator solves it in a remote browser.
+
+## Writing your own sources
+
+See the [extensions-source repository](https://github.com/manga-happiness/extensions-source) for the SDK, the package format and the publishing workflow.

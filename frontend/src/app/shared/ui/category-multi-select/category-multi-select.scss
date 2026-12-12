@@ -1,0 +1,24 @@
+.compact-control {
+  height: var(--work-control-height, 44px);
+  align-items: center;
+  font-size: 0.875rem;
+  --p-multiselect-placeholder-color: var(--p-multiselect-color);
+}
+
+.compact-selection {
+  display: block;
+  line-height: 1rem;
+}
+
+.compact-selection-summary {
+  display: flex;
+  gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.compact-selection-names {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

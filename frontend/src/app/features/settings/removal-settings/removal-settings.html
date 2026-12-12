@@ -1,0 +1,106 @@
+<app-settings-section
+  headingId="removal-settings-title"
+  [heading]="'automaticRemoval.title' | translate"
+  [description]="'automaticRemoval.description' | translate"
+>
+  @if (value(); as settings) {
+    @if (settings.disabledReason === 'USER_LIST_EMPTY') {
+      <p class="notice" role="status">{{ 'automaticRemoval.listEmptied' | translate }}</p>
+    }
+    <div class="mt-4 grid gap-3">
+      <div class="flex items-start gap-3">
+        <p-toggleswitch
+          [ngModelOptions]="{ standalone: true }"
+          inputId="remove-marked"
+          [ngModel]="settings.afterMarkedRead"
+          [disabled]="disabled()"
+          (onChange)="change({ afterMarkedRead: $event.checked })"
+        />
+        <label for="remove-marked">
+          <strong>{{ 'automaticRemoval.afterMarkedRead' | translate }}</strong>
+          <small class="muted block">{{ 'automaticRemoval.afterMarkedReadHint' | translate }}</small>
+        </label>
+      </div>
+
+      <div class="field">
+        <label for="remove-after-reading">{{ 'automaticRemoval.afterReading' | translate }}</label>
+        <select
+          id="remove-after-reading"
+          name="afterReading"
+          [disabled]="disabled()"
+          [ngModel]="settings.afterReading"
+          (ngModelChange)="chooseMode($event)"
+        >
+          <option value="DISABLED">{{ 'automaticRemoval.mode.DISABLED' | translate }}</option>
+          <option value="USERS">{{ 'automaticRemoval.mode.USERS' | translate }}</option>
+        </select>
+      </div>
+      @if (settings.afterReading === 'USERS') {
+        <div class="field">
+          <label for="remove-offset">{{ 'automaticRemoval.offset' | translate }}</label>
+          <select
+            id="remove-offset"
+            name="offset"
+            [disabled]="disabled()"
+            [ngModel]="settings.offset"
+            (ngModelChange)="change({ offset: +$event })"
+          >
+            @for (offset of offsets; track offset) {
+              <option [ngValue]="offset">{{ 'automaticRemoval.position.' + offset | translate }}</option>
+            }
+          </select>
+        </div>
+        <fieldset class="grid gap-2">
+          <legend class="text-sm font-semibold">{{ 'automaticRemoval.users' | translate }}</legend>
+          <small class="muted">{{ 'automaticRemoval.usersHint' | translate }}</small>
+          @for (user of settings.candidates; track user.id) {
+            <label class="flex items-center gap-2">
+              <input type="checkbox" [checked]="settings.users.includes(user.id)" [disabled]="disabled()" (change)="toggleUser(user.id)" />
+              <span>{{ user.username }}</span>
+              @if (user.disabled) {
+                <small class="muted">{{ 'automaticRemoval.userDisabled' | translate }}</small>
+              }
+            </label>
+          }
+          @if (!valid()) {
+            <small class="field-error" role="alert">{{ 'automaticRemoval.usersRequired' | translate }}</small>
+          }
+        </fieldset>
+      }
+
+      <div class="flex items-start gap-3">
+        <p-toggleswitch
+          [ngModelOptions]="{ standalone: true }"
+          inputId="tracker-may-remove"
+          [ngModel]="settings.trackerMayRemove"
+          [disabled]="disabled()"
+          (onChange)="change({ trackerMayRemove: $event.checked })"
+        />
+        <label for="tracker-may-remove">
+          <strong>{{ 'automaticRemoval.trackerMayRemove' | translate }}</strong>
+          <small class="muted block">{{ 'automaticRemoval.trackerMayRemoveHint' | translate }}</small>
+        </label>
+      </div>
+      <div class="flex items-start gap-3">
+        <p-toggleswitch
+          [ngModelOptions]="{ standalone: true }"
+          inputId="remove-unavailable"
+          [ngModel]="settings.removeUnavailable"
+          [disabled]="disabled()"
+          (onChange)="change({ removeUnavailable: $event.checked })"
+        />
+        <label for="remove-unavailable">
+          <strong>{{ 'automaticRemoval.removeUnavailable' | translate }}</strong>
+          <small class="muted block">{{ 'automaticRemoval.removeUnavailableHint' | translate }}</small>
+        </label>
+      </div>
+    </div>
+    <h3 class="mt-4 text-base">{{ 'automaticRemoval.ruleTitle' | translate }}</h3>
+    <app-category-rule-editor
+      [categories]="categories.categories()"
+      [disabled]="disabled()"
+      [rule]="settings.rule"
+      (ruleChange)="change({ rule: $event })"
+    />
+  }
+</app-settings-section>

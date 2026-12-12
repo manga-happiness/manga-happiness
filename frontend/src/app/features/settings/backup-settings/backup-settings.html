@@ -1,0 +1,329 @@
+<div class="backup-tab">
+  @if (state.loadError()) {
+    <div role="alert" class="notice error">
+      {{ state.loadError() | translate }}
+      <button type="button" class="text-button" (click)="state.load()">{{ 'backups.retry' | translate }}</button>
+    </div>
+  }
+  @if (state.notice(); as notice) {
+    <p
+      [attr.role]="notice.kind === 'error' ? 'alert' : 'status'"
+      class="notice"
+      [class.error]="notice.kind === 'error'"
+      [class.success]="notice.kind === 'success'"
+    >
+      {{ notice.key | translate }}
+    </p>
+  }
+  <nav class="backup-section-links mb-4 flex flex-wrap gap-x-4 gap-y-2" [attr.aria-label]="'backups.sections.navigation' | translate">
+    <a class="text-button" [routerLink]="[]" [queryParams]="{ page: 'backup' }" fragment="manual">{{
+      'backups.sections.manual' | translate
+    }}</a>
+    <a class="text-button" [routerLink]="[]" [queryParams]="{ page: 'backup' }" fragment="automatic">{{
+      'backups.sections.automatic' | translate
+    }}</a>
+    <a class="text-button" [routerLink]="[]" [queryParams]="{ page: 'backup' }" fragment="restore">{{
+      'backups.sections.restore' | translate
+    }}</a>
+  </nav>
+  @if (!overview() && !state.loadError()) {
+    <p class="muted" role="status">{{ 'backups.loading' | translate }}</p>
+  }
+  <div class="grid gap-5">
+    <div id="manual" tabindex="-1" class="min-w-0 scroll-mt-4">
+      @if (overview(); as overview) {
+        <div class="sections">
+          <app-settings-section
+            headingId="backup-create-title"
+            [heading]="'backups.create.title' | translate"
+            [description]="'backups.create.help' | translate"
+          >
+            <form novalidate (ngSubmit)="create()">
+              <fieldset class="group-list">
+                <legend>{{ 'backups.groupsLegend' | translate }}</legend>
+                @for (group of groups(); track group.id) {
+                  <label class="group-option">
+                    <input
+                      type="checkbox"
+                      [checked]="checked(manual(), group)"
+                      [disabled]="blocked(manual(), group) || !!busy()"
+                      (change)="toggleManual(group.id, $any($event.target).checked)"
+                    />
+                    <span>
+                      <strong>{{ 'backups.groups.' + group.id | translate }}</strong>
+                      <small class="block text-muted">{{ 'backups.groupHelp.' + group.id | translate }}</small>
+                    </span>
+                  </label>
+                }
+              </fieldset>
+              <div class="mt-5 max-w-md">
+                <app-password-field
+                  inputId="manual-backup-password"
+                  [label]="'backups.manual.password'"
+                  autocomplete="new-password"
+                  [feedback]="true"
+                  [disabled]="!!busy()"
+                  [value]="manualPassword()"
+                  (valueChange)="manualPassword.set($event)"
+                />
+                <p class="mt-2 text-sm text-muted">{{ 'backups.manual.passwordHelp' | translate }}</p>
+              </div>
+              @if (secretsReadable()) {
+                <p role="status" class="inline-warning">{{ 'backups.secretsWithoutPassword' | translate }}</p>
+              }
+              <div class="form-bottom">
+                <p-button
+                  type="submit"
+                  [label]="'backups.create.action' | translate"
+                  [loading]="busy() === 'create'"
+                  [disabled]="!!busy() || !manual().length"
+                >
+                  <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+                </p-button>
+              </div>
+            </form>
+          </app-settings-section>
+
+          <app-settings-section
+            headingId="backup-manual-list-title"
+            [heading]="'backups.manual.list' | translate"
+            [description]="'backups.manual.listHelp' | translate"
+          >
+            <ng-container [ngTemplateOutlet]="backupList" [ngTemplateOutletContext]="{ $implicit: manualBackups() }" />
+          </app-settings-section>
+        </div>
+      }
+    </div>
+    <div id="automatic" tabindex="-1" class="min-w-0 scroll-mt-4">
+      @if (overview(); as overview) {
+        @if (schedule(); as draft) {
+          <div class="sections">
+            <app-settings-section
+              headingId="backup-schedule-title"
+              [heading]="'backups.schedule.title' | translate"
+              [description]="'backups.schedule.help' | translate"
+            >
+              @if (overview.settings.disabledReason) {
+                <p role="alert" class="notice error">{{ 'backups.schedule.disabled.' + overview.settings.disabledReason | translate }}</p>
+              }
+              @if (overview.lastFailure; as failure) {
+                <p role="status" class="inline-warning">
+                  {{
+                    'backups.schedule.lastFailure'
+                      | translate: { date: (failure.at | uiDate: 'dateTime'), reason: ('backups.errors.' + failure.code | translate) }
+                  }}
+                </p>
+              }
+              <form class="settings-form" novalidate>
+                <label class="toggle-row">
+                  <span>
+                    <strong>{{ 'backups.schedule.enabled' | translate }}</strong>
+                    @if (overview.settings.nextRunAt) {
+                      <small>{{ 'backups.schedule.next' | translate: { date: (overview.settings.nextRunAt | uiDate: 'dateTime') } }}</small>
+                    }
+                  </span>
+                  <input
+                    name="scheduleEnabled"
+                    type="checkbox"
+                    class="switch"
+                    [disabled]="!!busy()"
+                    [ngModel]="draft.enabled"
+                    (ngModelChange)="editSchedule({ enabled: $event })"
+                  />
+                </label>
+                <div class="form-grid">
+                  <div class="field">
+                    <label for="backup-interval">{{ 'backups.schedule.interval' | translate }}</label>
+                    <input
+                      id="backup-interval"
+                      name="intervalHours"
+                      type="number"
+                      step="1"
+                      required
+                      [min]="intervalRange.min"
+                      [max]="intervalRange.max"
+                      aria-describedby="backup-interval-hint"
+                      [ngModel]="draft.intervalHours"
+                      (ngModelChange)="editSchedule({ intervalHours: $event })"
+                    />
+                    <small id="backup-interval-hint">{{ 'backups.schedule.intervalRange' | translate: intervalRange }}</small>
+                  </div>
+                  <div class="field">
+                    <label for="backup-retention">{{ 'backups.schedule.retention' | translate }}</label>
+                    <input
+                      id="backup-retention"
+                      name="retention"
+                      type="number"
+                      step="1"
+                      required
+                      [min]="retentionRange.min"
+                      [max]="retentionRange.max"
+                      aria-describedby="backup-retention-hint"
+                      [ngModel]="draft.retention"
+                      (ngModelChange)="editSchedule({ retention: $event })"
+                    />
+                    <small id="backup-retention-hint">{{ 'backups.schedule.retentionHelp' | translate: retentionRange }}</small>
+                  </div>
+                </div>
+                <fieldset class="group-list">
+                  <legend>{{ 'backups.schedule.groups' | translate }}</legend>
+                  @for (group of groups(); track group.id) {
+                    <label class="group-option">
+                      <input
+                        type="checkbox"
+                        [checked]="checked(draft.groups, group)"
+                        [disabled]="blocked(draft.groups, group) || !!busy()"
+                        (change)="toggleScheduled(group.id, $any($event.target).checked)"
+                      />
+                      <span>{{ 'backups.groups.' + group.id | translate }}</span>
+                    </label>
+                  }
+                </fieldset>
+                <label class="toggle-row">
+                  <span>
+                    <strong>{{ 'backups.schedule.usePassword' | translate }}</strong>
+                    <small>
+                      {{ (overview.passwordSet ? 'backups.schedule.usePasswordHelp' : 'backups.schedule.usePasswordMissing') | translate }}
+                    </small>
+                  </span>
+                  <input
+                    name="usePassword"
+                    type="checkbox"
+                    class="switch"
+                    [disabled]="!!busy()"
+                    [ngModel]="draft.usePassword"
+                    (ngModelChange)="editSchedule({ usePassword: $event })"
+                  />
+                </label>
+                @if (scheduleSecretsReadable()) {
+                  <p role="status" class="inline-warning">{{ 'backups.secretsWithoutPassword' | translate }}</p>
+                }
+                @if (!scheduleValid()) {
+                  <p role="alert" class="notice error">{{ 'backups.schedule.invalid' | translate }}</p>
+                }
+                <div class="form-bottom"></div>
+              </form>
+            </app-settings-section>
+
+            <app-settings-section
+              headingId="backup-schedule-password-title"
+              [heading]="'backups.schedule.passwordTitle' | translate"
+              [description]="'backups.schedule.passwordHelp' | translate"
+            >
+              <p-tag
+                [severity]="overview.passwordSet ? 'success' : 'secondary'"
+                [value]="(overview.passwordSet ? 'backups.password.set' : 'backups.password.notSet') | translate"
+              />
+              <form class="mt-3 max-w-md" novalidate>
+                <app-password-field
+                  inputId="schedule-backup-password"
+                  [label]="overview.passwordSet ? 'backups.schedule.passwordChange' : 'backups.schedule.passwordLabel'"
+                  autocomplete="new-password"
+                  [feedback]="true"
+                  [disabled]="!!busy() || removePassword()"
+                  [value]="schedulePassword()"
+                  (valueChange)="schedulePassword.set($event)"
+                />
+                <p class="mt-2 text-sm text-muted">{{ 'backups.password.noRecovery' | translate }}</p>
+                @if (removePassword()) {
+                  <p role="status" class="notice">{{ 'backups.schedule.removePending' | translate }}</p>
+                }
+                @if (scheduleError()) {
+                  <p role="alert" class="notice error">{{ scheduleError() | translate }}</p>
+                }
+                <div class="mt-3 flex flex-wrap gap-3">
+                  @if (overview.passwordSet) {
+                    <p-button
+                      severity="danger"
+                      [outlined]="true"
+                      [label]="(removePassword() ? 'backups.cancel' : 'backups.schedule.removePassword') | translate"
+                      [disabled]="!!busy()"
+                      (onClick)="removeSchedulePassword()"
+                    />
+                  }
+                </div>
+              </form>
+            </app-settings-section>
+
+            <app-settings-section
+              headingId="backup-automatic-list-title"
+              [heading]="'backups.schedule.list' | translate"
+              [description]="'backups.schedule.listHelp' | translate"
+            >
+              <ng-container [ngTemplateOutlet]="backupList" [ngTemplateOutletContext]="{ $implicit: automaticBackups() }" />
+            </app-settings-section>
+          </div>
+        }
+      }
+    </div>
+    <div id="restore" tabindex="-1" class="min-w-0 scroll-mt-4">
+      @if (overview(); as overview) {
+        <div class="sections">
+          <app-settings-section
+            headingId="backup-restore-title"
+            [heading]="'backups.restore.title' | translate"
+            [description]="'backups.restore.help' | translate"
+          >
+            <a class="button primary mt-4 inline-flex" routerLink="/restore">{{ 'backups.restoreLink' | translate }}</a>
+          </app-settings-section>
+        </div>
+      }
+    </div>
+  </div>
+</div>
+
+<ng-template #backupList let-backups>
+  <div class="table-wrap mt-3">
+    <table>
+      <caption class="sr-only">
+        {{
+          'backups.list.caption' | translate
+        }}
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">{{ 'backups.list.date' | translate }}</th>
+          <th scope="col">{{ 'backups.list.groups' | translate }}</th>
+          <th scope="col">{{ 'backups.list.size' | translate }}</th>
+          <th scope="col">{{ 'backups.list.password' | translate }}</th>
+          <th scope="col">{{ 'backups.list.actions' | translate }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (backup of backups; track backup.id) {
+          <tr>
+            <td>{{ backup.createdAt | uiDate: 'dateTime' }}</td>
+            <td class="text-sm">
+              @for (key of groupNames(backup.groups); track key; let last = $last) {
+                {{ key | translate }}{{ last ? '' : ', ' }}
+              }
+            </td>
+            <td>{{ backup.bytes | uiBytes }}</td>
+            <td>{{ (backup.encrypted ? 'backups.list.encrypted' : 'backups.list.notEncrypted') | translate }}</td>
+            <td>
+              <div class="flex flex-wrap gap-2">
+                <a class="inline-link inline-flex items-center gap-1" [href]="download(backup)" download>
+                  <svg lucideDownload class="size-4" aria-hidden="true"></svg>
+                  <span>{{ 'backups.list.download' | translate }}</span>
+                </a>
+                <button
+                  type="button"
+                  class="text-button danger inline-flex items-center gap-1"
+                  [disabled]="!!busy()"
+                  [attr.aria-label]="'backups.list.removeNamed' | translate: { name: backup.id }"
+                  (click)="remove(backup)"
+                >
+                  <svg lucideTrash2 class="size-4" aria-hidden="true"></svg>{{ 'backups.list.remove' | translate }}
+                </button>
+              </div>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="5" class="muted">{{ 'backups.list.empty' | translate }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</ng-template>

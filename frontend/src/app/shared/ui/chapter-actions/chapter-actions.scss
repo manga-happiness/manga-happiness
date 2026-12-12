@@ -1,0 +1,67 @@
+:host {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Icon-only chapter actions; their names come from aria-label and the tooltip. */
+.chapter-action {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #507246;
+  cursor: pointer;
+}
+.chapter-action:hover:not(:disabled) {
+  border-color: var(--line);
+  background: #edf3e7;
+}
+.chapter-action:focus-visible {
+  outline: 2px solid #507246;
+  outline-offset: 2px;
+}
+.chapter-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.chapter-action.downloaded {
+  color: #2f8a4f;
+}
+.chapter-progress {
+  cursor: default;
+}
+button.chapter-progress:not(:disabled) {
+  cursor: pointer;
+}
+/* Download progress ring: the arc follows the page percentage, or spins while it is unknown. */
+.progress-ring {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: conic-gradient(#507246 var(--progress, 0%), #dfe7d6 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+}
+.progress-ring.indeterminate {
+  animation: progress-spin 1s linear infinite;
+}
+@keyframes progress-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress-ring.indeterminate {
+    animation: none;
+  }
+}

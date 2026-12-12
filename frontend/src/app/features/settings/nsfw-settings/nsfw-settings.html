@@ -1,0 +1,43 @@
+<app-settings-section
+  headingId="nsfw-settings-title"
+  [heading]="'nsfw.settings.title' | translate"
+  [description]="'nsfw.settings.description' | translate"
+>
+  @if (error()) {
+    <div role="alert" class="notice error">
+      {{ error() | translate }}
+      @if (propagate() === null) {
+        <button type="button" class="text-button" (click)="load()">{{ 'nsfw.settings.retry' | translate }}</button>
+      }
+    </div>
+  }
+  @if (propagate() !== null) {
+    <div class="flex items-start gap-3">
+      <p-toggleswitch
+        inputId="propagate-source-nsfw"
+        [ngModelOptions]="{ standalone: true }"
+        [ngModel]="propagate()"
+        [disabled]="busy()"
+        (ngModelChange)="propagate.set($event)"
+      />
+      <div>
+        <label for="propagate-source-nsfw">{{ 'nsfw.settings.propagate' | translate }}</label>
+        <p class="text-[11px] text-muted">{{ 'nsfw.settings.propagateHint' | translate }}</p>
+      </div>
+    </div>
+  }
+</app-settings-section>
+<app-settings-section class="mt-4" headingId="nsfw-settings-bulk-title" [heading]="'settings.navigation.clearNsfw' | translate">
+  <div class="mt-3">
+    <button type="button" class="button subtle danger" [disabled]="busy()" (click)="disableAll()">
+      {{ 'nsfw.settings.disableAll.action' | translate }}
+    </button>
+    <p class="mt-1.5 text-[11px] text-muted">{{ 'nsfw.settings.disableAll.hint' | translate }}</p>
+    @if (bulkError()) {
+      <p role="alert" class="notice error mt-3">{{ bulkError() | translate }}</p>
+    }
+    @if (disabled() !== null) {
+      <p role="status" class="notice success mt-3">{{ 'nsfw.settings.disableAll.done' | translate: { count: disabled() } }}</p>
+    }
+  </div>
+</app-settings-section>

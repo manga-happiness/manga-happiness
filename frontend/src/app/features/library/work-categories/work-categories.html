@@ -1,0 +1,31 @@
+@if (loadError(); as reason) {
+  <div class="notice error" role="alert">
+    {{ reason | translate }}
+    <button type="button" class="text-button ml-2" (click)="load()">{{ 'categories.retry' | translate }}</button>
+  </div>
+} @else if (editable()) {
+  <div [attr.aria-busy]="saving() || !categories().loaded()">
+    <app-category-multi-select
+      [categories]="categories().categories()"
+      [label]="label()"
+      [compact]="true"
+      [disabled]="saving() || !categories().loaded()"
+      [selected]="selection()"
+      (selectedChange)="select($event)"
+      (closed)="save()"
+    />
+    @if (error(); as reason) {
+      <div class="notice error mt-3" role="alert">
+        {{ reason | translate }}
+        <button type="button" class="text-button ml-2" (click)="save()">{{ 'categories.retry' | translate }}</button>
+      </div>
+    }
+  </div>
+} @else if (names().length) {
+  <p class="m-0 flex flex-wrap items-center gap-2">
+    <span class="muted text-sm">{{ label() | translate }}</span>
+    @for (name of names(); track name) {
+      <span class="category-name">{{ name }}</span>
+    }
+  </p>
+}

@@ -1,0 +1,40 @@
+name: manga-happiness-dev
+
+# Backend (Gradle :backend:server:run) and Angular (ng serve) run on the host. The backend starts
+# the runner and its solver with `MANGA_RUNNER_COMMAND` through `docker run -i` of the image built
+# here (`docker compose -f docker-compose-dev.yml build runner`); see CONTRIBUTING.md.
+services:
+  flaresolverr:
+    extends:
+      file: docker-compose-build.yml
+      service: flaresolverr
+
+  # Build-only: never started by `up`; the backend runs it per generation.
+  runner:
+    image: manga-happiness-runner:dev
+    build:
+      context: .
+      dockerfile: infra/runner.Dockerfile
+    profiles: [build]
+
+  # libvips for a backend on the host: `scripts/dev-vips.mjs` (MANGA_VIPS_COMMAND) runs `vips` and
+  # `vipsheader` here with `docker exec -i`, translating the download directory to `/downloads`.
+  vips:
+    image: manga-happiness-vips:dev
+    build:
+      context: .
+      dockerfile: infra/vips-dev.Dockerfile
+    container_name: manga-happiness-dev-vips
+    command: ['sleep', 'infinity']
+    init: true
+    network_mode: none
+    volumes:
+      - ${MANGA_DOWNLOAD_DIRECTORY:-./downloads}:/downloads
+    restart: unless-stopped
+
+networks:
+  private:
+
+volumes:
+  flare-config:
+  runtime:

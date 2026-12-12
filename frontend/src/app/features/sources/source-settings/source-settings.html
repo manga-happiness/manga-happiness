@@ -1,0 +1,131 @@
+<section class="panel source-settings">
+  <div class="list-heading">
+    <div>
+      <p class="eyebrow">{{ 'sources.text14' | translate }}</p>
+      <h2>{{ source().name }}</h2>
+    </div>
+    <button type="button" class="text-button" (click)="closed.emit()">
+      {{ 'sources.text15' | translate }}
+    </button>
+  </div>
+  @if (error()) {
+    <div class="notice error" role="alert">{{ error() | translate }}</div>
+  }
+  @if (saved()) {
+    <div class="notice success" role="status">{{ saved() | translate }}</div>
+  }
+  <app-source-proxy-settings [sourceId]="source().id" [admin]="admin()" />
+  @if (preferences(); as preferences) {
+    <fieldset class="preference-fields" [disabled]="!admin()">
+      @for (definition of preferences.definitions; track definition.id) {
+        @if (definition.type === 'boolean') {
+          <label class="toggle-row"
+            ><span
+              ><strong>{{ definition | sourceText: source().id }}</strong>
+              @if (definition.description) {
+                <small>{{ definition | sourceText: source().id : 'description' }}</small>
+              }</span
+            ><input
+              type="checkbox"
+              class="switch"
+              [checked]="value(definition) === true"
+              #toggle
+              (change)="preference(definition.id, toggle.checked)"
+          /></label>
+        } @else {
+          <div class="field">
+            <label [for]="'pref-' + definition.id">{{ definition | sourceText: source().id }}</label>
+            @if (definition.type === 'select') {
+              <select [id]="'pref-' + definition.id" [ngModel]="value(definition)" (ngModelChange)="preference(definition.id, $event)">
+                @for (choice of definition.choices; track choice.value) {
+                  <option [value]="choice.value">
+                    {{ definition | sourceText: source().id : 'choice' : choice }}
+                  </option>
+                }
+              </select>
+            } @else {
+              <input
+                [id]="'pref-' + definition.id"
+                [type]="definition.type === 'number' ? 'number' : 'text'"
+                [ngModel]="value(definition)"
+                (ngModelChange)="preference(definition.id, $event)"
+              />
+            }
+            @if (definition.description) {
+              <small>{{ definition | sourceText: source().id : 'description' }}</small>
+            }
+          </div>
+        }
+      } @empty {
+        <p>{{ 'sources.text16' | translate }}</p>
+      }
+    </fieldset>
+    @if (admin()) {
+      <p-button [label]="'sources.text17' | translate" [loading]="busy()" [disabled]="busy()" (onClick)="savePreferences()">
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+    } @else {
+      <p class="muted text-xs">{{ 'sources.readOnly' | translate }}</p>
+    }
+  }
+  @if (admin()) {
+    <div class="identity-section">
+      <h3>{{ 'sources.text18' | translate }}</h3>
+      <p>
+        {{ 'sources.text19' | translate }}
+      </p>
+      @if (session(); as session) {
+        <form (ngSubmit)="saveIdentity()">
+          <div class="field">
+            <label for="user-agent"> {{ 'sources.text20' | translate }} </label><input
+              id="user-agent"
+              name="userAgent"
+              required
+              autocomplete="off"
+              [ngModel]="userAgent()"
+              (ngModelChange)="userAgent.set($event)"
+            />
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="cookie-url"> {{ 'sources.text21' | translate }} </label><input
+                id="cookie-url"
+                name="cookieUrl"
+                type="url"
+                [placeholder]="'sources.text22' | translate"
+                [ngModel]="cookieUrl()"
+                (ngModelChange)="cookieUrl.set($event)"
+              />
+            </div>
+          </div>
+          <div class="field">
+            <label for="initial-cookies"> {{ 'sources.text24' | translate }} </label><textarea
+              id="initial-cookies"
+              name="cookies"
+              rows="3"
+              autocomplete="off"
+              spellcheck="false"
+              [placeholder]="'sources.text25' | translate"
+              [ngModel]="cookies()"
+              (ngModelChange)="cookies.set($event)"
+            ></textarea
+            ><small> {{ 'sources.text26' | translate }} </small>
+          </div>
+          <p-button
+            [label]="'sources.text27' | translate"
+            type="submit"
+            severity="secondary"
+            [disabled]="busy() || !userAgent().trim()"
+            [loading]="busy()"
+          >
+            <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+          </p-button>
+        </form>
+      } @else {
+        <p class="notice">
+          {{ 'sources.text28' | translate }}
+        </p>
+      }
+    </div>
+  }
+</section>

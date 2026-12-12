@@ -1,0 +1,64 @@
+# Backend configuration. Every value can be set by the environment variable it names; tests and
+# `--key=value` command-line arguments override them (see ServerSettings).
+manga:
+  bind: '$MANGA_BIND:127.0.0.1'
+  port: '$MANGA_PORT:8080'
+  public-url: '$MANGA_PUBLIC_URL:http://localhost:8080'
+  # Path prefix every route is served under (`/exemplo`); empty or `/` serves at the root. The path
+  # of public-url must be empty or this prefix.
+  base-path: '$MANGA_BASE_PATH:'
+  # Angular build served at `/`; empty serves the `static` folder bundled in the jar.
+  static-directory: '$MANGA_STATIC_DIRECTORY:'
+  data-directory: '$MANGA_DATA_DIRECTORY:data/business'
+  download-directory: '$MANGA_DOWNLOAD_DIRECTORY:downloads'
+  # Backup files; empty keeps them in `backups` inside data-directory.
+  backup-directory: '$MANGA_BACKUP_DIRECTORY:'
+  secrets-key: '$MANGA_SECRETS_KEY:'
+  # Development only: replaces the bundled runner launch command (a JSON array of strings or a
+  # whitespace-separated line). Never exposed by the API.
+  runner-command: '$MANGA_RUNNER_COMMAND:'
+  # Start the runner once at startup and refuse to come up when it cannot start.
+  runner-startup-check: true
+  # Runner sessions and browser profiles, owned by the runner's user (the image sets /var/lib/manga-runtime).
+  runtime-directory: '$MANGA_RUNTIME_DIRECTORY:data/runtime'
+  # Runner releases: the project's release origin (GitHub `owner/name`; empty leaves updates
+  # unavailable) and the image files that verify them. Build constants, not environment variables.
+  runner-releases:
+    repository: 'manga-happiness/manga-happiness'
+    api-base: 'https://api.github.com'
+    public-key: '/opt/manga/runner-release/public-key.pem'
+    engines: '/opt/manga/runner-engines.json'
+    bundled-manifest: '/opt/manga/runner/runner-release.json'
+    playwright-entry: 'file:///opt/manga/node_modules/playwright/index.mjs'
+  allow-local-distribution: '$MANGA_ALLOW_LOCAL_DISTRIBUTION:false'
+  distribution-file-root: '$MANGA_DISTRIBUTION_FILE_ROOT:'
+  scheduler-enabled: '$MANGA_SCHEDULER_ENABLED:true'
+  scheduler-delay-ms: '$MANGA_SCHEDULER_DELAY_MS:500'
+  tracker-sync-delay-ms: '$MANGA_TRACKER_SYNC_DELAY_MS:2000'
+  chapter-check-delay-ms: '$MANGA_CHAPTER_CHECK_DELAY_MS:60000'
+  automatic-download-delay-ms: '$MANGA_AUTOMATIC_DOWNLOAD_DELAY_MS:5000'
+  automatic-removal-delay-ms: '$MANGA_AUTOMATIC_REMOVAL_DELAY_MS:60000'
+  webhook-delay-ms: '$MANGA_WEBHOOK_DELAY_MS:1000'
+  import-expiry-delay-ms: '$MANGA_IMPORT_EXPIRY_DELAY_MS:600000'
+  repository-refresh-delay-ms: '$MANGA_REPOSITORY_REFRESH_DELAY_MS:60000'
+  challenge-solver-sync-delay-ms: '$MANGA_CHALLENGE_SOLVER_SYNC_DELAY_MS:5000'
+  backup-delay-ms: '$MANGA_BACKUP_DELAY_MS:60000'
+  events-session-check-seconds: '$MANGA_EVENTS_SESSION_CHECK_SECONDS:15'
+  import:
+    max-items: '$MANGA_IMPORT_MAX_ITEMS:1000'
+    expiry-ms: '$MANGA_IMPORT_EXPIRY_MS:86400000'
+  trackers:
+    myanimelist:
+      auth-base: '$MANGA_TRACKERS_MYANIMELIST_AUTH_BASE:https://myanimelist.net/v1/oauth2'
+      api-base: '$MANGA_TRACKERS_MYANIMELIST_API_BASE:https://api.myanimelist.net/v2'
+    kitsu:
+      api-base: '$MANGA_TRACKERS_KITSU_API_BASE:https://kitsu.app/api/edge'
+      token-url: '$MANGA_TRACKERS_KITSU_TOKEN_URL:https://kitsu.app/api/oauth/token'
+  sqlite:
+    # Empty derives the URL from data-directory and connection-options.
+    url: '$MANGA_SQLITE_URL:'
+    connection-options: 'foreign_keys=on&journal_mode=WAL&busy_timeout=5000'
+    migration-locations: 'classpath:db/migration'
+    pool:
+      minimum-idle: '$MANGA_SQLITE_POOL_MINIMUM_IDLE:1'
+      maximum-size: '$MANGA_SQLITE_POOL_MAXIMUM_SIZE:4'

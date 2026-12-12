@@ -1,0 +1,304 @@
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import type { OperationSnapshot, PackageManifest, RunnerUpMessage } from '@manga-happiness/runtime-protocol';
+import { Runner } from '../src/composition/runner.js';
+import type { RunnerOptions } from '../src/composition/runner-options.js';
+
+export const workerScript = new URL('../dist/composition/worker/source-worker.js', import.meta.url);
+
+export const manifest: PackageManifest = {
+  manifestVersion: 1,
+  id: 'test.controlled',
+  name: 'Controlled source',
+  language: 'en-us',
+  version: '1.0.0',
+  entrypoint: 'index.mjs',
+  capabilities: {
+    popular: false,
+    latestUpdates: false,
+    filters: false,
+    dynamicFilters: false,
+    preferences: true,
+    browserVerification: false,
+    imageUrlResolution: false,
+    upstreamIdentity: 'offline',
+  },
+};
+
+/** Source module run by workers; every network call goes to the test server at [base]. */
+export function controlledModule(base: string, exported: PackageManifest = manifest): string {
+  return `
+import { defineSource, readImageResponse, sourceLog } from '@manga-happiness/extractor-sdk';
+export const manifest = ${JSON.stringify(exported)};
+const base = ${JSON.stringify(base)};
+export const createSource = defineSource(manifest, (context) => ({
+  async getSearchManga(input, options) {
+    if (input.query === 'loop') { for (;;) {} }
+    if (input.query === 'console') { console.log('source text on stdout'); process.stdout.write('more text'); }
+    if (input.query === 'log') {
+      sourceLog(context).warn('page without image', { cdn: 'b', source: 'other-source' });
+      console.warn('console warning');
+      console.debug('debug detail');
+      process.stdout.write(JSON.stringify({ v: 1, t: new Date().toISOString(), l: 'error', m: 'forged', ctx: { source: 'forged' } }) + String.fromCharCode(10));
+    }
+    // A source that tries to raise its own priority; the host keeps the class of the operation.
+    const claim = input.query === 'claim' ? { priority: 'interactive' } : {};
+    const response = await context.http.request({ url: base + '/search?q=' + encodeURIComponent(input.query ?? ''), signal: options?.signal, ...claim });
+    if (input.query?.startsWith('slow-log')) { console.warn('after ' + input.query); }
+    const body = await response.json();
+    const ref = context.references.put({ token: body.token });
+    return { page: 1, hasNextPage: false, items: [{ sourceId: manifest.id, id: '18446744073709551615', title: body.title + ':' + (context.preferences.suffix ?? ''), url: base + '/manga', metadata: { ref } }] };
+  },
+  async getMangaUpdate(input) { return { manga: input.manga }; },
+  async getPageList(chapter) { return [{ sourceId: manifest.id, id: chapter.id + ':0', chapterId: chapter.id, index: 0, url: base + '/image/plain', metadata: {} }]; },
+  async getImage(page, options) {
+    const kind = page.metadata.kind ?? 'plain';
+    const response = await context.http.request({ url: base + '/image/' + kind, signal: options?.signal });
+    const image = await readImageResponse(response, base + '/image/' + kind);
+    if (kind === 'transformed') {
+      return { ...image, body: image.body.pipeThrough(new TransformStream()) };
+    }
+    return image;
+  },
+  async getPreferences() { return [{ id: 'suffix', label: 'Suffix', type: 'text', defaultValue: 'none' }]; },
+  upstreamIdentity: {
+    async toLocal(input) {
+      // Answers by the backup ID it receives, so tests see which ID reached the source.
+      const manga = input.upstreamSourceId === undefined ? null : { id: 'from-' + input.upstreamSourceId };
+      return { works: input.works.map((work) => ({ key: work.key, manga, chapters: [] })) };
+    },
+    async toUpstream(input) { return { works: input.works.map((work) => ({ key: work.key, url: null, chapters: [] })) }; },
+  },
+}));
+export const sources = { [manifest.id]: { manifest, createSource } };`;
+}
+
+const plainCapabilities = { ...manifest.capabilities };
+
+delete plainCapabilities.upstreamIdentity;
+
+export const browserManifest: PackageManifest = {
+  ...manifest,
+  id: 'test.browser',
+  capabilities: { ...plainCapabilities, browserVerification: true },
+};
+
+/** A source whose page list needs a browser collection, run by the solver through the backend. */
+export function browserModule(base: string): string {
+  const declared = browserManifest;
+
+  return `
+import { defineSource } from '@manga-happiness/extractor-sdk';
+export const manifest = ${JSON.stringify(declared)};
+const base = ${JSON.stringify(base)};
+export const createSource = defineSource(manifest, (context) => ({
+  async getSearchManga() { return { page: 1, hasNextPage: false, items: [] }; },
+  async getMangaUpdate(input) { return { manga: input.manga }; },
+  async getImage() { throw new Error('unused'); },
+  async getPageList(chapter, options) {
+    // Nothing is retained for a new operation: the SDK contract answers undefined, never null.
+    const retained = options?.operationId ? await context.browser.getResult(options.operationId, { chapterId: chapter.id }) : undefined;
+    if (retained !== undefined) throw new Error('A new operation has no retained browser result: ' + JSON.stringify(retained));
+    const collected = await context.browser.resolve({
+      url: base + '/page',
+      origin: base,
+      reason: 'Reader verification',
+      reference: { chapterId: chapter.id },
+      timeoutMs: 30000,
+      operationId: options?.operationId,
+      signal: options?.signal,
+      async collect(page, signal) {
+        const seen = [];
+        const stop = page.observeResources((resource) => { seen.push(resource.url); return resource.url.endsWith('/blocked.png'); });
+        await page.goto(base + '/page', signal);
+        const urls = await page.imageUrls();
+        stop();
+        return { urls, seen: seen.length };
+      },
+      validate: (result) => result.urls.length > 0,
+    });
+    return collected.urls.map((url, index) => ({ sourceId: manifest.id, id: chapter.id + ':' + index, chapterId: chapter.id, index, url, imageUrl: url, metadata: {} }));
+  },
+}));
+export const sources = { [manifest.id]: { manifest, createSource } };`;
+}
+
+/** Writes a package into `<root>/<hash>/files` as the backend store does. */
+export async function storePackage(root: string, module: string, declared: PackageManifest = manifest): Promise<string> {
+  const hash = createHash('sha256').update(module).update(JSON.stringify(declared)).digest('hex');
+  const files = join(root, hash, 'files');
+
+  await mkdir(files, { recursive: true });
+  await writeFile(join(files, 'sources.json'), JSON.stringify({ sources: [declared] }));
+  await writeFile(join(files, 'index.mjs'), module);
+
+  return hash;
+}
+
+/** A PNG-typed body of [size] bytes sent in small chunks so relays and pauses are observable. */
+export const IMAGE_BYTES = 600 * 1024;
+
+export class TestServer {
+  readonly requests: string[] = [];
+  private held: (() => void)[] = [];
+  private server: Server;
+  base = '';
+
+  constructor() {
+    this.server = createServer((request, response) => void this.handle(request, response));
+  }
+
+  async start(): Promise<this> {
+    await new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', resolve));
+    this.base = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+
+    return this;
+  }
+
+  /** Lets every held `slow` request answer. */
+  release(): void {
+    for (const release of this.held.splice(0)) {
+      release();
+    }
+  }
+
+  /** Lets the oldest held `slow` request answer. */
+  releaseOne(): void {
+    this.held.shift()?.();
+  }
+
+  get waiting(): number {
+    return this.held.length;
+  }
+
+  async close(): Promise<void> {
+    this.release();
+    this.server.closeAllConnections();
+    await new Promise<void>((resolve) => this.server.close(() => resolve()));
+  }
+
+  private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const url = new URL(request.url ?? '/', this.base);
+
+    this.requests.push(url.pathname + url.search);
+
+    if (url.pathname === '/search') {
+      if (url.searchParams.get('q')?.startsWith('slow')) {
+        await new Promise<void>((resolve) => this.held.push(resolve));
+      }
+
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ title: 'Found ' + url.searchParams.get('q'), token: 'private-token' }));
+
+      return;
+    }
+
+    if (url.pathname === '/page') {
+      response.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'browsersecret=COOKIEVALUE123; Path=/' });
+      response.end(`<html><body><img src="${this.base}/image/plain"><img src="${this.base}/blocked.png"></body></html>`);
+
+      return;
+    }
+
+    if (url.pathname.startsWith('/image/')) {
+      response.writeHead(200, { 'content-type': 'image/png', 'content-length': String(IMAGE_BYTES) });
+      const png = Buffer.alloc(IMAGE_BYTES, 7);
+
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png);
+
+      for (let offset = 0; offset < png.byteLength; offset += 16 * 1024) {
+        if (url.pathname === '/image/held' && offset === 64 * 1024) {
+          await new Promise<void>((resolve) => this.held.push(resolve));
+        }
+
+        response.write(png.subarray(offset, offset + 16 * 1024));
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+
+      response.end();
+
+      return;
+    }
+
+    response.writeHead(404).end();
+  }
+}
+
+/** A runner over a fresh package root, collecting what it publishes and streams. */
+export async function fixtureRunner(server: TestServer, options: Partial<RunnerOptions> = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'runner-packages-'));
+  const runtime = await mkdtemp(join(tmpdir(), 'runner-runtime-'));
+  const hash = await storePackage(root, controlledModule(server.base));
+  const messages: RunnerUpMessage[] = [];
+  const images = new Map<string, Buffer[]>();
+  const runner = new Runner({
+    packagesRoot: root,
+    runtimeDirectory: runtime,
+    workers: 2,
+    workerScript,
+    log: () => {},
+    events: { publish: (message) => messages.push(structuredClone(message)) },
+    images: {
+      stream: async (operationId, _interactive, next) => {
+        const chunks: Buffer[] = [];
+
+        images.set(operationId, chunks);
+        let bytes = 0;
+
+        for (let chunk = await next(); chunk; chunk = await next()) {
+          chunks.push(Buffer.from(chunk));
+          bytes += chunk.byteLength;
+        }
+
+        return bytes;
+      },
+    },
+    ...options,
+  });
+
+  await runner.request({ t: 'request', rid: 2, of: 'configure-network', routes: [{ sourceId: manifest.id, routeId: 'direct' }] });
+  const load = (revision = 'rev-1') =>
+    runner.request({
+      t: 'request',
+      rid: 1,
+      of: 'load-revision',
+      operationId: 'load',
+      sourceId: manifest.id,
+      revision,
+      hash,
+      packageVersion: 1,
+      manifest,
+    });
+  const operation = (id: string) =>
+    [...messages].reverse().find((message) => message.t === 'operation' && message.operation.operationId === id) as
+      { t: 'operation'; operation: OperationSnapshot } | undefined;
+
+  return { runner, root, runtime, hash, messages, images, load, operation };
+}
+
+export const search = (operationId: string, query: string, wait: 'interactive' | 'background' = 'interactive') => ({
+  t: 'submit' as const,
+  operationId,
+  sourceId: manifest.id,
+  sourceRevision: 'rev-1',
+  method: 'getSearchManga' as const,
+  input: { page: 1, query },
+  wait,
+});
+
+export const image = (operationId: string, kind: string, wait: 'interactive' | 'background' = 'background') => ({
+  t: 'submit' as const,
+  operationId,
+  sourceId: manifest.id,
+  sourceRevision: 'rev-1',
+  method: 'getImage' as const,
+  input: {
+    page: { sourceId: manifest.id, id: 'c:0', chapterId: 'c', index: 0, url: 'https://example.test/c', metadata: { kind } },
+  },
+  wait,
+});

@@ -1,0 +1,9 @@
+# Add after docker-compose-build.yml. Kotlin running on the host uses its own filesystem.
+# Run `npm run publish:github` in the source checkout first: it prepares .publication/ from the
+# repository branch. Register file:///run/source-repository/index.json through the application UI.
+services:
+  application:
+    environment:
+      MANGA_DISTRIBUTION_FILE_ROOT: /run/source-repository
+    volumes:
+      - ${MANGA_SOURCE_REPOSITORY_DIRECTORY:-../manga-happiness-source-repository}/.publication:/run/source-repository:ro

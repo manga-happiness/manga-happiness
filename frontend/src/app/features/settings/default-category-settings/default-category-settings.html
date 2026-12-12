@@ -1,0 +1,15 @@
+<app-settings-section
+  headingId="default-category-settings-title"
+  [heading]="'defaultCategories.serverTitle' | translate"
+  [description]="'defaultCategories.serverDescription' | translate"
+>
+  <div class="mt-4 max-w-md">
+    <app-category-multi-select
+      [label]="'defaultCategories.serverLabel'"
+      [categories]="categories.categories()"
+      [disabled]="disabled()"
+      [selected]="selected()"
+      (selectedChange)="selected.set($event)"
+    />
+  </div>
+</app-settings-section>

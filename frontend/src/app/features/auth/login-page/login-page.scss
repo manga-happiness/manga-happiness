@@ -1,0 +1,32 @@
+.auth-panel {
+  padding: 36px 32px;
+}
+.auth-panel h1 {
+  margin: 4px 0 0;
+}
+.auth-panel form {
+  margin-top: 28px;
+}
+.brand-mark {
+  background: #3e644c;
+  color: #e8f0cc;
+  border-radius: 12px;
+  width: 42px;
+  height: 43px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 20px;
+}
+.brand-mark > svg {
+  width: 28px;
+  height: 28px;
+}
+.field-error {
+  color: #a3412f !important;
+  min-height: 1lh;
+}
+
+// The reserved error line already separates this field from the next one.
+.field:has(> .field-error) {
+  margin-bottom: 8px;
+}

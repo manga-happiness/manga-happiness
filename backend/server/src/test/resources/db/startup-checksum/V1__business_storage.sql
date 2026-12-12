@@ -1,0 +1,1 @@
+CREATE TABLE checksum_probe (id INTEGER PRIMARY KEY);

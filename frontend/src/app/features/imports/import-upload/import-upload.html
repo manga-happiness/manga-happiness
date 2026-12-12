@@ -1,0 +1,99 @@
+<section class="panel" aria-labelledby="import-upload-title">
+  <h2 id="import-upload-title" class="mb-3">{{ 'imports.uploadTitle' | translate }}</h2>
+  <p class="muted">{{ 'imports.uploadDescription' | translate }}</p>
+  @if (limits(); as limits) {
+    <p class="muted text-sm">
+      {{
+        'imports.limits'
+          | translate
+            : { file: (limits.maxFileBytes | uiBytes), total: (limits.maxSessionBytes | uiBytes), files: (limits.maxFiles | uiNumber) }
+      }}
+    </p>
+  }
+  <div class="mt-3 flex flex-wrap gap-3">
+    <label class="button picker">
+      <svg lucideUpload class="size-4" aria-hidden="true"></svg>
+      {{ 'imports.pickArchives' | translate }}
+      <input class="sr-only" type="file" accept=".cbz,.zip" multiple (change)="pick($event)" />
+    </label>
+    <label class="button picker">
+      <svg lucideFolderUp class="size-4" aria-hidden="true"></svg>
+      {{ 'imports.pickFolder' | translate }}
+      <input class="sr-only" type="file" webkitdirectory multiple (change)="pick($event)" />
+    </label>
+  </div>
+  @if (imports.ignored()) {
+    <p class="notice mt-3" role="status">{{ 'imports.ignored' | translate: { count: (imports.ignored() | uiNumber) } }}</p>
+  }
+  @if (imports.uploads().length) {
+    <div class="list-heading mt-4">
+      <h3>{{ 'imports.uploadsTitle' | translate: { done: (finished() | uiNumber), total: (imports.uploads().length | uiNumber) } }}</h3>
+      @if (imports.uploading()) {
+        <button type="button" class="text-button" (click)="imports.cancelAll()">{{ 'imports.cancelAll' | translate }}</button>
+      }
+    </div>
+    <ul class="uploads" [attr.aria-label]="'imports.uploadsLabel' | translate">
+      @for (entry of imports.uploads(); track entry.key) {
+        <li class="upload" [class.failed]="entry.state === 'failed'">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="path flex-1">{{ entry.path }}</span>
+            <span class="muted text-sm">{{ entry.size | uiBytes }}</span>
+            <span class="muted text-sm">{{ 'imports.uploadState.' + entry.state | translate }}</span>
+            @if (entry.state === 'queued' || entry.state === 'uploading') {
+              <button
+                type="button"
+                class="icon-action"
+                [attr.aria-label]="'imports.cancelUpload' | translate: { path: entry.path }"
+                [title]="'imports.cancelUpload' | translate: { path: entry.path }"
+                (click)="imports.cancel(entry.key)"
+              >
+                <svg lucideX class="size-4" aria-hidden="true"></svg>
+              </button>
+            }
+            @if (entry.state === 'failed' || entry.state === 'cancelled') {
+              <button
+                type="button"
+                class="icon-action"
+                [attr.aria-label]="'imports.retryUpload' | translate: { path: entry.path }"
+                [title]="'imports.retryUpload' | translate: { path: entry.path }"
+                (click)="imports.retry(entry.key)"
+              >
+                <svg lucideRotateCcw class="size-4" aria-hidden="true"></svg>
+              </button>
+            }
+          </div>
+          @if (entry.state === 'uploading' || entry.state === 'done') {
+            <progress
+              max="100"
+              [value]="percent(entry)"
+              [attr.aria-label]="'imports.progress' | translate: { path: entry.path }"
+            ></progress>
+          }
+          @if (entry.error; as error) {
+            <p class="inline-error" role="alert">{{ error.key | translate: error.params }}</p>
+          }
+        </li>
+      }
+    </ul>
+  }
+  <div class="mt-4 flex flex-wrap items-center gap-3">
+    <p-button
+      [label]="'imports.analyze' | translate"
+      [loading]="imports.busy()"
+      [disabled]="!ready() || imports.busy()"
+      (onClick)="imports.analyze()"
+    >
+      <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+    </p-button>
+    <span class="muted text-sm">
+      {{
+        'imports.uploaded'
+          | translate
+            : {
+                files: (imports.uploadSession()?.uploadedFiles ?? 0 | uiNumber),
+                size: (imports.uploadSession()?.uploadedBytes ?? 0 | uiBytes),
+              }
+      }}
+    </span>
+  </div>
+</section>

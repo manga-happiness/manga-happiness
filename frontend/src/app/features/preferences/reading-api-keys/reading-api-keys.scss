@@ -1,0 +1,41 @@
+:host {
+  display: grid;
+  gap: 1rem;
+}
+
+.key-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.key-list li {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.icon-action {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.icon-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* The scope legend reads like the field labels of the shared `.field`. */
+.scopes legend {
+  font-size: 11px;
+  font-weight: 600;
+  color: #62705b;
+}

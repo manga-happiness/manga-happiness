@@ -1,0 +1,122 @@
+@use 'breakpoints' as bp;
+
+.source-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  // Every row takes the tallest card's height, so all cards share one size.
+  grid-auto-rows: 1fr;
+}
+.source-card {
+  padding: 25px;
+}
+.source-logo {
+  display: grid;
+  place-items: center;
+  background: #eaefdf;
+  color: #668052;
+  width: 49px;
+  height: 49px;
+  border: 1px solid #dce5cc;
+  border-radius: 13px;
+  font-size: 19px;
+  font-family: Georgia, serif;
+}
+.source-logo.alternate {
+  background: #efeadf;
+  color: #9c8766;
+  border-color: #e8dfcf;
+}
+.source-card h3 {
+  font-size: 21px;
+  overflow-wrap: anywhere;
+}
+.source-remove-button {
+  border: 0;
+  background: transparent;
+  color: #a94336;
+}
+.source-remove-button:enabled:hover {
+  background: #edf1e6;
+}
+.source-remove-button:disabled {
+  opacity: 0.5;
+}
+.source-features > span {
+  font-size: 9px;
+  background: #f2f5ec;
+  color: #8a987b;
+  border-radius: 4px;
+  padding: 4px 7px;
+}
+.source-actions {
+  border-top: 1px solid #edf1e6;
+}
+.source-offer,
+.source-operation {
+  padding: 1rem;
+  border: 1px solid #e4e4e7;
+  border-radius: 0.75rem;
+}
+.source-operation {
+  margin-block: 0.75rem;
+}
+.source-install-dialog {
+  width: min(56rem, calc(100% - 2rem));
+  height: min(48rem, calc(100dvh - 2rem));
+  margin: auto;
+  overflow: auto;
+}
+.source-install-dialog::backdrop {
+  background: rgb(23 34 23 / 55%);
+}
+.source-install-filters .field {
+  margin-bottom: 0;
+}
+.source-install-check,
+.source-language-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.source-language-filter {
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border, #dfe5d7);
+  border-radius: 6px;
+}
+.source-offer-metadata {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.35rem 0.6rem;
+  margin-block: 0.65rem;
+}
+.source-offer-metadata dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.source-offer-metadata dt {
+  font-weight: 600;
+}
+.source-identity {
+  color: #62705b;
+  overflow-wrap: anywhere;
+}
+.source-identity span {
+  margin-inline-start: 0.25em;
+}
+@media (max-width: bp.$tablet) {
+  .source-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  }
+}
+@media (max-width: bp.$mobile) {
+  .source-card {
+    padding: 20px;
+  }
+  // Former global `nav` rule, kept explicit after the shell styles were encapsulated.
+  .source-install-pagination {
+    overflow-x: auto;
+    margin-inline: -5px;
+  }
+}

@@ -1,0 +1,17 @@
+<div #strip class="strip" [class.fit-screen]="fit() === 'screen'" tabindex="-1" (scroll)="scrolled()">
+  @for (image of images(); track image.index) {
+    <figure #figure [attr.data-index]="image.index" [style.aspect-ratio]="aspect(image.index)" [class.unknown]="!aspect(image.index)">
+      @if (sources().get(image.index); as source) {
+        <img
+          [src]="source"
+          [alt]="'reader.image.alt' | translate: { position: image.index + 1, total: images().length }"
+          decoding="async"
+          draggable="false"
+          #element
+          (load)="loaded(image.index, element)"
+          (error)="failed.emit(image.index)"
+        />
+      }
+    </figure>
+  }
+</div>

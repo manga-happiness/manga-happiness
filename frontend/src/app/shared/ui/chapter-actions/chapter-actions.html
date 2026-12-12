@@ -1,0 +1,116 @@
+<button
+  type="button"
+  class="chapter-action mark"
+  [disabled]="markDisabled()"
+  [attr.aria-pressed]="read()"
+  [attr.aria-label]="(read() ? 'progress.markUnreadNamed' : 'progress.markReadNamed') | translate: { name: chapterName() }"
+  [pTooltip]="(read() ? 'progress.markUnread' : 'progress.markRead') | translate"
+  tooltipPosition="top"
+  (click)="markReading.emit(!read())"
+>
+  @if (read()) {
+    <svg lucideRotateCcw class="size-4 shrink-0" aria-hidden="true"></svg>
+  } @else {
+    <svg lucideCheck class="size-4 shrink-0" aria-hidden="true"></svg>
+  }
+</button>
+@switch (showDownload() ? downloadState() : 'hidden') {
+  @case ('hidden') {}
+  @case ('DOWNLOADED') {
+    @if (!canDeleteDownloads()) {
+      <span
+        class="chapter-action downloaded"
+        role="img"
+        [attr.aria-label]="'catalog.downloadedChapter' | translate: { name: chapterName() }"
+      >
+        <svg lucideCircleCheck class="size-4 shrink-0" aria-hidden="true"></svg>
+      </span>
+    } @else {
+      <button
+        type="button"
+        class="chapter-action downloaded"
+        [disabled]="removeDisabled()"
+        [attr.aria-label]="'catalog.deleteDownloadedChapter' | translate: { name: chapterName() }"
+        [pTooltip]="'catalog.deleteChapterTooltip' | translate"
+        tooltipPosition="top"
+        tooltipEvent="both"
+        (click)="requestRemoval.emit()"
+      >
+        <svg lucideCircleCheck class="size-4 shrink-0" aria-hidden="true"></svg>
+      </button>
+    }
+  }
+  @case ('QUEUED') {
+    @let progress = percent();
+    @if (canCancelDownloads()) {
+      <button
+        type="button"
+        class="chapter-action chapter-progress"
+        [disabled]="cancelDisabled()"
+        [attr.aria-label]="'catalog.cancelDownloadingChapter' | translate: { name: chapterName() }"
+        [pTooltip]="'catalog.cancelDownloadTooltip' | translate"
+        tooltipPosition="top"
+        (click)="requestCancellation.emit()"
+      >
+        <span
+          class="progress-ring"
+          [class.indeterminate]="progress === null"
+          [style.--progress]="(progress ?? 25) + '%'"
+          aria-hidden="true"
+        ></span>
+      </button>
+    } @else {
+      <span
+        class="chapter-action chapter-progress"
+        tabindex="0"
+        role="progressbar"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        [attr.aria-valuenow]="progress"
+        [attr.aria-label]="(queuedOnly() ? 'statuses.QUEUED' : 'catalog.downloadingChapter') | translate: { name: chapterName() }"
+        [pTooltip]="(queuedOnly() ? 'statuses.QUEUED' : 'catalog.downloading') | translate"
+        tooltipPosition="top"
+      >
+        <span
+          class="progress-ring"
+          [class.indeterminate]="progress === null"
+          [style.--progress]="(progress ?? 25) + '%'"
+          aria-hidden="true"
+        ></span>
+      </span>
+    }
+  }
+  @default {
+    <button
+      type="button"
+      class="chapter-action"
+      [disabled]="!canDownload() || !available()"
+      [attr.aria-label]="'catalog.downloadChapterNamed' | translate: { name: chapterName() }"
+      [pTooltip]="(!available() ? 'catalog.unavailableAtSource' : 'catalog.downloadChapter') | translate"
+      tooltipPosition="top"
+      (click)="requestDownload.emit()"
+    >
+      <svg lucideDownload class="size-4 shrink-0" aria-hidden="true"></svg>
+    </button>
+  }
+}
+<button
+  type="button"
+  class="chapter-action"
+  aria-haspopup="menu"
+  [attr.aria-expanded]="!!chapterMenu.visible"
+  [attr.aria-controls]="chapterMenu.visible ? chapterMenu.id + '_list' : null"
+  [attr.aria-label]="'catalog.chapterActions' | translate: { name: chapterName() }"
+  (click)="openMenu($event, chapterMenu)"
+>
+  <svg lucideEllipsisVertical class="size-4 shrink-0" aria-hidden="true"></svg>
+</button>
+<p-tieredmenu
+  #chapterMenu
+  [id]="menuId"
+  [model]="menuItems()"
+  [popup]="true"
+  appendTo="body"
+  [pt]="{ itemLink: { rel: 'noopener noreferrer' } }"
+  [ariaLabel]="'catalog.chapterActions' | translate: { name: chapterName() }"
+/>

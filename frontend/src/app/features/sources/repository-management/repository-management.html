@@ -1,0 +1,160 @@
+<section class="panel repository-management" aria-labelledby="repository-heading">
+  <h2 id="repository-heading">{{ 'sourceManager.repositories' | translate }}</h2>
+  <p>{{ 'sourceManager.repositoryHelp' | translate }}</p>
+  <form class="repository-form" (ngSubmit)="register()" novalidate>
+    <p class="notice repository-trust flex items-start gap-2" role="note" id="repository-trust">
+      <svg lucideTriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true"></svg>
+      <span
+        ><strong>{{ 'sourceManager.trustTitle' | translate }}</strong> {{ 'sourceManager.trustWarning' | translate }}</span
+      >
+    </p>
+    <div class="field">
+      <label for="repository-url">{{ 'sourceManager.url' | translate }}</label>
+      <input
+        id="repository-url"
+        name="repositoryUrl"
+        type="url"
+        autocomplete="url"
+        aria-describedby="repository-trust"
+        [placeholder]="'sourceManager.urlPlaceholder' | translate"
+        [ngModel]="url()"
+        (ngModelChange)="url.set($event); testResult.set(null)"
+        [disabled]="busy()"
+      />
+    </div>
+    <app-repository-headers-editor
+      prefix="new-repository"
+      [headers]="headers()"
+      (headersChange)="headers.set($event); testResult.set(null)"
+      [disabled]="busy()"
+    />
+    <div class="toolbar-actions repository-form-actions">
+      <button class="button primary" type="submit" [disabled]="busy()">
+        {{ 'sourceManager.addRepository' | translate }}
+      </button>
+      <button class="button subtle" type="button" [disabled]="busy()" [attr.aria-busy]="testing()" (click)="testRepository()">
+        {{ (testing() ? 'sourceManager.testingRepository' : 'sourceManager.testRepository') | translate }}
+      </button>
+    </div>
+    @if (error() || availability.managementError() || testResult()) {
+      <div class="repository-feedback">
+        @if (error() || availability.managementError()) {
+          <p class="notice error" role="alert">
+            {{ error() || availability.managementError() | translate }}
+          </p>
+        } @else if (testResult(); as result) {
+          <p class="notice success" role="status">
+            {{ 'sourceManager.testRepositorySuccess' | translate: { count: (result.extensionCount | uiNumber) } }}
+          </p>
+        }
+      </div>
+    }
+  </form>
+  <div class="mt-6 grid gap-4">
+    @for (repository of repositories(); track repository.id) {
+      <article class="repository-card" [attr.data-repository-id]="repository.id">
+        <header class="repository-card-header flex items-start justify-between gap-3">
+          <div class="repository-card-heading">
+            <h3>{{ repository.name || ('sourceManager.unnamedRepository' | translate) }}</h3>
+            <a
+              class="repository-icon-button"
+              [href]="indexLink(repository.id)"
+              target="_blank"
+              rel="noopener noreferrer"
+              [attr.aria-label]="
+                'sourceManager.openRepositoryIndex'
+                  | translate
+                    : {
+                        name: repository.name || ('sourceManager.unnamedRepository' | translate),
+                      }
+              "
+            >
+              <svg lucideExternalLink></svg>
+            </a>
+          </div>
+          <button
+            type="button"
+            class="repository-icon-button danger"
+            [disabled]="busy()"
+            [attr.aria-label]="
+              'sourceManager.removeRepositoryNamed'
+                | translate
+                  : {
+                      name: repository.name || ('sourceManager.unnamedRepository' | translate),
+                    }
+            "
+            (click)="remove(repository)"
+          >
+            <svg lucideTrash2></svg>
+          </button>
+        </header>
+        <p class="repository-card-url">{{ repository.url }}</p>
+        <div class="repository-card-status">
+          <span>{{ 'sourceManager.repoStatus.' + repository.status | translate }}</span>
+          <span>{{ 'sourceManager.authentication.' + repository.authentication | translate }}</span>
+        </div>
+        @if (repository.lastSuccessAt) {
+          <small>{{ 'sourceManager.lastValid' | translate }} {{ repository.lastSuccessAt | uiDate }}</small>
+        }
+        @if (repository.errorCode) {
+          <p class="notice error">{{ code(repository.errorCode) | translate }}</p>
+        }
+        @if (editingId() === repository.id) {
+          <form class="repository-authentication" (ngSubmit)="saveHeaders(repository)" novalidate>
+            <div class="field">
+              <label [for]="repository.id + '-url'">{{ 'sourceManager.url' | translate }}</label>
+              <input
+                [id]="repository.id + '-url'"
+                type="url"
+                [ngModelOptions]="{ standalone: true }"
+                [ngModel]="editUrl()"
+                (ngModelChange)="editUrl.set($event)"
+                [disabled]="busy()"
+              />
+            </div>
+            @if (loadingEditor()) {
+              <p role="status">{{ 'sourceManager.loadingRepository' | translate }}</p>
+            } @else if (editorReady()) {
+              <app-repository-headers-editor
+                [prefix]="repository.id"
+                [headers]="draftHeaders(repository.id)"
+                (headersChange)="setHeaders(repository.id, $event)"
+                [disabled]="busy()"
+              />
+            }
+            <div class="toolbar-actions">
+              <button class="button primary" type="submit" [disabled]="busy() || !editorReady()">
+                {{ 'sourceManager.saveRepository' | translate }}
+              </button>
+              <button class="button subtle" type="button" [disabled]="busy()" (click)="closeEditor()">
+                {{ 'sourceManager.cancelEdit' | translate }}
+              </button>
+              <button
+                class="text-button"
+                type="button"
+                [disabled]="busy() || !editorReady() || !draftHeaders(repository.id).length"
+                (click)="removeHeaders(repository)"
+              >
+                {{ 'sourceManager.clearHeaders' | translate }}
+              </button>
+            </div>
+            @if (editingError()) {
+              <p class="notice error" role="alert">{{ editingError() | translate }}</p>
+            }
+          </form>
+        } @else {
+          <div class="toolbar-actions mt-4">
+            <button type="button" class="button subtle" [disabled]="busy()" (click)="openEditor(repository)">
+              {{ 'sourceManager.editRepository' | translate }}
+            </button>
+            <button type="button" class="text-button" [disabled]="busy()" (click)="refresh(repository)">
+              {{ 'sourceManager.refreshRepository' | translate }}
+            </button>
+          </div>
+        }
+      </article>
+    } @empty {
+      <p class="notice">{{ 'sourceManager.noRepositories' | translate }}</p>
+    }
+  </div>
+</section>

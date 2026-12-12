@@ -1,0 +1,84 @@
+<app-settings-section
+  class="storage-settings"
+  headingId="storage-title"
+  [heading]="'storage.title' | translate"
+  [description]="'storage.help' | translate"
+>
+  @if (storage.loadError()) {
+    <div role="alert" class="notice error">
+      {{ storage.loadError() | translate }}
+      <button type="button" class="text-button" [disabled]="storage.loading()" (click)="storage.load()">
+        {{ 'storage.retry' | translate }}
+      </button>
+    </div>
+  } @else if (storage.usage(); as usage) {
+    <dl class="my-4 grid grid-cols-1 gap-3 sm:grid-cols-3" [attr.aria-busy]="storage.loading()">
+      <div>
+        <dt class="text-xs text-muted">{{ 'storage.total' | translate }}</dt>
+        <dd class="storage-figure text-xl font-semibold" data-storage="total">
+          {{ usage.totalBytes | uiBytes }}
+        </dd>
+      </div>
+      <div>
+        <dt class="text-xs text-muted">{{ 'storage.covers.label' | translate }}</dt>
+        <dd class="storage-figure text-lg" data-storage="covers">
+          {{ usage.coversBytes | uiBytes }}
+        </dd>
+      </div>
+      <div>
+        <dt class="text-xs text-muted">{{ 'storage.chapters.label' | translate }}</dt>
+        <dd class="storage-figure text-lg" data-storage="chapters">
+          {{ usage.chaptersBytes | uiBytes }}
+        </dd>
+      </div>
+    </dl>
+  } @else {
+    <p role="status" class="text-muted">{{ 'storage.loading' | translate }}</p>
+  }
+</app-settings-section>
+<div class="my-4">
+  <ng-content />
+</div>
+<app-settings-section headingId="storage-bulk-title" [heading]="'settings.navigation.bulkDeletion' | translate">
+  <div class="toolbar-actions mt-3">
+    @for (kind of kinds; track kind) {
+      <button
+        type="button"
+        class="button danger"
+        [disabled]="!!storage.running()"
+        [attr.aria-busy]="storage.running() === kind"
+        (click)="ask(kind)"
+      >
+        {{ (storage.running() === kind ? 'storage.' + kind + '.running' : 'storage.' + kind + '.action') | translate }}
+      </button>
+    }
+  </div>
+  @if (storage.running(); as kind) {
+    <p role="status" class="notice">{{ 'storage.' + kind + '.running' | translate }}</p>
+  }
+  @if (storage.result(); as result) {
+    @if (!storage.error()) {
+      <p role="status" class="notice success">
+        {{ 'storage.' + result.kind + '.done' | translate: { freed: (result.freedBytes | uiBytes) } }}
+      </p>
+    }
+  }
+  @if (storage.error()) {
+    <div role="alert" class="notice error">
+      <p>{{ storage.error() | translate }}</p>
+      @if (storage.result(); as result) {
+        <p>
+          {{
+            'storage.chapters.partial'
+              | translate
+                : {
+                    freed: (result.freedBytes | uiBytes),
+                    removed: (result.removed | uiNumber),
+                    failed: (result.failed | uiNumber),
+                  }
+          }}
+        </p>
+      }
+    </div>
+  }
+</app-settings-section>

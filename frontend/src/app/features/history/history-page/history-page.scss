@@ -1,0 +1,30 @@
+@use 'breakpoints' as bp;
+
+.history-time {
+  color: #526258;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.history-remove {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0.4rem;
+
+  svg {
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+}
+
+@media (max-width: bp.$mobile) {
+  .button.history-remove {
+    background: transparent;
+    border-color: transparent;
+
+    &:is(:hover, :active, :focus-visible) {
+      background: transparent;
+      color: var(--p-primary-hover-color);
+    }
+  }
+}

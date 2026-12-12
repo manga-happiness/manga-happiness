@@ -1,0 +1,14 @@
+.runner-facts dt {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.runner-facts dd {
+  margin: 0.25rem 0 0;
+}
+
+.ineligible-release {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

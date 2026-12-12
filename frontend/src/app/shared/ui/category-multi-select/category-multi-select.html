@@ -1,0 +1,47 @@
+<p-multiselect
+  [options]="options()"
+  optionLabel="name"
+  optionValue="id"
+  [ariaLabel]="label() | translate"
+  [placeholder]="(compact() ? label() : 'categories.select') | translate"
+  [emptyMessage]="'categories.empty' | translate"
+  [selectedItemsLabel]="'categories.selectionCount' | translate"
+  [showToggleAll]="false"
+  [showHeader]="false"
+  [filter]="false"
+  [fluid]="true"
+  [class.compact-control]="compact()"
+  [appendTo]="compact() ? 'body' : undefined"
+  [overlayOptions]="compact() ? compactOverlay : undefined"
+  [panelStyle]="compact() ? { minWidth: 'min(15rem, 100vw)' } : undefined"
+  [disabled]="disabled()"
+  [ngModel]="selected()"
+  (ngModelChange)="select($event)"
+  (onPanelHide)="closed.emit()"
+>
+  @if (compact()) {
+    <ng-template #selecteditems>
+      @if (selected().length) {
+        <span class="compact-selection" [title]="selectedNames().join(', ') || null">
+          {{ label() | translate }}
+          @if (selectedNames().length) {
+            <span class="compact-selection-summary">
+              <span class="compact-selection-names">{{ selectedNames().slice(0, 2).join(', ') }}</span>
+              @if (selectedNames().length > 2) {
+                <span>+{{ selectedNames().length - 2 }}</span>
+              }
+            </span>
+          }
+        </span>
+      }
+    </ng-template>
+  }
+  <ng-template #dropdownicon><svg lucideChevronDown class="size-4" aria-hidden="true"></svg></ng-template>
+  <ng-template #footer>
+    @if (selected().length) {
+      <div class="px-3 pb-2">
+        <button type="button" class="text-button" (click)="select([])">{{ 'categories.clearSelection' | translate }}</button>
+      </div>
+    }
+  </ng-template>
+</p-multiselect>

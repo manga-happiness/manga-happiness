@@ -1,0 +1,229 @@
+package app.mangahappiness.infrastructure.runtime
+
+import app.mangahappiness.application.SourceFailure
+import app.mangahappiness.application.models.InitialCookie
+import app.mangahappiness.application.models.LocalChapterCandidate
+import app.mangahappiness.application.models.LocalWorkCandidate
+import app.mangahappiness.application.models.SourceIdentity
+import app.mangahappiness.application.models.SourceWorkState
+import app.mangahappiness.application.models.UpstreamChapterInput
+import app.mangahappiness.application.models.UpstreamWorkInput
+import app.mangahappiness.application.services.SourceService
+import app.mangahappiness.domain.models.library.LibraryEntry
+import app.mangahappiness.domain.models.source.session.Intervention
+import app.mangahappiness.infrastructure.json.JsonValues
+import app.mangahappiness.infrastructure.json.JsonValues.obj
+import app.mangahappiness.infrastructure.json.JsonValues.text
+import app.mangahappiness.infrastructure.storage.BusinessRepositories
+import app.mangahappiness.infrastructure.storage.PersistenceFixture
+import app.mangahappiness.infrastructure.storage.SourceRepositories
+import app.mangahappiness.infrastructure.storage.WithPersistence
+import app.mangahappiness.infrastructure.storage.exposed.tables.ChaptersTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.MangasTable
+import kotlinx.serialization.json.JsonObject
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.time.Duration
+
+@Timeout(60)
+@WithPersistence
+class RuntimeSourceAdapterTest {
+    @TempDir
+    lateinit var directory: Path
+
+    @Test
+    fun `business use cases call the real runner and keep source references opaque without persisting identity`() {
+        run {
+            run {
+                val database = PersistenceFixture(directory.resolve("business.sqlite"))
+                val repository = BusinessRepositories(database)
+                val harness = RunnerHarness(directory.resolve("runner"), SourceRepositories(database), repository)
+                harness.install()
+                val runtime = harness.runtime
+                val service =
+                    SourceService(
+                        runtime,
+                        repository,
+                        app.mangahappiness.infrastructure.storage
+                            .MemoryTransientCatalog(),
+                        repository,
+                        library = repository,
+                        cacheSettings = repository,
+                    )
+                assertEquals("test.kotlin", service.sources().single().id)
+                assertEquals("offline", runtime.sources().single().upstreamIdentity)
+                assertEquals(null, runtime.sources().single().capabilities["upstreamIdentity"])
+                val local =
+                    runtime.toLocal(
+                        "test.kotlin",
+                        "offline",
+                        listOf(
+                            UpstreamWorkInput(
+                                "w1",
+                                "/manga/9007199254740993",
+                                "Wire",
+                                listOf(UpstreamChapterInput("/chapter/chapter-1"), UpstreamChapterInput("/other/1")),
+                            ),
+                            UpstreamWorkInput("w2", "https://elsewhere/x"),
+                        ),
+                        "identity-offline-1",
+                    )
+                assertEquals(
+                    listOf(
+                        LocalWorkCandidate(
+                            "w1",
+                            "9007199254740993",
+                            listOf(LocalChapterCandidate("/chapter/chapter-1", "chapter-1"), LocalChapterCandidate("/other/1")),
+                        ),
+                        LocalWorkCandidate("w2", null, emptyList()),
+                    ),
+                    local.map { it.copy(reference = null, title = null) },
+                )
+                val reference = checkNotNull(local.first().reference)
+                assertEquals("9007199254740993", reference.id)
+                assertTrue(reference.json.contains("\"title\":\"Wire\""))
+                assertEquals(
+                    "UNSUPPORTED_CAPABILITY",
+                    assertThrows(SourceFailure::class.java) {
+                        runtime.toLocal("test.kotlin", "online", listOf(UpstreamWorkInput("w", "/manga/1")), "identity-online-1")
+                    }.code,
+                )
+                assertEquals("sortBy", service.filters("test.kotlin").single().id)
+                assertEquals(false, service.preferences("test.kotlin").single().defaultValue)
+                service.savePreferences("test.kotlin", mapOf("alternativeTitlePref" to true))
+                assertEquals(
+                    "Alternate",
+                    service
+                        .search("test.kotlin", 1, "Controlled", emptyMap())
+                        .items
+                        .single()
+                        .title,
+                )
+                service.savePreferences("test.kotlin", mapOf("alternativeTitlePref" to false))
+                val manga = service.search("test.kotlin", 1, "Controlled", emptyMap()).items.single()
+                assertEquals("9007199254740993", manga.reference.id)
+                val details = service.details(manga.reference)
+                assertEquals(manga.reference, details.manga.reference)
+                assertEquals(null, repository.manga("test.kotlin", manga.reference.id))
+                for (index in 1..10) {
+                    service.search("test.kotlin", 1, "query-$index", emptyMap())
+                    service.details(manga.reference)
+                }
+                assertEquals(0L, database.persistence.db.read { MangasTable.selectAll().count() })
+                assertEquals(0L, database.persistence.db.read { ChaptersTable.selectAll().count() })
+                val entry = service.addToLibrary("test.kotlin", manga.reference.id)
+                assertEquals(entry, service.addToLibrary("test.kotlin", manga.reference.id))
+                assertEquals(0, repository.jobs().size)
+                assertEquals(entry, BusinessRepositories(PersistenceFixture(directory.resolve("business.sqlite"))).entry(entry.identity))
+                service.removeFromLibrary("test.kotlin", manga.reference.id)
+                service.removeFromLibrary("test.kotlin", manga.reference.id)
+                assertEquals(emptyList<LibraryEntry>(), service.library())
+                val chapter = details.chapters.single()
+                assertEquals(
+                    "9007199254740993",
+                    (JsonValues.parse(chapter.reference.json) as JsonObject)
+                        .obj("metadata")
+                        ?.obj("opaque")
+                        ?.text("identifier"),
+                )
+                runtime.beginPages(chapter, "business-pages")
+                val deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+                while (runtime.work("business-pages").state !=
+                    SourceWorkState.COMPLETE
+                ) {
+                    check(System.nanoTime() < deadline)
+                    Thread.sleep(10)
+                }
+                val pages = runtime.pages("business-pages")
+                assertEquals(listOf(0, 1), pages.map { it.index })
+                assertEquals(
+                    "uninterpreted",
+                    (JsonValues.parse(pages.first().reference.json) as JsonObject)
+                        .obj("metadata")
+                        ?.text("opaque"),
+                )
+                val session = service.refreshState().sessions.single()
+                repository.saveIntervention(
+                    Intervention(
+                        "prior-intervention",
+                        "prior-process-session",
+                        "test.kotlin",
+                        "WAITING_FOR_HUMAN",
+                        "READER_VERIFICATION_REQUIRED",
+                        listOf("prior-operation"),
+                        1,
+                        1,
+                    ),
+                )
+                service.refreshState()
+                assertEquals("BROWSER_LOST", repository.interventions().single().state)
+                val identity =
+                    SourceIdentity(
+                        "PrivateTestAgent/1",
+                        cookies = listOf(InitialCookie("https://fixture.invalid/", "private=identity-not-for-business; Path=/; HttpOnly")),
+                    )
+                assertFalse(identity.toString().contains("identity-not-for-business"))
+                assertEquals(2L, service.configure(session.id, session.generation, identity).generation)
+                assertEquals(
+                    "INVALID_PREFERENCE",
+                    assertThrows(SourceFailure::class.java) {
+                        service.savePreferences(
+                            "test.kotlin",
+                            mapOf("cookies" to "unknown-secret-input"),
+                        )
+                    }.code,
+                )
+                assertEquals(
+                    false,
+                    BusinessRepositories(
+                        PersistenceFixture(directory.resolve("business.sqlite")),
+                    ).preferences("test.kotlin")["alternativeTitlePref"],
+                )
+                val dump = database.persistedBytes()
+                assertFalse(dump.contains("PrivateTestAgent"))
+                assertFalse(dump.contains("identity-not-for-business"))
+                assertFalse(dump.contains("unknown-secret-input"))
+                assertEquals(
+                    "INVALID_REFERENCE",
+                    assertThrows(SourceFailure::class.java) { service.details(manga.reference.copy(id = "other")) }.code,
+                )
+                harness.close()
+            }
+        }
+    }
+
+    @Test
+    fun `retry of a source opens its session in a fresh generation`() {
+        val database = PersistenceFixture(directory.resolve("business.sqlite"))
+        val repository = BusinessRepositories(database)
+        val harness = RunnerHarness(directory.resolve("runner"), SourceRepositories(database), repository)
+        try {
+            harness.install()
+            // No operation ran yet: the generation lists no session for the source.
+            assertEquals(emptyList<Any>(), harness.runtime.state().sessions)
+            val session = harness.runtime.retrySource("test.kotlin")
+            assertEquals("test.kotlin", session.sourceId)
+            assertEquals("UNVALIDATED", session.status)
+            assertEquals(
+                listOf(session.id),
+                harness.runtime
+                    .state()
+                    .sessions
+                    .map { it.id },
+            )
+            assertEquals(
+                "SOURCE_UNAVAILABLE",
+                assertThrows(SourceFailure::class.java) { harness.runtime.retrySource("not.installed") }.code,
+            )
+        } finally {
+            harness.close()
+        }
+    }
+}

@@ -1,0 +1,11 @@
+{
+  "package": "@manga-happiness/extractor-testkit",
+  "exports": {
+    "CapturedLog": "type",
+    "CapturingSourceLogger": "value",
+    "invokeSource": "value",
+    "loadSource": "value",
+    "SourceCatalog": "value",
+    "writeImage": "value"
+  }
+}

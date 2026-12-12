@@ -1,0 +1,232 @@
+<app-settings-section
+  headingId="reading-api-title"
+  [heading]="'apiKeys.readingTitle' | translate"
+  [description]="'apiKeys.description' | translate"
+>
+  <div class="grid max-w-prose gap-2">
+    <p class="muted m-0">
+      {{ 'apiKeys.serverUrl' | translate }} <code class="break-all">{{ serverUrl }}</code>
+    </p>
+    <p class="m-0">
+      <a class="inline-flex items-center gap-2" [href]="docsUrl" target="_blank" rel="noopener noreferrer">
+        <svg lucideBookOpen class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'apiKeys.docs' | translate }}
+        <span class="sr-only">{{ 'apiKeys.opensInNewTab' | translate }}</span>
+      </a>
+    </p>
+  </div>
+</app-settings-section>
+<p-panel
+  id="opds-readers"
+  tabindex="-1"
+  class="block"
+  [header]="'apiKeys.opds.title' | translate"
+  [toggleable]="true"
+  [collapsed]="true"
+  toggler="header"
+>
+  <div class="grid gap-2">
+    @if (keys.loaded() && !keys.opdsAllowed()) {
+      <p class="notice m-0" role="status">{{ 'apiKeys.opds.disabled' | translate }}</p>
+    }
+    <p class="muted m-0">{{ 'apiKeys.opds.description' | translate }}</p>
+    <dl class="m-0 grid gap-1">
+      <dt>{{ 'apiKeys.opds.address' | translate }}</dt>
+      <dd class="m-0">
+        <code class="break-all">{{ opdsUrl }}</code>
+      </dd>
+      <dt>{{ 'apiKeys.opds.user' | translate }}</dt>
+      <dd class="m-0">
+        <code>{{ opdsUser }}</code>
+      </dd>
+      <dt>{{ 'apiKeys.opds.password' | translate }}</dt>
+      <dd class="m-0">{{ 'apiKeys.opds.passwordValue' | translate }}</dd>
+    </dl>
+    @if (!secure) {
+      <p class="muted m-0 text-sm">{{ 'apiKeys.opds.https' | translate }}</p>
+    }
+  </div>
+</p-panel>
+@if (keys.error() && !creating()) {
+  <div class="notice error" role="alert">{{ keys.error() | translate }}</div>
+}
+@if (keys.status()) {
+  <p class="notice success" role="status">{{ keys.status() | translate }}</p>
+}
+<app-settings-section headingId="api-key-list-title" [heading]="'apiKeys.listTitle' | translate">
+  <p-button sectionActions #opener [label]="'apiKeys.createTitle' | translate" [disabled]="!!keys.busy()" (onClick)="openCreate()">
+    <ng-template #icon><svg lucidePlus class="size-4 shrink-0" aria-hidden="true"></svg></ng-template>
+  </p-button>
+  <ul class="key-list">
+    @for (stored of keys.keys(); track stored.id) {
+      @let key = keys.shown(stored);
+      <li class="flex flex-wrap items-center gap-3">
+        <div class="grid min-w-0 flex-1 gap-1">
+          <strong class="break-all">{{ key.name }}</strong>
+          <span class="muted text-sm">{{ 'apiKeys.createdAt' | translate: { date: (key.createdAt | uiDate: 'dateTime') } }}</span>
+        </div>
+        <label class="flex items-center gap-2">
+          <input
+            #reading
+            type="checkbox"
+            [checked]="key.scopes.includes('reading')"
+            [attr.aria-label]="'apiKeys.scope.readingNamed' | translate: { name: key.name }"
+            (change)="editScope(stored, 'reading', reading)"
+          />
+          {{ 'apiKeys.scope.reading' | translate }}
+        </label>
+        <label class="flex items-center gap-2">
+          <input
+            #opds
+            type="checkbox"
+            [checked]="key.scopes.includes('opds')"
+            [attr.aria-label]="'apiKeys.scope.opdsNamed' | translate: { name: key.name }"
+            (change)="editScope(stored, 'opds', opds)"
+          />
+          {{ 'apiKeys.scope.opds' | translate }}
+        </label>
+        <button
+          type="button"
+          class="icon-action"
+          [disabled]="!!keys.busy()"
+          [attr.aria-label]="'apiKeys.revoke.named' | translate: { name: key.name }"
+          [title]="'apiKeys.revoke.action' | translate"
+          (click)="keys.revoke(stored)"
+        >
+          <svg lucideTrash2 class="size-4 shrink-0" aria-hidden="true"></svg>
+        </button>
+        @if (key.scopes.includes('opds')) {
+          <app-opds-key-options class="basis-full" [key]="key" [choices]="keys.choices()" (changed)="editOpds(stored, $event)" />
+        }
+      </li>
+    } @empty {
+      @if (keys.loaded()) {
+        <li class="muted">{{ 'apiKeys.empty' | translate }}</li>
+      }
+    }
+  </ul>
+</app-settings-section>
+<app-settings-section
+  headingId="opds-nsfw-title"
+  [heading]="'preferences.apiKeys.nsfwTitle' | translate"
+  [description]="'nsfw.preference.opdsDescription' | translate"
+>
+  @if (hideNsfwOpds() !== null) {
+    <div class="flex items-center gap-3">
+      <p-toggleswitch
+        inputId="hide-nsfw-opds"
+        [ngModelOptions]="{ standalone: true }"
+        [ngModel]="hideNsfwOpds()"
+        (ngModelChange)="hideNsfwOpds.set($event)"
+      />
+      <label for="hide-nsfw-opds">{{ 'nsfw.preference.opdsLabel' | translate }}</label>
+    </div>
+  }
+</app-settings-section>
+<p-dialog
+  [visible]="creating()"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [closable]="keys.busy() !== 'create'"
+  [closeOnEscape]="keys.busy() !== 'create'"
+  [closeAriaLabel]="'apiKeys.cancel' | translate"
+  [header]="'apiKeys.createTitle' | translate"
+  [style]="{ width: 'min(32rem, 94vw)' }"
+  (onShow)="shown()"
+  (visibleChange)="$event || closeCreate()"
+>
+  @if (keys.created(); as created) {
+    <div class="grid gap-3" role="status" aria-live="polite">
+      <p class="m-0 flex items-center gap-2 font-semibold">
+        <svg lucideKeyRound class="size-4 shrink-0" aria-hidden="true"></svg>
+        {{ 'apiKeys.createdTitle' | translate: { name: created.key.name } }}
+      </p>
+      <p class="m-0">{{ 'apiKeys.secretOnce' | translate }}</p>
+      <div class="field mb-0">
+        <label for="api-key-secret">{{ 'apiKeys.secret' | translate }}</label>
+        <input
+          #secret
+          id="api-key-secret"
+          class="font-mono"
+          type="text"
+          readonly
+          [value]="created.secret"
+          (focus)="$any($event.target).select()"
+        />
+      </div>
+      <div>
+        <button type="button" class="button subtle inline-flex items-center gap-2" (click)="copy(created.secret)">
+          @if (copied()) {
+            <svg lucideCheck class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'apiKeys.copied' | translate }}
+          } @else {
+            <svg lucideCopy class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'apiKeys.copy' | translate }}
+          }
+        </button>
+      </div>
+    </div>
+  } @else {
+    <form id="api-key-create-form" class="grid gap-3" novalidate (ngSubmit)="create()">
+      <div class="field mb-0">
+        <label for="api-key-name">{{ 'apiKeys.name' | translate }}</label>
+        <input
+          #nameField
+          id="api-key-name"
+          type="text"
+          maxlength="100"
+          autocomplete="off"
+          [placeholder]="'apiKeys.namePlaceholder' | translate"
+          [value]="name()"
+          [disabled]="keys.busy() === 'create'"
+          (input)="name.set($any($event.target).value)"
+        />
+      </div>
+      <fieldset class="scopes m-0 grid gap-2 border-0 p-0">
+        <legend class="mb-1">{{ 'apiKeys.scopes' | translate }}</legend>
+        <label class="flex items-center gap-2">
+          <input
+            #newReading
+            type="checkbox"
+            [checked]="readingEnabled()"
+            [disabled]="!!keys.busy()"
+            (change)="readingEnabled.set(newReading.checked)"
+          />
+          {{ 'apiKeys.scope.reading' | translate }}
+        </label>
+        <label class="flex items-center gap-2">
+          <input
+            #newOpds
+            type="checkbox"
+            [checked]="opdsEnabled()"
+            [disabled]="!!keys.busy()"
+            (change)="opdsEnabled.set(newOpds.checked)"
+          />
+          {{ 'apiKeys.scope.opds' | translate }}
+        </label>
+      </fieldset>
+      @if (keys.error()) {
+        <div class="notice error m-0" role="alert">{{ keys.error() | translate }}</div>
+      }
+    </form>
+  }
+  <ng-template #footer>
+    @if (keys.created()) {
+      <p-button [label]="'apiKeys.dismiss' | translate" (onClick)="closeCreate()" />
+    } @else {
+      <p-button
+        severity="secondary"
+        [label]="'apiKeys.cancel' | translate"
+        [disabled]="keys.busy() === 'create'"
+        (onClick)="closeCreate()"
+      />
+      <p-button
+        [label]="'apiKeys.create' | translate"
+        [disabled]="!!keys.busy() || !name().trim()"
+        [loading]="keys.busy() === 'create'"
+        (onClick)="create()"
+      >
+        <ng-template #icon><svg lucidePlus class="size-4 shrink-0" aria-hidden="true"></svg></ng-template>
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg></ng-template>
+      </p-button>
+    }
+  </ng-template>
+</p-dialog>

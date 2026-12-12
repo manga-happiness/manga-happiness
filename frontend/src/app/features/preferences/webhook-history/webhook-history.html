@@ -1,0 +1,33 @@
+<app-settings-section headingId="webhook-history-title" [heading]="'webhooks.history' | translate">
+  <button sectionActions type="button" class="text-button" [disabled]="busy()" (click)="refresh.emit()">
+    {{ 'webhooks.refresh' | translate }}
+  </button>
+  <ul class="deliveries">
+    @for (delivery of deliveries(); track delivery.id) {
+      <li class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span class="state" [class.failed]="delivery.state === 'FAILED'" [class.sent]="delivery.state === 'SENT'">{{
+          'webhooks.state.' + delivery.state | translate
+        }}</span>
+        <span>{{ 'webhooks.event.' + delivery.event | translate }}</span>
+        @if (delivery.test) {
+          <span class="muted text-sm">{{ 'webhooks.testDelivery' | translate }}</span>
+        }
+        <time class="muted text-sm">{{ delivery.updatedAt | uiDate: 'dateTime' }}</time>
+        <span class="muted text-sm">{{ 'webhooks.attempts' | translate: { count: delivery.attempts } }}</span>
+        @if (delivery.httpStatus !== null) {
+          <span class="muted text-sm">{{ 'webhooks.httpStatus' | translate: { status: delivery.httpStatus } }}</span>
+        }
+        @if (delivery.errorCode) {
+          <span class="muted text-sm">{{ errorKey(delivery.errorCode) | translate }}</span>
+        }
+        @if (delivery.state === 'SENT' || delivery.state === 'FAILED') {
+          <button type="button" class="text-button ml-auto" [disabled]="busy()" (click)="resend.emit(delivery)">
+            {{ 'webhooks.resend' | translate }}
+          </button>
+        }
+      </li>
+    } @empty {
+      <li class="muted">{{ 'webhooks.noDeliveries' | translate }}</li>
+    }
+  </ul>
+</app-settings-section>

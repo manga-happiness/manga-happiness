@@ -1,0 +1,46 @@
+name: manga-happiness
+# The runner and its solver run inside the application container as child processes of the
+# backend, under their own user. Keep `no-new-privileges` off for the application.
+services:
+  flaresolverr:
+    image: '${FLARESOLVERR_IMAGE:-ghcr.io/flaresolverr/flaresolverr:v3.5.2}'
+    environment:
+      LOG_LEVEL: warning
+      LOG_HTML: 'false'
+    networks: [private]
+    shm_size: 1gb
+    restart: unless-stopped
+  application:
+    image: manga-happiness-application:dev
+    build:
+      context: ..
+      dockerfile: infra/backend.Dockerfile
+    environment:
+      # Encrypts the secrets kept in business SQLite; created in infra/.env by `node scripts/server-secret.mjs`.
+      MANGA_SECRETS_KEY: '${MANGA_SECRETS_KEY:?Set MANGA_SECRETS_KEY in infra/.env (node scripts/server-secret.mjs)}'
+      # Heap bounds and extra options of the backend JVM; see docs/configuration.md.
+      JAVA_TOOL_OPTIONS: '-Xms${MANGA_JVM_XMS:-48m} -Xmx${MANGA_JVM_XMX:-128m} -XX:+UseSerialGC -XX:TrimNativeHeapInterval=5000 -XX:TieredStopAtLevel=1 ${MANGA_JAVA_EXTRA_OPTIONS:-}'
+      MANGA_PUBLIC_URL: '${MANGA_PUBLIC_URL:-http://localhost:8080}'
+      # Path prefix the whole application is served under behind a reverse proxy that forwards it
+      # (empty serves at `/`); see docs/configuration.md.
+      MANGA_BASE_PATH: '${MANGA_BASE_PATH:-}'
+    volumes:
+      - business:/var/lib/manga-business
+      - runtime:/var/lib/manga-runtime
+      - downloads:/downloads
+    ports:
+      - '${MANGA_LISTEN_ADDRESS:-127.0.0.1}:${MANGA_HTTP_PORT:-8080}:8080'
+    networks: [private]
+    # An init process reaps the runner processes the backend's launcher leaves when it is killed.
+    init: true
+    shm_size: 1gb
+    tmpfs:
+      # `exec`: the SQLite driver loads its native library from /tmp (tmpfs defaults to noexec).
+      - /tmp:mode=1777,size=512m,exec
+    restart: unless-stopped
+networks:
+  private:
+volumes:
+  business:
+  runtime:
+  downloads:

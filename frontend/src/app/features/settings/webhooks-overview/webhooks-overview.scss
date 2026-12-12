@@ -1,0 +1,12 @@
+.overview {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.overview li {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}

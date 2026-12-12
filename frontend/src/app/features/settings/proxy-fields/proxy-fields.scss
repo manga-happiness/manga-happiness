@@ -1,0 +1,34 @@
+:host {
+  display: grid;
+  gap: 0.625rem;
+  justify-items: start;
+  container-type: inline-size;
+}
+
+.proxy-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 1rem;
+  width: 100%;
+}
+
+.proxy-form-grid .field,
+.notice {
+  margin-block-end: 0;
+}
+
+@container (max-width: 44rem) {
+  .proxy-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .proxy-form-grid > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 28rem) {
+  .proxy-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

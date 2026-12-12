@@ -1,0 +1,37 @@
+<app-settings-section
+  headingId="interface-language-title"
+  [heading]="'language.title' | translate"
+  [description]="'language.scope' | translate"
+>
+  <div class="field mb-0 max-w-xs">
+    <label for="interface-language">{{ 'language.label' | translate }}</label>
+    <select
+      id="interface-language"
+      [ngModel]="selected()"
+      [ngModelOptions]="{ standalone: true }"
+      [disabled]="language.loading()"
+      (ngModelChange)="selected.set($event)"
+    >
+      <option value="auto">{{ 'language.auto' | translate }}</option>
+      <option value="pt-br">{{ 'language.portuguese' | translate }}</option>
+      <option value="en-us">{{ 'language.english' | translate }}</option>
+    </select>
+  </div>
+</app-settings-section>
+<app-settings-section
+  headingId="nsfw-preference-title"
+  [heading]="'nsfw.preference.title' | translate"
+  [description]="'nsfw.preference.description' | translate"
+>
+  @if (hideNsfw() !== null) {
+    <div class="flex items-center gap-3">
+      <p-toggleswitch
+        inputId="hide-nsfw-default"
+        [ngModelOptions]="{ standalone: true }"
+        [ngModel]="hideNsfw()"
+        (ngModelChange)="hideNsfw.set($event)"
+      />
+      <label for="hide-nsfw-default">{{ 'nsfw.preference.label' | translate }}</label>
+    </div>
+  }
+</app-settings-section>

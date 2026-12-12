@@ -1,0 +1,32 @@
+# Dependencies, generated files and local build proofs
+node_modules/
+**/dist/
+**/build/
+**/coverage/
+.build/
+.gradle/
+.kotlin/
+**/.angular/
+package-lock.json
+# Generated runner contract copy, checked byte by byte by `npm run runner-contract:check`.
+backend/infrastructure/src/main/resources/runner-contract/
+gradle/wrapper/
+gradlew
+gradlew.bat
+# Installed/generated skills are not maintained project code.
+.agents/
+.claude/
+# Credentials, profiles, downloads and business/runtime data
+data/
+sessions/
+profiles/
+downloads/
+# Maintained Angular feature code, not runtime downloads.
+!frontend/src/app/features/downloads/
+.env*
+*.db*
+*.part
+*.log
+# Preserve exact upstream terms and intentionally byte-exact fixtures.
+LICENSES/
+**/fixtures/raw/

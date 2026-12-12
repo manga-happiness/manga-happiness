@@ -1,0 +1,59 @@
+<div class="proxy-form-grid">
+  <div class="field">
+    <label [for]="fieldId() + '-address'">{{ 'proxies.address' | translate }}</label>
+    <input
+      [id]="fieldId() + '-address'"
+      type="url"
+      autocomplete="off"
+      [placeholder]="'proxies.addressExample' | translate"
+      [disabled]="disabled()"
+      [ngModel]="draft().address"
+      (ngModelChange)="update({ address: $event, credential: draft().credential })"
+    />
+  </div>
+  <div class="field">
+    <label [for]="fieldId() + '-username'">{{ 'proxies.username' | translate }}</label>
+    <input
+      [id]="fieldId() + '-username'"
+      autocomplete="off"
+      [disabled]="disabled() || draft().credential.remove"
+      [ngModel]="draft().credential.username"
+      (ngModelChange)="
+        update({ address: draft().address, credential: { username: $event, password: draft().credential.password, remove: false } })
+      "
+    />
+  </div>
+  <app-password-field
+    [inputId]="fieldId() + '-password'"
+    [label]="'proxies.password'"
+    [reserveErrorSpace]="false"
+    autocomplete="off"
+    [disabled]="disabled() || draft().credential.remove"
+    [value]="draft().credential.password"
+    (valueChange)="
+      update({ address: draft().address, credential: { username: draft().credential.username, password: $event, remove: false } })
+    "
+  />
+</div>
+@if (hasCredential()) {
+  <label class="flex items-center gap-2">
+    <input
+      #remove
+      type="checkbox"
+      [checked]="draft().credential.remove"
+      [disabled]="disabled()"
+      (change)="update({ address: draft().address, credential: { username: '', password: '', remove: remove.checked } })"
+    />
+    {{ 'proxies.removeCredential' | translate }}
+  </label>
+}
+<p class="muted">{{ 'proxies.credentialWarning' | translate }}</p>
+<p-button type="button" [label]="'proxies.test' | translate" [disabled]="disabled() || testing()" [loading]="testing()" (onClick)="test()">
+  <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+</p-button>
+@if (result(); as tested) {
+  <p role="status">{{ 'proxies.results.' + tested.status | translate: { ms: tested.latencyMs } }}</p>
+}
+@if (error()) {
+  <p class="notice error" role="alert">{{ error() | translate }}</p>
+}

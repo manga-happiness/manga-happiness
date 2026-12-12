@@ -1,0 +1,43 @@
+.table-wrap {
+  overflow-x: auto;
+}
+
+.review {
+  border-collapse: collapse;
+  width: 100%;
+
+  th,
+  td {
+    border-bottom: 1px solid var(--line);
+    padding: 0.5rem;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  th {
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+
+  tr.conflict td {
+    background: #fff6e5;
+  }
+
+  tr.invalid td {
+    color: var(--muted);
+  }
+
+  select {
+    max-width: 16rem;
+  }
+}
+
+// A suggestion is never shown as a choice already made.
+.suggestion {
+  border-left: 3px dashed var(--accent);
+  display: block;
+  font-style: italic;
+  padding-left: 0.5rem;
+}

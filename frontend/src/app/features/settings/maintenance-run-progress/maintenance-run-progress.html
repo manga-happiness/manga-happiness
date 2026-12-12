@@ -1,0 +1,58 @@
+<div [attr.aria-live]="active() ? 'polite' : null">
+  <h3 class="text-base">{{ (active() ? 'chapterMaintenance.currentRun' : 'chapterMaintenance.lastRun') | translate }}</h3>
+  <ng-content />
+  <p-progressbar
+    class="maintenance-progress mt-2"
+    [value]="percent()"
+    [showValue]="false"
+    [attr.aria-label]="'chapterMaintenance.progress' | translate"
+    [attr.aria-valuetext]="
+      'chapterMaintenance.progressText' | translate: { done: (run().total - run().remaining | uiNumber), total: (run().total | uiNumber) }
+    "
+  />
+  @if (chapter(); as chapter) {
+    <div class="mt-4" data-maintenance="chapter">
+      <h4 class="text-sm">{{ 'chapterMaintenance.chapterInProgress' | translate }}</h4>
+      @if (chapter.workTitle) {
+        <p class="m-0 text-sm break-words" data-maintenance="work">{{ chapter.workTitle }}</p>
+      }
+      @if (chapter.chapterTitle) {
+        <p class="muted m-0 text-sm break-words" data-maintenance="chapter-title">{{ chapter.chapterTitle }}</p>
+      }
+      <p-progressbar
+        class="maintenance-progress mt-2"
+        [value]="chapterPercent()"
+        [showValue]="false"
+        [attr.aria-label]="'chapterMaintenance.chapterProgress' | translate"
+        [attr.aria-valuetext]="
+          'chapterMaintenance.chapterProgressText'
+            | translate: { done: (chapter.filesDone | uiNumber), total: (chapter.filesTotal | uiNumber) }
+        "
+      />
+      <p class="muted mt-1 text-sm" data-maintenance="files">
+        {{
+          'chapterMaintenance.chapterProgressText'
+            | translate: { done: (chapter.filesDone | uiNumber), total: (chapter.filesTotal | uiNumber) }
+        }}
+      </p>
+    </div>
+  }
+  <dl class="maintenance-counts mt-3">
+    <div>
+      <dt>{{ 'chapterMaintenance.counts.converted' | translate }}</dt>
+      <dd data-maintenance="converted">{{ run().converted | uiNumber }}</dd>
+    </div>
+    <div>
+      <dt>{{ 'chapterMaintenance.counts.already.' + run().kind | translate }}</dt>
+      <dd data-maintenance="already">{{ run().already | uiNumber }}</dd>
+    </div>
+    <div>
+      <dt>{{ 'chapterMaintenance.counts.failed' | translate }}</dt>
+      <dd data-maintenance="failed">{{ run().failed | uiNumber }}</dd>
+    </div>
+    <div>
+      <dt>{{ 'chapterMaintenance.counts.remaining' | translate }}</dt>
+      <dd data-maintenance="remaining">{{ run().remaining | uiNumber }}</dd>
+    </div>
+  </dl>
+</div>

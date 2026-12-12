@@ -1,0 +1,197 @@
+@if (connected(); as provider) {
+  <p class="notice success mt-4" role="status">{{ 'trackers.connected' | translate: { provider: trackers.providerName(provider) } }}</p>
+}
+@if (trackers.loadError(); as error) {
+  <div class="notice error mt-4" role="alert">
+    {{ 'trackers.loadError' | translate: { reason: (error | translate) } }}
+    <button type="button" class="text-button ml-2" (click)="trackers.load()">{{ 'trackers.retry' | translate }}</button>
+  </div>
+}
+
+<app-settings-section
+  headingId="trackers-title"
+  [heading]="'trackers.connections' | translate"
+  [description]="'trackers.description' | translate"
+>
+  @if (trackers.connections().length) {
+    <p-accordion class="block" [multiple]="true">
+      @for (connection of trackers.connections(); track connection.id) {
+        @let busy = trackers.busy().has(connection.id);
+        @let test = trackers.tests().get(connection.id);
+        @let provider = trackers.providerName(connection.provider);
+        <p-accordion-panel [value]="connection.id">
+          <p-accordion-header>
+            <span class="heading">
+              <span [id]="'connection-' + connection.id" class="name" [title]="provider + ' · ' + connection.accountName">
+                {{ provider }} · <span class="account">{{ connection.accountName }}</span>
+              </span>
+              <p-tag
+                [severity]="connection.state === 'connected' ? 'success' : 'warn'"
+                [value]="'trackers.state.' + connection.state | translate"
+              />
+            </span>
+          </p-accordion-header>
+          <p-accordion-content>
+            <article class="connection" [attr.aria-labelledby]="'connection-' + connection.id">
+              @if (connection.state === 'expired') {
+                <p class="notice mb-4" role="status">{{ 'trackers.expiredHelp' | translate }}</p>
+              }
+              <div class="triggers grid gap-3">
+                <div class="flex items-start gap-3">
+                  <p-toggleswitch
+                    [inputId]="'send-' + connection.id"
+                    [ngModel]="trackers.triggers(connection).sendOnRead"
+                    (onChange)="trackers.editTriggers(connection, { sendOnRead: $event.checked })"
+                  />
+                  <label [for]="'send-' + connection.id">
+                    <strong>{{ 'trackers.sendOnRead' | translate }}</strong>
+                    <span class="hint">{{ 'trackers.sendOnReadHelp' | translate }}</span>
+                  </label>
+                </div>
+                <div class="flex items-start gap-3">
+                  <p-toggleswitch
+                    [inputId]="'sync-' + connection.id"
+                    [ngModel]="trackers.triggers(connection).syncOnOpen"
+                    (onChange)="trackers.editTriggers(connection, { syncOnOpen: $event.checked })"
+                  />
+                  <label [for]="'sync-' + connection.id">
+                    <strong>{{ 'trackers.syncOnOpen' | translate }}</strong>
+                    <span class="hint">{{ 'trackers.syncOnOpenHelp' | translate }}</span>
+                  </label>
+                </div>
+              </div>
+              @if (test; as result) {
+                <p class="notice mt-4" [class.success]="result.result === 'valid'" [class.error]="result.result !== 'valid'" role="status">
+                  {{ 'trackers.test.' + result.result | translate: { account: result.accountName ?? connection.accountName } }}
+                </p>
+              }
+              @if (signing()?.connectionId === connection.id) {
+                <div class="mt-4">
+                  <ng-container *ngTemplateOutlet="signInForm" />
+                </div>
+              }
+              @if (trackers.error()?.id === connection.id) {
+                <p class="notice error mt-4" role="alert">
+                  {{ 'trackers.actionError' | translate: { reason: (trackers.error()!.key | translate) } }}
+                </p>
+              }
+              <div class="mt-4 flex flex-wrap gap-3">
+                <p-button
+                  [label]="'trackers.test.action' | translate"
+                  [loading]="busy"
+                  [disabled]="busy"
+                  severity="secondary"
+                  (onClick)="trackers.test(connection)"
+                >
+                  <ng-template #icon><svg lucidePlugZap class="size-4 shrink-0" aria-hidden="true"></svg></ng-template>
+                  <ng-template #loadingicon
+                    ><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg
+                  ></ng-template>
+                </p-button>
+                <button
+                  type="button"
+                  class="button subtle inline-flex items-center gap-2"
+                  [disabled]="busy"
+                  (click)="reconnect(connection)"
+                >
+                  <svg lucideRefreshCw class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'trackers.reconnect' | translate }}
+                </button>
+                <button
+                  type="button"
+                  class="button subtle danger inline-flex items-center gap-2"
+                  [disabled]="busy"
+                  [attr.aria-label]="'trackers.remove.named' | translate: { provider: provider, account: connection.accountName }"
+                  (click)="remove(connection)"
+                >
+                  <svg lucideTrash2 class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'trackers.remove.action' | translate }}
+                </button>
+              </div>
+            </article>
+          </p-accordion-content>
+        </p-accordion-panel>
+      }
+    </p-accordion>
+  } @else if (!trackers.loading()) {
+    <p class="muted">{{ 'trackers.none' | translate }}</p>
+  }
+</app-settings-section>
+
+<app-settings-section headingId="trackers-connect-title" [heading]="'trackers.add' | translate">
+  <div class="flex flex-wrap gap-3">
+    @for (provider of trackers.providers(); track provider.id) {
+      @if (provider.auth === 'oauth' || provider.auth === 'password') {
+        @let alreadyConnected = connectedProviders().has(provider.id);
+        @let formHere = signing()?.provider === provider.id && !signing()?.connectionId;
+        <div class="provider grid gap-2" [class.signing]="formHere">
+          @if (formHere) {
+            <ng-container *ngTemplateOutlet="signInForm" />
+          } @else {
+            <p-button
+              [label]="'trackers.connect' | translate: { provider: provider.name }"
+              [disabled]="!provider.available || alreadyConnected || trackers.busy().has(provider.id)"
+              [loading]="trackers.busy().has(provider.id)"
+              (onClick)="provider.auth === 'password' ? startSignIn(provider.id) : trackers.connect(provider.id)"
+            >
+              <ng-template #loadingicon
+                ><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg
+              ></ng-template>
+            </p-button>
+          }
+          @if (alreadyConnected) {
+            <span class="hint">{{ 'trackers.alreadyConnected' | translate }}</span>
+          } @else if (!provider.available) {
+            <span class="hint">{{ 'trackers.notConfigured' | translate }}</span>
+          }
+          @if (trackers.error()?.id === provider.id) {
+            <span class="notice error" role="alert">{{
+              'trackers.actionError' | translate: { reason: (trackers.error()!.key | translate) }
+            }}</span>
+          }
+        </div>
+      }
+    }
+  </div>
+</app-settings-section>
+
+<ng-template #signInForm>
+  @if (signing(); as target) {
+    <form class="sign-in grid gap-3" (ngSubmit)="signIn()">
+      <p class="m-0 font-semibold">{{ 'trackers.signIn.title' | translate: { provider: trackers.providerName(target.provider) } }}</p>
+      <div class="field">
+        <label for="tracker-sign-in-user">{{ 'trackers.signIn.username' | translate }}</label>
+        <input
+          id="tracker-sign-in-user"
+          name="username"
+          type="email"
+          autocomplete="email"
+          spellcheck="false"
+          [disabled]="signInBusy()"
+          [ngModel]="username()"
+          (ngModelChange)="username.set($event)"
+        />
+      </div>
+      <app-password-field
+        inputId="tracker-sign-in-password"
+        [label]="'trackers.signIn.password'"
+        autocomplete="current-password"
+        [disabled]="signInBusy()"
+        [value]="password()"
+        (valueChange)="password.set($event)"
+      />
+      <span class="hint">{{ 'trackers.signIn.help' | translate: { provider: trackers.providerName(target.provider) } }}</span>
+      <div class="flex flex-wrap gap-3">
+        <p-button
+          type="submit"
+          [label]="'trackers.signIn.submit' | translate"
+          [loading]="signInBusy()"
+          [disabled]="signInBusy() || !username().trim() || !password()"
+        >
+          <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg></ng-template>
+        </p-button>
+        <button type="button" class="button subtle" [disabled]="signInBusy()" (click)="cancelSignIn()">
+          {{ 'trackers.signIn.cancel' | translate }}
+        </button>
+      </div>
+    </form>
+  }
+</ng-template>

@@ -1,0 +1,282 @@
+@if (!readerRoute()) {
+  <a class="skip" href="#content"> {{ 'shell.text01' | translate }} </a>
+}
+@if (auth.currentUser(); as user) {
+  @if (!compatibility.blocked() && !readerRoute()) {
+    <aside class="sidebar">
+      <a routerLink="/my-library" class="brand"
+        ><span class="brand-mark" aria-hidden="true"><svg lucideLibraryBig></svg></span
+        ><span>
+          {{ 'shell.text02' | translate }}
+          <span class="brand-light"> {{ 'shell.text03' | translate }} </span></span
+        ></a
+      >
+      <span class="nav-caption"> {{ 'shell.text04' | translate }} </span>
+      <nav [attr.aria-label]="'shell.text05' | translate">
+        <a routerLink="/my-library" routerLinkActive="selected" ariaCurrentWhenActive="page" [class.selected]="personalMangaRoute()">
+          <svg lucideLibraryBig aria-hidden="true"></svg>{{ 'library.personalTitle' | translate }}
+        </a>
+        <a routerLink="/updates" routerLinkActive="selected" ariaCurrentWhenActive="page">
+          <svg lucideBell aria-hidden="true"></svg>{{ 'updates.navigation' | translate }}
+        </a>
+        <a routerLink="/history" routerLinkActive="selected" ariaCurrentWhenActive="page">
+          <svg lucideHistory aria-hidden="true"></svg>{{ 'history.navigation' | translate }}
+        </a>
+        <a routerLink="/my-categories" routerLinkActive="selected" ariaCurrentWhenActive="page">
+          <svg lucideTags aria-hidden="true"></svg>{{ 'categories.personalTitle' | translate }}
+        </a>
+        <a routerLink="/preferences" routerLinkActive="selected" ariaCurrentWhenActive="page">
+          <svg lucideSlidersHorizontal aria-hidden="true"></svg>{{ 'preferences.navigation' | translate }}
+        </a>
+        @if (curator()) {
+          <hr class="sidebar-nav-divider" />
+          <h2 class="nav-caption">{{ 'shell.curation' | translate }}</h2>
+          <a routerLink="/sources" routerLinkActive="selected" ariaCurrentWhenActive="page" [class.selected]="catalogMangaRoute()">
+            <svg lucideBlocks aria-hidden="true"></svg>{{ 'shell.text08' | translate }}
+            @if (sources.pendingUpdates()) {
+              <span class="nav-count">{{ sources.pendingUpdates() | uiNumber }}</span>
+            }
+          </a>
+          <a routerLink="/server-categories" routerLinkActive="selected" ariaCurrentWhenActive="page">
+            <svg lucideTag aria-hidden="true"></svg>{{ 'categories.navigation' | translate }}
+          </a>
+          <a routerLink="/server-library" routerLinkActive="selected" ariaCurrentWhenActive="page" [class.selected]="serverMangaRoute()">
+            <svg lucideLibrary aria-hidden="true"></svg>{{ 'library.title' | translate }}
+          </a>
+          <a routerLink="/downloads" routerLinkActive="selected" ariaCurrentWhenActive="page">
+            <svg lucideDownload aria-hidden="true"></svg>{{ 'shell.text06' | translate }}
+            @if (runtime.activeJobs()) {
+              <span class="nav-count">{{ runtime.activeJobs() | uiNumber }}</span>
+            }
+          </a>
+          <a routerLink="/import/chapters" routerLinkActive="selected" ariaCurrentWhenActive="page">
+            <svg lucideFileUp aria-hidden="true"></svg>{{ 'imports.navigation' | translate }}
+          </a>
+          <a routerLink="/interventions" routerLinkActive="selected" ariaCurrentWhenActive="page">
+            <svg lucideShieldAlert aria-hidden="true"></svg>{{ 'shell.text09' | translate }}
+            @if (runtime.pending().length) {
+              <span class="nav-count">{{ runtime.pending().length | uiNumber }}</span>
+            }
+          </a>
+        }
+        @if (admin()) {
+          <hr class="sidebar-nav-divider" />
+          <h2 class="nav-caption">{{ 'shell.administration' | translate }}</h2>
+          <a routerLink="/users" routerLinkActive="selected" ariaCurrentWhenActive="page">
+            <svg lucideUsers aria-hidden="true"></svg>{{ 'users.navigation' | translate }}
+          </a>
+          <a routerLink="/logs" routerLinkActive="selected" ariaCurrentWhenActive="page">
+            <svg lucideScrollText aria-hidden="true"></svg>{{ 'logs.navigation' | translate }}
+          </a>
+          <a routerLink="/settings" routerLinkActive="selected" ariaCurrentWhenActive="page">
+            <svg lucideSettings aria-hidden="true"></svg>{{ 'shell.text10' | translate }}
+          </a>
+        }
+      </nav>
+      <div class="sidebar-bottom mt-auto">
+        <p>{{ 'shell.text12' | translate }}</p>
+        <small> {{ 'shell.text13' | translate }} </small>
+      </div>
+    </aside>
+  }
+  <div class="workspace flex min-h-screen flex-col" [class.blocked]="compatibility.blocked()" [class.reading]="readerRoute()">
+    @if (!readerRoute()) {
+      <header class="topbar">
+        @if (!compatibility.blocked()) {
+          <a routerLink="/my-library" class="brand mobile-brand"
+            ><span class="brand-mark" aria-hidden="true"><svg lucideLibraryBig></svg></span
+            ><span>
+              {{ 'shell.text02' | translate }}
+              <span class="brand-light"> {{ 'shell.text03' | translate }} </span></span
+            ></a
+          >
+        }
+        <span class="topbar-label"> {{ 'shell.text14' | translate }} </span>
+        <div class="topbar-account flex items-center gap-6">
+          <span class="connection desktop-connection" [class.offline]="runtime.connection() !== 'connection.connected'"
+            ><span aria-hidden="true"></span>{{ runtime.connection() | translate }}</span
+          >
+          <div class="user-menu relative">
+            <button
+              type="button"
+              class="user-button"
+              aria-haspopup="true"
+              aria-controls="user-menu-items"
+              [attr.aria-expanded]="menuOpen()"
+              [attr.aria-label]="'auth.userMenu' | translate: { username: user.username }"
+              (click)="toggleMenu()"
+              (keydown.escape)="closeMenu()"
+            >
+              <svg lucideCircleUser class="size-5 shrink-0" aria-hidden="true"></svg>
+              <span class="user-name">{{ user.username }}</span>
+              <small class="user-role">{{ 'roles.' + user.role | translate }}</small>
+              <svg lucideChevronDown class="size-4 shrink-0" aria-hidden="true"></svg>
+            </button>
+            @if (menuOpen()) {
+              <div id="user-menu-items" class="user-menu-items" role="menu">
+                <div class="mobile-account-details" role="presentation">
+                  <span class="mobile-account-name">{{ user.username }}</span>
+                  <span class="connection" [class.offline]="runtime.connection() !== 'connection.connected'"
+                    ><span aria-hidden="true"></span>{{ runtime.connection() | translate }}</span
+                  >
+                </div>
+                @if (!compatibility.blocked()) {
+                  <a role="menuitem" routerLink="/account" (click)="closeMenu()" (keydown.escape)="closeMenu()"
+                    ><svg lucideCircleUser class="size-4 shrink-0" aria-hidden="true"></svg> {{ 'account.navigation' | translate }}</a
+                  >
+                  <a role="menuitem" routerLink="/preferences" (click)="closeMenu()" (keydown.escape)="closeMenu()"
+                    ><svg lucideSlidersHorizontal class="size-4 shrink-0" aria-hidden="true"></svg>
+                    {{ 'preferences.navigation' | translate }}</a
+                  >
+                }
+                <button role="menuitem" type="button" [disabled]="signingOut()" (click)="logout()" (keydown.escape)="closeMenu()">
+                  <svg lucideLogOut class="size-4 shrink-0" aria-hidden="true"></svg>
+                  {{ 'auth.logout' | translate }}
+                </button>
+              </div>
+            }
+          </div>
+        </div>
+        @if (!compatibility.blocked()) {
+          <nav class="mobile-nav" [attr.aria-label]="'shell.text05' | translate">
+            <a routerLink="/my-library" routerLinkActive="selected" ariaCurrentWhenActive="page" [class.selected]="personalMangaRoute()">
+              <svg lucideLibraryBig aria-hidden="true"></svg><span>{{ 'library.personalTitle' | translate }}</span>
+            </a>
+            <a routerLink="/updates" routerLinkActive="selected" ariaCurrentWhenActive="page">
+              <svg lucideBell aria-hidden="true"></svg><span>{{ 'updates.navigation' | translate }}</span>
+            </a>
+            <a routerLink="/history" routerLinkActive="selected" ariaCurrentWhenActive="page">
+              <svg lucideHistory aria-hidden="true"></svg><span>{{ 'history.navigation' | translate }}</span>
+            </a>
+            @if (curator()) {
+              <a routerLink="/sources" routerLinkActive="selected" ariaCurrentWhenActive="page" [class.selected]="catalogMangaRoute()">
+                <span class="mobile-nav-icon"
+                  ><svg lucideBlocks aria-hidden="true"></svg>
+                  @if (sources.pendingUpdates()) {
+                    <span class="nav-count">{{ sources.pendingUpdates() | uiNumber }}</span>
+                  }</span
+                ><span>{{ 'shell.text08' | translate }}</span>
+              </a>
+            }
+            <div class="mobile-more" routerLinkActive #moreRoutes="routerLinkActive">
+              <button
+                type="button"
+                class="mobile-more-button"
+                [class.selected]="moreOpen() || (moreRoutes.isActive && !historyRoute()) || serverMangaRoute()"
+                aria-haspopup="dialog"
+                aria-controls="mobile-more-dialog"
+                [attr.aria-expanded]="moreOpen()"
+                (click)="openMore()"
+              >
+                <svg lucideEllipsis aria-hidden="true"></svg>
+                <span>{{ 'shell.more' | translate }}</span>
+              </button>
+              <dialog
+                #moreDialog
+                id="mobile-more-dialog"
+                class="mobile-more-dialog"
+                closedby="any"
+                aria-labelledby="mobile-more-title"
+                (close)="syncMoreState()"
+              >
+                <div class="mobile-more-heading flex items-center justify-between">
+                  <h2 id="mobile-more-title">{{ 'shell.moreOptions' | translate }}</h2>
+                  <button type="button" class="mobile-more-close" [attr.aria-label]="'shell.closeMore' | translate" (click)="closeMore()">
+                    <svg lucideX aria-hidden="true"></svg>
+                  </button>
+                </div>
+                <nav class="mobile-more-links" [attr.aria-label]="'shell.moreOptions' | translate">
+                  <a routerLink="/history" routerLinkActive="selected" ariaCurrentWhenActive="page" (click)="closeMore()">
+                    <svg lucideHistory aria-hidden="true"></svg>{{ 'history.navigation' | translate
+                    }}<svg lucideChevronRight class="mobile-more-chevron" aria-hidden="true"></svg>
+                  </a>
+                  <a routerLink="/my-categories" routerLinkActive="selected" ariaCurrentWhenActive="page" (click)="closeMore()">
+                    <svg lucideTags aria-hidden="true"></svg>{{ 'categories.personalTitle' | translate
+                    }}<svg lucideChevronRight class="mobile-more-chevron" aria-hidden="true"></svg>
+                  </a>
+                  <a routerLink="/preferences" routerLinkActive="selected" ariaCurrentWhenActive="page" (click)="closeMore()">
+                    <svg lucideSlidersHorizontal aria-hidden="true"></svg>{{ 'preferences.navigation' | translate
+                    }}<svg lucideChevronRight class="mobile-more-chevron" aria-hidden="true"></svg>
+                  </a>
+                  @if (curator()) {
+                    <hr class="mobile-more-divider" />
+                    <a routerLink="/server-categories" routerLinkActive="selected" ariaCurrentWhenActive="page" (click)="closeMore()">
+                      <svg lucideTag aria-hidden="true"></svg>{{ 'categories.navigation' | translate
+                      }}<svg lucideChevronRight class="mobile-more-chevron" aria-hidden="true"></svg>
+                    </a>
+                    <a
+                      routerLink="/server-library"
+                      routerLinkActive="selected"
+                      ariaCurrentWhenActive="page"
+                      [class.selected]="serverMangaRoute()"
+                      (click)="closeMore()"
+                    >
+                      <svg lucideLibrary aria-hidden="true"></svg>{{ 'library.title' | translate
+                      }}<svg lucideChevronRight class="mobile-more-chevron" aria-hidden="true"></svg>
+                    </a>
+                    <a routerLink="/downloads" routerLinkActive="selected" ariaCurrentWhenActive="page" (click)="closeMore()">
+                      <svg lucideDownload aria-hidden="true"></svg>{{ 'shell.text06' | translate }}
+                      @if (runtime.activeJobs()) {
+                        <span class="nav-count">{{ runtime.activeJobs() | uiNumber }}</span>
+                      }
+                      <svg lucideChevronRight class="mobile-more-chevron" aria-hidden="true"></svg>
+                    </a>
+                    <a routerLink="/import/chapters" routerLinkActive="selected" ariaCurrentWhenActive="page" (click)="closeMore()">
+                      <svg lucideFileUp aria-hidden="true"></svg>{{ 'imports.navigation' | translate
+                      }}<svg lucideChevronRight class="mobile-more-chevron" aria-hidden="true"></svg>
+                    </a>
+                    <a routerLink="/interventions" routerLinkActive="selected" ariaCurrentWhenActive="page" (click)="closeMore()">
+                      <svg lucideShieldAlert aria-hidden="true"></svg>{{ 'shell.text09' | translate }}
+                      @if (runtime.pending().length) {
+                        <span class="nav-count">{{ runtime.pending().length | uiNumber }}</span>
+                      }
+                      <svg lucideChevronRight class="mobile-more-chevron" aria-hidden="true"></svg>
+                    </a>
+                  }
+                  @if (admin()) {
+                    <hr class="mobile-more-divider" />
+                    <a routerLink="/users" routerLinkActive="selected" ariaCurrentWhenActive="page" (click)="closeMore()">
+                      <svg lucideUsers aria-hidden="true"></svg>{{ 'users.navigation' | translate
+                      }}<svg lucideChevronRight class="mobile-more-chevron" aria-hidden="true"></svg>
+                    </a>
+                    <a routerLink="/logs" routerLinkActive="selected" ariaCurrentWhenActive="page" (click)="closeMore()">
+                      <svg lucideScrollText aria-hidden="true"></svg>{{ 'logs.navigation' | translate
+                      }}<svg lucideChevronRight class="mobile-more-chevron" aria-hidden="true"></svg>
+                    </a>
+                    <a routerLink="/settings" routerLinkActive="selected" ariaCurrentWhenActive="page" (click)="closeMore()">
+                      <svg lucideSettings aria-hidden="true"></svg>{{ 'shell.text10' | translate
+                      }}<svg lucideChevronRight class="mobile-more-chevron" aria-hidden="true"></svg>
+                    </a>
+                  }
+                </nav>
+              </dialog>
+            </div>
+          </nav>
+        }
+      </header>
+    }
+    @if (language.loadError() && !compatibility.blocked() && !readerRoute()) {
+      <div role="alert" class="notice error">
+        {{ 'language.loadError' | translate }}
+        <button type="button" class="text-button ml-2" (click)="language.initialize()">
+          {{ 'language.retry' | translate }}
+        </button>
+      </div>
+    }
+    @if (auth.notice(); as notice) {
+      <div role="status" class="notice" [class.hidden]="readerRoute()">
+        <span>{{ notice | translate }}</span>
+        <button type="button" class="text-button ml-2" (click)="auth.clearNotice()">
+          {{ 'auth.dismiss' | translate }}
+        </button>
+      </div>
+    }
+    <main id="content" tabindex="-1"><router-outlet /></main>
+    @if (!readerRoute()) {
+      <footer>{{ 'shell.text15' | translate }}</footer>
+    }
+  </div>
+} @else {
+  <main id="content" class="public-screen" tabindex="-1"><router-outlet /></main>
+}
+<app-confirm-dialog />

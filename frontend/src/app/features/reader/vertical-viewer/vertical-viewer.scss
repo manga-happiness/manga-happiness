@@ -1,0 +1,35 @@
+.strip {
+  height: 100%;
+  overflow-y: auto;
+  overflow-anchor: auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+
+figure {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 0;
+  overflow: hidden;
+}
+
+.fit-screen figure {
+  max-width: min(100%, 760px);
+}
+
+figure.unknown {
+  min-height: 70vh;
+}
+
+figure.unknown:has(img) {
+  min-height: 0;
+}
+
+img {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}

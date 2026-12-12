@@ -1,0 +1,35 @@
+/* One control of the work page's control row: the size of the category selectors next to it. */
+:host {
+  width: var(--work-control-width, 13.5rem);
+  max-width: 100%;
+}
+
+.work-nsfw-control {
+  height: var(--work-control-height, 44px);
+  align-items: center;
+  font-size: 0.875rem;
+}
+
+.work-nsfw-static {
+  display: flex;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.work-nsfw-summary {
+  display: flex;
+  font-size: 0.875rem;
+  align-items: center;
+  gap: 0.5rem;
+  line-height: 1rem;
+}
+
+.work-nsfw-detail {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

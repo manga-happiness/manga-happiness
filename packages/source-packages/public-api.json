@@ -1,0 +1,28 @@
+{
+  "package": "@manga-happiness/source-packages",
+  "exports": {
+    "assertPackageJournalRecord": "value",
+    "declaredManifests": "value",
+    "declaresManifest": "value",
+    "importPackageFactory": "value",
+    "InstalledSource": "type",
+    "manifestIdentity": "value",
+    "PackageCommand": "type",
+    "packageDeclarationPath": "value",
+    "PackageExecutionCatalog": "type",
+    "PackageFileStore": "type",
+    "packageJournalKey": "value",
+    "PackageJournalRecord": "type",
+    "PackageJournalStorage": "type",
+    "PackageLifecycleHost": "type",
+    "PackageLimits": "type",
+    "PackageOperationJournal": "value",
+    "PackageOperationResult": "type",
+    "PackageOperationSnapshot": "type",
+    "PackageOperationState": "type",
+    "PreparedSourcePackage": "type",
+    "provideHostSdk": "value",
+    "RemovedSource": "type",
+    "SourceRevisionLeases": "value"
+  }
+}

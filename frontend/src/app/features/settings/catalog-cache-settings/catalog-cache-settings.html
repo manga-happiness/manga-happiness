@@ -1,0 +1,46 @@
+@if (error()) {
+  <div role="alert" class="notice error">
+    {{ error() | translate }}
+    <button type="button" class="text-button" (click)="load()">{{ 'settings.text04' | translate }}</button>
+  </div>
+}
+@if (loaded()) {
+  <app-settings-section
+    class="catalog-cache-settings"
+    headingId="catalog-cache-title"
+    [heading]="'catalog.settings' | translate"
+    [description]="'catalog.help' | translate"
+  >
+    <div class="form-grid">
+      <div class="field">
+        <label for="search-ttl">{{ 'catalog.searchTtl' | translate }}</label><input
+          id="search-ttl"
+          name="searchTtl"
+          type="number"
+          min="1"
+          step="1"
+          required
+          [ngModelOptions]="{ standalone: true }"
+          [ngModel]="cache().searchTtlMinutes"
+          (ngModelChange)="ttl('searchTtlMinutes', $event)"
+        />
+      </div>
+      <div class="field">
+        <label for="details-ttl">{{ 'catalog.detailsTtl' | translate }}</label><input
+          id="details-ttl"
+          name="detailsTtl"
+          type="number"
+          min="1"
+          step="1"
+          required
+          [ngModelOptions]="{ standalone: true }"
+          [ngModel]="cache().detailsTtlMinutes"
+          (ngModelChange)="ttl('detailsTtlMinutes', $event)"
+        />
+      </div>
+    </div>
+    @if (cacheError()) {
+      <p role="alert" class="notice error">{{ cacheError() | translate }}</p>
+    }
+  </app-settings-section>
+}

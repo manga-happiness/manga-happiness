@@ -1,0 +1,46 @@
+<ng-template #summary>
+  <span class="work-nsfw-summary">
+    @if (nsfw()) {
+      <svg lucideEyeOff class="size-4 shrink-0" aria-hidden="true"></svg>
+    } @else {
+      <svg lucideEye class="size-4 shrink-0" aria-hidden="true"></svg>
+    }
+    <span class="min-w-0">
+      <span class="block">{{ 'nsfw.work.title' | translate }}</span>
+      <span class="work-nsfw-detail">
+        {{ effective() | translate }}
+        @if (classification() === 'INHERIT') {
+          · {{ 'nsfw.work.inherited' | translate }}
+        }
+      </span>
+    </span>
+  </span>
+</ng-template>
+@if (editable()) {
+  <p-select
+    class="work-nsfw-control"
+    [options]="choices()"
+    optionLabel="label"
+    optionValue="value"
+    [ariaLabel]="'nsfw.work.title' | translate"
+    [fluid]="true"
+    appendTo="body"
+    [overlayOptions]="overlay"
+    [disabled]="saving()"
+    [loading]="saving()"
+    [ngModel]="choice()"
+    (ngModelChange)="choose($event)"
+  >
+    <ng-template #selectedItem>
+      <ng-container [ngTemplateOutlet]="summary" />
+    </ng-template>
+    <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+  </p-select>
+} @else {
+  <div class="work-nsfw-control work-nsfw-static" role="status">
+    <ng-container [ngTemplateOutlet]="summary" />
+  </div>
+}
+@if (error()) {
+  <p class="notice error mt-2" role="alert">{{ error() | translate }}</p>
+}

@@ -1,0 +1,208 @@
+<app-settings-section headingId="webhook-editor-title" [heading]="'webhooks.formTitle' | translate">
+  @let value = form();
+  <form class="grid gap-4" novalidate>
+    @if (!webhook()) {
+      <div class="field">
+        <label for="webhook-preset">{{ 'webhooks.preset' | translate }}</label>
+        <select id="webhook-preset" name="preset" (change)="choosePreset($event)">
+          @for (preset of presets; track preset) {
+            <option [value]="preset">{{ 'webhooks.presets.' + preset | translate }}</option>
+          }
+        </select>
+        <small class="muted">{{ 'webhooks.presetHint' | translate }}</small>
+      </div>
+    }
+    <div class="grid gap-3 md:grid-cols-[1fr_auto]">
+      <div class="field">
+        <label for="webhook-name">{{ 'webhooks.name' | translate }}</label>
+        <input
+          id="webhook-name"
+          name="name"
+          maxlength="100"
+          autocomplete="off"
+          [ngModel]="value.name"
+          (ngModelChange)="change({ name: $event })"
+        />
+      </div>
+      <div class="flex items-center gap-3 md:pt-6">
+        <p-toggleswitch
+          inputId="webhook-enabled"
+          [ngModelOptions]="{ standalone: true }"
+          [ngModel]="value.enabled"
+          (onChange)="change({ enabled: $event.checked })"
+        />
+        <label for="webhook-enabled">{{ 'webhooks.enabled' | translate }}</label>
+      </div>
+    </div>
+    <div class="grid gap-3 md:grid-cols-[auto_1fr]">
+      <div class="field">
+        <label for="webhook-method">{{ 'webhooks.method' | translate }}</label>
+        <select id="webhook-method" name="method" [ngModel]="value.method" (ngModelChange)="change({ method: $event })">
+          @for (method of methods; track method) {
+            <option [value]="method">{{ method }}</option>
+          }
+        </select>
+      </div>
+      <div class="field">
+        <label for="webhook-url">{{ 'webhooks.url' | translate }}</label>
+        <input
+          id="webhook-url"
+          name="url"
+          maxlength="4096"
+          autocomplete="off"
+          [ngModel]="value.url"
+          (ngModelChange)="change({ url: $event })"
+        />
+      </div>
+    </div>
+
+    <fieldset class="grid gap-2">
+      <legend class="text-sm font-semibold">{{ 'webhooks.headers' | translate }}</legend>
+      <small class="muted">{{ 'webhooks.headersHint' | translate }}</small>
+      @for (header of value.headers; track $index) {
+        <div class="header-row grid items-start gap-2 md:grid-cols-[minmax(8rem,14rem)_1fr_auto]">
+          <div class="field">
+            <label [for]="'webhook-header-name-' + $index">{{ 'webhooks.headerName' | translate }}</label>
+            <input
+              [id]="'webhook-header-name-' + $index"
+              [name]="'header-name-' + $index"
+              maxlength="128"
+              autocomplete="off"
+              [ngModel]="header.name"
+              (ngModelChange)="headerName($index, $event)"
+            />
+          </div>
+          <app-password-field
+            [inputId]="'webhook-header-value-' + $index"
+            [label]="'webhooks.headerValue'"
+            autocomplete="off"
+            [initiallyVisible]="true"
+            [value]="header.value"
+            (valueChange)="headerValue($index, $event)"
+          />
+          <button
+            type="button"
+            class="icon-action md:mt-6"
+            [attr.aria-label]="'webhooks.removeHeader' | translate: { name: header.name || ($index + 1).toString() }"
+            (click)="removeHeader($index)"
+          >
+            <svg lucideTrash class="size-4 shrink-0" aria-hidden="true"></svg>
+          </button>
+        </div>
+      }
+      <div>
+        <button type="button" class="text-button inline-flex items-center gap-1" (click)="addHeader()">
+          <svg lucidePlus class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'webhooks.addHeader' | translate }}
+        </button>
+      </div>
+    </fieldset>
+
+    <div class="grid gap-2">
+      <div class="flex items-center gap-3">
+        <p-toggleswitch
+          inputId="webhook-send-body"
+          [ngModelOptions]="{ standalone: true }"
+          [ngModel]="sendsBody()"
+          (onChange)="toggleBody($event.checked)"
+        />
+        <label for="webhook-send-body">{{ 'webhooks.sendBody' | translate }}</label>
+      </div>
+      @if (sendsBody()) {
+        <div class="field">
+          <label for="webhook-body">{{ 'webhooks.body' | translate }}</label>
+          <textarea
+            id="webhook-body"
+            name="body"
+            class="template"
+            rows="8"
+            spellcheck="false"
+            [ngModel]="value.body"
+            (ngModelChange)="change({ body: $event })"
+          ></textarea>
+          <small class="muted">{{ 'webhooks.bodyHint' | translate }}</small>
+        </div>
+      }
+    </div>
+
+    <fieldset class="grid gap-2">
+      <legend class="text-sm font-semibold">{{ 'webhooks.events' | translate }}</legend>
+      @for (event of events; track event) {
+        <label class="flex items-center gap-2">
+          <input type="checkbox" [checked]="value.events.includes(event)" (change)="toggleEvent(event)" />
+          <span>{{ 'webhooks.event.' + event | translate }}</span>
+          @if (event === 'download.completed_in_my_library') {
+            <small class="muted">{{ 'webhooks.personalDownloadHelp' | translate }}</small>
+          }
+        </label>
+      }
+    </fieldset>
+
+    <div class="grid gap-2">
+      <span class="text-sm font-semibold">{{ 'webhooks.categories' | translate }}</span>
+      <small class="muted">{{ 'webhooks.categoriesHint' | translate }}</small>
+      <app-category-rule-editor [categories]="categories()" [rule]="value.rule" (ruleChange)="change({ rule: $event })" />
+    </div>
+
+    <div class="grid gap-2">
+      <div class="field">
+        <label for="webhook-sample">{{ 'webhooks.sampleEvent' | translate }}</label>
+        <select id="webhook-sample" name="sample" [ngModel]="sampleEvent()" (ngModelChange)="sampleEvent.set($event)">
+          @for (event of events; track event) {
+            <option [value]="event">{{ 'webhooks.event.' + event | translate }}</option>
+          }
+        </select>
+      </div>
+      <div class="flex flex-wrap gap-2" [attr.aria-label]="'webhooks.variables' | translate">
+        <span class="muted text-sm">{{ 'webhooks.variables' | translate }}</span>
+        @for (variable of variables(); track variable) {
+          <code class="variable">{{ variable }}</code>
+        }
+      </div>
+    </div>
+
+    <div class="flex flex-wrap gap-3">
+      <p-button
+        severity="secondary"
+        [outlined]="true"
+        [label]="'webhooks.preview' | translate"
+        [loading]="busy() === 'preview'"
+        [disabled]="!!busy() || !valid()"
+        (onClick)="showPreview()"
+      >
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+      @if (webhook()) {
+        <p-button
+          severity="secondary"
+          [outlined]="true"
+          [label]="'webhooks.test' | translate"
+          [loading]="busy() === 'test'"
+          [disabled]="!!busy()"
+          (onClick)="tested.emit(sampleEvent())"
+        >
+          <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+        </p-button>
+      }
+    </div>
+  </form>
+
+  @if (preview(); as rendered) {
+    <div class="mt-4 grid gap-1" aria-live="polite">
+      <h3 class="text-base">{{ 'webhooks.previewTitle' | translate }}</h3>
+      <code class="rendered block">{{ rendered.method }} {{ rendered.url }}</code>
+      @if (rendered.headers.length) {
+        <dl class="rendered-headers grid gap-1">
+          @for (header of rendered.headers; track $index) {
+            <div class="flex flex-wrap gap-2">
+              <dt class="font-semibold">{{ header.name }}</dt>
+              <dd class="m-0 break-all">{{ header.value }}</dd>
+            </div>
+          }
+        </dl>
+      }
+      @if (rendered.body !== null) {
+        <pre class="rendered">{{ rendered.body }}</pre>
+      }
+    </div>
+  }
+</app-settings-section>

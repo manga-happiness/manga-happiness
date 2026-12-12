@@ -1,0 +1,30 @@
+<div class="mt-4 border-t border-line pt-4">
+  @if (loaded()) {
+    <div class="field m-0 max-w-xs">
+      <label for="solver-limit">{{ 'settings.solver.label' | translate }}</label>
+      <input
+        id="solver-limit"
+        type="number"
+        min="1"
+        [max]="max"
+        step="1"
+        aria-describedby="solver-limit-hint"
+        [ngModel]="limit()"
+        [ngModelOptions]="{ standalone: true }"
+        (ngModelChange)="limit.set($event)"
+      />
+      <small id="solver-limit-hint">{{ 'settings.solver.range' | translate: { max } }}</small>
+    </div>
+    <p class="muted mt-2">{{ 'settings.solver.help' | translate }}</p>
+    <div class="mt-3 flex flex-wrap items-center gap-3">
+      @if (error()) {
+        <p class="notice error m-0" role="alert">{{ error() | translate }}</p>
+      }
+    </div>
+  } @else if (loadError()) {
+    <div class="notice error" role="alert">
+      {{ loadError() | translate }}
+      <button type="button" class="text-button ml-2" (click)="load()">{{ 'settings.text04' | translate }}</button>
+    </div>
+  }
+</div>

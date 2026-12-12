@@ -1,0 +1,45 @@
+<app-settings-section
+  headingId="log-settings-title"
+  [heading]="'logs.settings.title' | translate"
+  [description]="'logs.settings.description' | translate"
+>
+  @if (error()) {
+    <div role="alert" class="notice error">
+      {{ error() | translate }}
+      @if (size() === null) {
+        <button type="button" class="text-button" (click)="load()">{{ 'logs.actions.retry' | translate }}</button>
+      }
+    </div>
+  }
+  @if (size() !== null) {
+    <form novalidate>
+      <div class="field mb-0 max-w-[260px]">
+        <label for="log-buffer-size">{{ 'logs.settings.size' | translate }}</label>
+        <input
+          id="log-buffer-size"
+          name="bufferMegabytes"
+          type="number"
+          step="1"
+          required
+          aria-describedby="log-buffer-hint"
+          [min]="min"
+          [max]="max"
+          [attr.aria-invalid]="valid() ? null : true"
+          [ngModel]="size()"
+          (ngModelChange)="change($event)"
+        />
+        <small id="log-buffer-hint">{{ 'logs.settings.sizeHint' | translate }}</small>
+      </div>
+      @if (!valid()) {
+        <p role="alert" class="notice error mt-3">{{ 'logs.errors.LOG_SETTINGS_INVALID' | translate }}</p>
+      }
+    </form>
+  }
+</app-settings-section>
+@if (size() !== null) {
+  <app-save-bar [busy]="busy()" [disabled]="!valid()" (save)="save()">
+    @if (saved()) {
+      <p role="status" class="notice success m-0">{{ 'logs.settings.saved' | translate }}</p>
+    }
+  </app-save-bar>
+}

@@ -1,0 +1,34 @@
+:host {
+  display: grid;
+  gap: 1rem;
+}
+
+.webhook-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.webhook-list li {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.icon-action {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.icon-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}

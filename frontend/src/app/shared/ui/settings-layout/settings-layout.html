@@ -1,0 +1,39 @@
+<div class="settings-layout">
+  <aside class="settings-sidebar">
+    <button
+      type="button"
+      class="settings-menu-toggle"
+      [attr.aria-controls]="menuId()"
+      [attr.aria-expanded]="menuOpen()"
+      (click)="menuOpen.set(!menuOpen())"
+    >
+      <span>{{ 'settings.navigation.sections' | translate }}</span>
+      <span class="settings-menu-selection">{{ pageLabels() + page() | translate }}</span>
+      <svg lucideChevronDown aria-hidden="true"></svg>
+    </button>
+    <nav [id]="menuId()" class="settings-nav panel" [class.is-open]="menuOpen()" [attr.aria-label]="menuLabel() | translate">
+      @for (group of groups(); track group.label) {
+        <div class="settings-nav-group">
+          <h2>{{ group.label | translate }}</h2>
+          @for (item of group.pages; track item) {
+            <a
+              [routerLink]="[]"
+              [queryParams]="{ page: item }"
+              [attr.aria-current]="item === page() ? 'page' : null"
+              (click)="choose($event, item)"
+              >{{ pageLabels() + item | translate }}</a
+            >
+          }
+        </div>
+      }
+    </nav>
+  </aside>
+  <section class="settings-content" [attr.aria-labelledby]="titleId()">
+    <h2 [id]="titleId()" class="settings-page-title" #heading tabindex="-1">{{ title() || (pageLabels() + page() | translate) }}</h2>
+    <p class="muted">{{ intro() || (pageIntros() + page() | translate) }}</p>
+    <div class="settings-panels mt-4" [inert]="busy()">
+      <ng-content />
+    </div>
+    <ng-content select="app-save-bar" />
+  </section>
+</div>

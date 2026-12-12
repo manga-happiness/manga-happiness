@@ -1,0 +1,44 @@
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">{{ 'account.eyebrow' | translate }}</p>
+    <h1>{{ 'account.title' | translate }}</h1>
+    @if (auth.currentUser(); as user) {
+      <p>
+        {{ 'account.signedInAs' | translate: { username: user.username } }}
+        <span class="role-badge">{{ 'roles.' + user.role | translate }}</span>
+      </p>
+    }
+  </div>
+</div>
+<section class="panel password-settings">
+  <h2>{{ 'account.password.title' | translate }}</h2>
+  <p>{{ 'account.password.description' | translate }}</p>
+  @if (password.error()) {
+    <div class="notice error" role="alert">{{ password.error() | translate }}</div>
+  }
+  @if (password.changed()) {
+    <p class="notice success" role="status">{{ 'account.password.changed' | translate }}</p>
+  }
+  <form class="max-w-md" novalidate (ngSubmit)="changePassword()">
+    <app-password-field
+      inputId="current-password"
+      [label]="'account.password.current'"
+      [disabled]="password.busy()"
+      [error]="password.currentError()"
+      [(value)]="currentPassword"
+    />
+    <app-password-field
+      inputId="new-password"
+      [label]="'account.password.new'"
+      autocomplete="new-password"
+      [feedback]="true"
+      [disabled]="password.busy()"
+      [error]="password.newError()"
+      [(value)]="newPassword"
+    />
+    <p class="muted -mt-2 mb-6 text-xs">{{ 'password.rule' | translate }}</p>
+    <p-button type="submit" [label]="'account.password.submit' | translate" [loading]="password.busy()" [disabled]="password.busy()">
+      <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+    </p-button>
+  </form>
+</section>

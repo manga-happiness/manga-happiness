@@ -1,0 +1,66 @@
+@use 'breakpoints' as bp;
+
+.repository-headers {
+  min-width: 0;
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--border, #e4e4e7);
+  border-radius: 0.75rem;
+}
+.repository-headers > p {
+  margin: 0 0 1rem;
+}
+.repository-header-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.repository-header-row .field {
+  min-width: 0;
+  margin: 0;
+}
+.repository-header-row input {
+  width: 100%;
+  min-width: 0;
+}
+.repository-header-row > button {
+  min-height: 2.75rem;
+}
+// Host of the Optimus password input; its inner input is adapted in styles/third-party.css.
+.repository-header-row p-password {
+  display: flex;
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+// Toggle templates are declared here, so these elements carry this component's scope.
+.header-mask-toggle {
+  position: absolute;
+  inset-inline-end: 0.25rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.header-mask-toggle svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+@media (max-width: bp.$compact) {
+  .repository-header-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .repository-header-row > button {
+    justify-self: start;
+  }
+}

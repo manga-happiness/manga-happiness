@@ -1,0 +1,46 @@
+<app-settings-section headingId="readahead-settings-title" [heading]="'readahead.title' | translate">
+  <div class="mt-4 grid gap-4">
+    <div class="grid justify-items-start gap-1">
+      <label for="readahead-count">{{ 'readahead.count' | translate }}</label>
+      <select id="readahead-count" [ngModel]="value().count" [disabled]="disabled()" (ngModelChange)="change({ count: $event })">
+        @for (count of counts; track count) {
+          <option [ngValue]="count">{{ 'readahead.counts.' + count | translate }}</option>
+        }
+      </select>
+    </div>
+    <fieldset class="grid gap-2" [disabled]="optionsDisabled()">
+      <legend class="mb-2 font-semibold">{{ 'readahead.scope' | translate }}</legend>
+      <label class="flex items-center gap-2">
+        <input
+          type="radio"
+          name="readahead-scope"
+          [value]="false"
+          [ngModel]="value().includeOnline"
+          (ngModelChange)="change({ includeOnline: $event })"
+        />
+        {{ 'readahead.downloaded' | translate }}
+      </label>
+      <label class="flex items-center gap-2">
+        <input
+          type="radio"
+          name="readahead-scope"
+          [value]="true"
+          [ngModel]="value().includeOnline"
+          (ngModelChange)="change({ includeOnline: $event })"
+        />
+        {{ 'readahead.online' | translate }}
+      </label>
+    </fieldset>
+    <label class="flex items-center gap-2">
+      <input type="checkbox" [ngModel]="value().skipRead" [disabled]="optionsDisabled()" (ngModelChange)="change({ skipRead: $event })" />
+      {{ 'readahead.skipRead' | translate }}
+    </label>
+  </div>
+  <h3 class="mt-4 text-base">{{ 'readahead.ruleTitle' | translate }}</h3>
+  <app-category-rule-editor
+    [categories]="categories.categories()"
+    [disabled]="optionsDisabled()"
+    [rule]="value().rule"
+    (ruleChange)="change({ rule: $event })"
+  />
+</app-settings-section>

@@ -1,0 +1,213 @@
+<section class="panel search-panel">
+  <form (ngSubmit)="catalog.search(1)">
+    <div class="search-controls">
+      <div class="field">
+        <label for="search-source"> {{ 'search.text04' | translate }} </label><select
+          id="search-source"
+          name="source"
+          [ngModel]="catalog.source()"
+          (ngModelChange)="catalog.selectSource($event)"
+        >
+          <option [value]="allSources">{{ 'search.allSources' | translate }}</option>
+          @for (source of availability.listedSources(); track source.id) {
+            <option [value]="source.id" [disabled]="!source.available">
+              {{ source.available ? source.name : ('search.sourceUnavailable' | translate: { name: source.name }) }}
+            </option>
+          }
+        </select>
+      </div>
+      <div class="field query-field">
+        <label for="query"> {{ 'search.text05' | translate }} </label><input
+          id="query"
+          name="query"
+          type="search"
+          [placeholder]="'search.text06' | translate"
+          [ngModel]="catalog.query()"
+          (ngModelChange)="catalog.setQuery($event)"
+          [attr.aria-invalid]="!catalog.canSearch()"
+          aria-describedby="query-hint"
+        />
+      </div>
+      <p-button
+        [label]="'search.text07' | translate"
+        type="submit"
+        [loading]="catalog.searchPending()"
+        [disabled]="catalog.busy() || !catalog.canSearch()"
+      >
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+    </div>
+    @if (!catalog.canSearch()) {
+      <p id="query-hint" class="mt-3 text-xs text-muted" role="status">
+        {{ 'search.queryRequired' | translate }}
+      </p>
+    }
+    @if (availability.sourcesError() || availability.someSourcesUnavailable()) {
+      <p role="status" class="inline-warning mt-3">
+        {{ availability.sourcesError() || 'search.sourcesWaiting' | translate }}
+        <button type="button" class="text-button" (click)="availability.retrySources()">
+          {{ 'search.retrySources' | translate }}
+        </button>
+      </p>
+    }
+  </form>
+  @if (catalog.updated()) {
+    <p role="status">{{ 'catalog.updated' | translate }}</p>
+  }
+  @if (!catalog.global() && catalog.filters().length) {
+    <div class="filters">
+      @for (filter of catalog.filters(); track filter.id) {
+        <div class="field">
+          <label [for]="'filter-' + filter.id">{{ filter | sourceText: catalog.source() }}</label>
+          @if (filter.type === 'select') {
+            <select
+              [id]="'filter-' + filter.id"
+              [ngModel]="catalog.filterValues()[filter.id] ?? filter.defaultValue"
+              (ngModelChange)="catalog.setFilter(filter.id, $event)"
+            >
+              @for (choice of filter.choices; track choice.value) {
+                <option [value]="choice.value">
+                  {{ filter | sourceText: catalog.source() : 'choice' : choice }}
+                </option>
+              }
+            </select>
+          } @else {
+            <input
+              [id]="'filter-' + filter.id"
+              [ngModel]="catalog.filterValues()[filter.id] ?? filter.defaultValue"
+              (ngModelChange)="catalog.setFilter(filter.id, $event)"
+            />
+          }
+        </div>
+      }
+    </div>
+  }
+  @if (!catalog.global() && catalog.filterError()) {
+    <p role="status" class="inline-warning">
+      {{ 'search.text08' | translate }}
+      <button type="button" class="text-button" (click)="catalog.loadFilters(catalog.source())">
+        {{ 'search.text09' | translate }}
+      </button>
+    </p>
+  }
+</section>
+@if (catalog.error()) {
+  <div role="alert" class="notice error">{{ catalog.error() | translate }}</div>
+}
+<div class="list-heading results-heading">
+  <div class="flex items-center gap-2">
+    <h2>
+      {{ catalog.searched() ? ('search.results' | translate) : ('search.waiting' | translate) }}
+    </h2>
+    @if (catalog.searched()) {
+      <app-refresh-button
+        [label]="'catalog.refreshSearch' | translate"
+        [busy]="catalog.busy()"
+        (refresh)="catalog.global() ? catalog.refreshGroups() : catalog.search(catalog.page(), true)"
+      />
+    }
+  </div>
+  @if (catalog.searched() && !catalog.global()) {
+    <span class="muted">
+      {{ 'search.text19' | translate: { p0: (catalog.page() | uiNumber) } }}
+    </span>
+  }
+  <app-chapter-status-filter [(selected)]="catalog.statuses" />
+  <app-nsfw-toggle
+    [labelled]="false"
+    [hide]="catalog.hideNsfw()"
+    [hidden]="catalog.global() ? 0 : hiddenNsfw()"
+    (hideChange)="catalog.setHideNsfw($event)"
+  />
+</div>
+@if (catalog.statuses().length) {
+  <p class="muted">{{ 'chapterStatus.localPage' | translate }}</p>
+}
+@if (catalog.global()) {
+  @if (availability.sources().length === 0) {
+    <section class="panel empty-state search-empty">
+      <h2>{{ 'search.global.noSources' | translate }}</h2>
+      <a class="button subtle" routerLink="/sources/installed">{{ 'search.global.manageSources' | translate }}</a>
+    </section>
+  } @else if (catalog.searched()) {
+    <div class="flex flex-col gap-8">
+      @for (group of catalog.groups(); track group.sourceId) {
+        <app-source-result-row
+          [group]="group"
+          [statuses]="catalog.statuses()"
+          [hideNsfw]="catalog.hideNsfw()"
+          (opened)="openResult($event.manga, $event.event)"
+          (paged)="catalog.groupPage(group.sourceId, $event.page, $event.atEnd)"
+          (retried)="catalog.retryGroup(group.sourceId)"
+          (refreshed)="catalog.retryGroup(group.sourceId, true)"
+          (moved)="catalog.setGroupOffset(group.sourceId, $event)"
+        />
+      }
+    </div>
+  } @else {
+    <section class="panel empty-state search-empty">
+      <span class="empty-illustration" aria-hidden="true"><svg lucideSearchX></svg></span>
+      <h2>{{ 'search.next' | translate }}</h2>
+      <p>{{ 'search.browse' | translate }}</p>
+    </section>
+  }
+} @else if (catalog.searchPending() || statusResults.pending()) {
+  <app-catalog-skeleton kind="results" [count]="catalog.results().length || 4" />
+} @else if (statusResults.failed()) {
+  <p class="notice error" role="alert">
+    {{ 'chapterStatus.error' | translate }}
+    <button type="button" class="text-button" (click)="statusResults.retry()">{{ 'library.retry' | translate }}</button>
+  </p>
+} @else {
+  <div class="manga-grid">
+    @for (manga of shown(); track manga.id) {
+      <a class="panel manga-card block content-center" [href]="resultHref(manga)" (click)="openResult(manga, $event)">
+        <div class="manga-art" aria-hidden="true">
+          <app-manga-cover [url]="manga.coverUrl" [title]="manga.title" /><span>{{ availability.sourceName(manga.sourceId) }}</span>
+        </div>
+        <div class="manga-caption">
+          <h3>{{ manga.title }}</h3>
+          <span class="inline-flex items-center gap-1">
+            {{ 'search.text20' | translate }} <svg lucideArrowRight class="size-4 shrink-0"></svg>
+          </span>
+        </div>
+      </a>
+    } @empty {
+      <section class="panel empty-state search-empty">
+        <span class="empty-illustration" aria-hidden="true"><svg lucideSearchX></svg></span>
+        @if (hiddenNsfw() > 0) {
+          <h2>{{ 'nsfw.pageHidden' | translate }}</h2>
+        } @else if (catalog.statuses().length && catalog.results().length) {
+          <h2>{{ 'chapterStatus.noPageMatches' | translate }}</h2>
+        } @else {
+          <h2>
+            {{ catalog.searched() ? ('search.noResults' | translate) : ('search.next' | translate) }}
+          </h2>
+          <p>
+            {{ catalog.searched() ? ('search.tryOther' | translate) : ('search.browse' | translate) }}
+          </p>
+        }
+      </section>
+    }
+  </div>
+}
+@if (catalog.searched() && !catalog.global()) {
+  <div class="pagination">
+    <button
+      type="button"
+      class="inline-flex items-center gap-1 button subtle"
+      [disabled]="catalog.page() <= 1 || catalog.busy()"
+      (click)="catalog.search(catalog.page() - 1)"
+    >
+      <svg lucideArrowLeft class="size-4 shrink-0"></svg> {{ 'search.text21' | translate }}</button
+    ><span> {{ 'search.text22' | translate: { p0: (catalog.page() | uiNumber) } }} </span
+    ><button
+      type="button"
+      class="inline-flex items-center gap-1 button subtle"
+      [disabled]="!catalog.hasNext() || catalog.busy()"
+      (click)="catalog.search(catalog.page() + 1)"
+    >
+      {{ 'search.text23' | translate }} <svg lucideArrowRight class="size-4 shrink-0"></svg>
+    </button>
+  </div>
+}

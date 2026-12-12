@@ -1,0 +1,37 @@
+<div class="page-heading">
+  <h1>{{ 'history.navigation' | translate }}</h1>
+  @if (history.entries().length) {
+    <button class="button subtle" type="button" [disabled]="history.saving()" (click)="clear()">
+      {{ 'history.clear' | translate }}
+    </button>
+  }
+</div>
+
+<app-chapters-table
+  [groups]="groups()"
+  [present]="present"
+  [keyOf]="entryKey"
+  [actions]="historyActions"
+  [loading]="history.loading()"
+  [loadError]="history.error()"
+  [hasMore]="history.hasMore()"
+  loadingLabel="history.loading"
+  emptyLabel="history.empty"
+  retryLabel="history.retry"
+  moreLabel="history.more"
+  (retry)="history.reload()"
+  (loadMore)="history.loadMore()"
+/>
+
+<ng-template #historyActions let-entry>
+  <time class="history-time">{{ time(entry.readAt) }}</time>
+  <button
+    class="button subtle history-remove"
+    type="button"
+    [disabled]="history.saving()"
+    [attr.aria-label]="'history.removeEntry' | translate: { title: entry.title }"
+    (click)="remove(entry)"
+  >
+    <svg lucideTrash2 aria-hidden="true"></svg>
+  </button>
+</ng-template>

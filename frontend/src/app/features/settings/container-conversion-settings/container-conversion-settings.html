@@ -1,0 +1,93 @@
+<app-settings-section
+  headingId="container-conversion-title"
+  [heading]="'containerConversion.title' | translate"
+  [description]="'containerConversion.description' | translate"
+>
+  <p class="muted text-sm" data-maintenance="cbz-setting">{{ 'containerConversion.settingUnchanged' | translate }}</p>
+  @if (maintenance.loadError(); as loadError) {
+    <div class="notice error" role="alert">
+      {{ loadError | translate }}
+      <button type="button" class="text-button ml-2" (click)="maintenance.load()">{{ 'containerConversion.retry' | translate }}</button>
+    </div>
+  }
+  @if (other(); as other) {
+    <p class="notice m-0 mt-4" role="status" data-maintenance="other">
+      {{ 'chapterMaintenance.otherRunning' | translate: { name: ('chapterMaintenance.kinds.' + other.kind | translate) } }}
+    </p>
+  }
+
+  <div class="mt-4 grid max-w-md gap-3">
+    <div class="field mb-0">
+      <label for="container-conversion-target">{{ 'containerConversion.target' | translate }}</label>
+      <p-select
+        inputId="container-conversion-target"
+        [options]="targets()"
+        optionLabel="label"
+        optionValue="value"
+        [placeholder]="'containerConversion.targetPlaceholder' | translate"
+        [fluid]="true"
+        [disabled]="locked()"
+        [ngModel]="target()"
+        (ngModelChange)="target.set($event)"
+      >
+        <ng-template #dropdownicon><svg lucideChevronDown class="size-4" aria-hidden="true"></svg></ng-template>
+      </p-select>
+    </div>
+    <div class="field mb-0">
+      <span class="field-label" aria-hidden="true">{{ 'containerConversion.categories' | translate }}</span>
+      <app-category-multi-select
+        [label]="'containerConversion.categories'"
+        [categories]="categories.categories()"
+        [disabled]="locked()"
+        [selected]="categoryIds()"
+        (selectedChange)="categoryIds.set($event)"
+      />
+      <small class="muted">
+        {{ (categoryIds().length ? 'containerConversion.categoriesSelected' : 'containerConversion.allCategories') | translate }}
+      </small>
+    </div>
+  </div>
+
+  <div class="mt-4 flex flex-wrap items-center gap-3">
+    <p-button
+      [label]="'containerConversion.start' | translate"
+      [loading]="maintenance.busy() === 'start-container'"
+      [disabled]="!canStart()"
+      (onClick)="start()"
+    >
+      <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+    </p-button>
+    @if (active()) {
+      <p-button
+        severity="secondary"
+        [outlined]="true"
+        [label]="'containerConversion.cancel' | translate"
+        [loading]="maintenance.busy() === 'cancel'"
+        [disabled]="!!maintenance.busy() || run()?.state === 'CANCELLING'"
+        (onClick)="cancel()"
+      >
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+    }
+    @if (error(); as error) {
+      <p class="notice error m-0" role="alert">{{ error | translate }}</p>
+    }
+  </div>
+
+  @if (run(); as run) {
+    <app-maintenance-run-progress class="mt-6 block" [run]="run">
+      <p class="muted text-sm">
+        {{
+          'containerConversion.runSummary'
+            | translate
+              : {
+                  target: ('containerConversion.targets.' + run.target | translate),
+                  state: ('chapterMaintenance.state.' + run.state | translate),
+                }
+        }}
+      </p>
+    </app-maintenance-run-progress>
+  } @else if (maintenance.loaded()) {
+    <p class="muted mt-6 text-sm">{{ 'containerConversion.noRuns' | translate }}</p>
+  }
+</app-settings-section>

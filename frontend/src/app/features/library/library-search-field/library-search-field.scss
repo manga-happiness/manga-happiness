@@ -1,0 +1,32 @@
+.library-search-input {
+  min-height: 44px;
+  padding-inline: 40px;
+  border-radius: 999px;
+  font-size: 14px;
+  color: inherit;
+}
+
+.library-search-input::placeholder {
+  color: #606f62;
+}
+
+.library-search-input:focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.library-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.library-search-clear {
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--accent);
+}
+
+.library-search-clear:hover {
+  background: var(--line);
+}

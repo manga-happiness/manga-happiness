@@ -1,0 +1,327 @@
+import { UnsupportedCapabilityError } from '@manga-happiness/extractor-sdk';
+import type { BrowserPage, JsonObject } from '@manga-happiness/extractor-sdk';
+import { RunnerError } from '../../domain/models/runtime/runner-error.js';
+import { fromThreadError } from '../../domain/services/wire-errors.js';
+import type { ThreadError } from '../../domain/models/runtime/thread-error.js';
+import type { SourceBinding } from '../../application/models/source-binding.js';
+import type { ProxiedResponse } from '../../application/models/proxied-response.js';
+import type { RpcPort } from './rpc-port.js';
+import { Transfer } from './transfer.js';
+import type { WorkerHost } from './worker-host.js';
+
+interface OpenBody {
+  worker: number;
+  reader: ReadableStreamDefaultReader<Uint8Array>;
+  usedAt: number;
+}
+
+interface OpenPage {
+  worker: number;
+  page: BrowserPage & { decide?(decision: string, abort: boolean): void };
+  observers: Map<string, () => void>;
+}
+
+/** Bodies nobody reads for this long are cancelled, so an abandoned response never holds a socket. */
+const BODY_IDLE_MS = 120000;
+
+/**
+ * The main-thread side of every worker proxy: HTTP through the binding's own transport and request
+ * gates, response bodies read on demand, browser verification, challenge recovery and pages.
+ */
+export class SourceWorkerHost implements WorkerHost {
+  private ports = new Map<number, RpcPort>();
+  private bodies = new Map<number, OpenBody>();
+  private pages = new Map<number, OpenPage>();
+  private nextBody = 1;
+  /** Response chunks handed to workers; a relayed image does not add to it. */
+  chunksToWorkers = 0;
+  private nextPage = 1;
+  private sweeper: ReturnType<typeof setInterval>;
+
+  constructor(
+    private readonly bindings: (key: string) => SourceBinding | undefined,
+    private readonly now: () => number = Date.now,
+  ) {
+    this.sweeper = setInterval(() => this.sweep(), 30000);
+    this.sweeper.unref();
+  }
+
+  attach(worker: number, rpc: RpcPort): void {
+    this.ports.set(worker, rpc);
+    rpc.handle('http.request', (value, signal) => this.request(worker, value, signal));
+    rpc.handle('body.read', (value) => this.read((value as { body: number }).body));
+    rpc.handle('body.cancel', (value) => this.cancel((value as { body: number }).body));
+    rpc.handle('browser.resolve', (value, signal) => this.resolve(worker, rpc, value, signal));
+    rpc.handle('browser.result', (value) => this.result(value));
+    rpc.handle('recovery.recover', (value, signal) => this.recover(rpc, value, signal));
+    rpc.handle('page.call', (value, signal) => this.pageCall(worker, rpc, value, signal));
+    rpc.handle('page.decision', (value) => {
+      const { page, decision, abort } = value as { page: number; decision: string; abort: boolean };
+
+      this.pages.get(page)?.page.decide?.(decision, abort);
+    });
+  }
+
+  detach(worker: number): void {
+    this.ports.delete(worker);
+
+    for (const [id, body] of this.bodies) {
+      if (body.worker === worker) {
+        void this.cancel(id);
+      }
+    }
+
+    for (const [id, page] of this.pages) {
+      if (page.worker === worker) {
+        this.releasePage(id);
+      }
+    }
+  }
+
+  /** Takes a body over for direct streaming; the worker can no longer read it. */
+  claim(body: number): ReadableStreamDefaultReader<Uint8Array> | undefined {
+    const open = this.bodies.get(body);
+
+    this.bodies.delete(body);
+
+    return open?.reader;
+  }
+
+  close(): void {
+    clearInterval(this.sweeper);
+
+    for (const id of [...this.bodies.keys()]) {
+      void this.cancel(id);
+    }
+  }
+
+  private binding(key: string): SourceBinding {
+    const binding = this.bindings(key);
+
+    if (!binding) {
+      throw new RunnerError('SOURCE_NOT_LOADED', 409, 'Source revision is not loaded');
+    }
+
+    return binding;
+  }
+
+  private async request(worker: number, value: unknown, signal: AbortSignal): Promise<ProxiedResponse> {
+    const {
+      binding: key,
+      request,
+      policy,
+    } = value as {
+      binding: string;
+      request: {
+        url: string;
+        method?: string;
+        headers?: Record<string, string>;
+        body?: ArrayBuffer;
+        timeoutMs?: number;
+        redirect?: 'follow' | 'error';
+        priority: 'interactive' | 'background';
+      };
+      policy?: { requestsPerSecond: number; hosts?: string[] };
+    };
+    const { context } = this.binding(key);
+    const transport = policy && context.httpPolicies ? context.httpPolicies.limit(context.http, context.clock, policy) : context.http;
+    const response = await transport.request({
+      url: request.url,
+      ...(request.method ? { method: request.method } : {}),
+      ...(request.headers ? { headers: request.headers } : {}),
+      ...(request.body ? { body: new Uint8Array(request.body) } : {}),
+      ...(request.timeoutMs !== undefined ? { timeoutMs: request.timeoutMs } : {}),
+      ...(request.redirect ? { redirect: request.redirect } : {}),
+      priority: request.priority,
+      signal,
+    });
+    let body: number | null = null;
+
+    if (response.body) {
+      body = this.nextBody++;
+      this.bodies.set(body, { worker, reader: response.body.getReader(), usedAt: this.now() });
+    }
+
+    return {
+      status: response.status,
+      statusText: response.statusText,
+      headers: [...response.headers],
+      url: response.url || request.url,
+      body,
+    };
+  }
+
+  private async read(id: number): Promise<unknown> {
+    const body = this.bodies.get(id);
+
+    if (!body) {
+      return { done: true };
+    }
+
+    body.usedAt = this.now();
+    const chunk = await body.reader.read();
+
+    if (chunk.done) {
+      this.bodies.delete(id);
+
+      return { done: true };
+    }
+
+    const buffer = chunk.value.slice().buffer;
+
+    this.chunksToWorkers++;
+
+    return new Transfer({ done: false, chunk: buffer }, [buffer]);
+  }
+
+  private async cancel(id: number): Promise<null> {
+    const body = this.bodies.get(id);
+
+    this.bodies.delete(id);
+    await body?.reader.cancel().catch(() => {});
+
+    return null;
+  }
+
+  private sweep(): void {
+    const limit = this.now() - BODY_IDLE_MS;
+
+    for (const [id, body] of this.bodies) {
+      if (body.usedAt < limit) {
+        void this.cancel(id);
+      }
+    }
+  }
+
+  private async resolve(worker: number, rpc: RpcPort, value: unknown, signal: AbortSignal): Promise<unknown> {
+    const {
+      binding: key,
+      request,
+      collect,
+      validate,
+    } = value as {
+      binding: string;
+      request: { url: string; origin: string; reason: string; reference: JsonObject; timeoutMs: number; operationId?: string };
+      collect: number;
+      validate: number;
+    };
+    const browser = this.binding(key).context.browser;
+
+    if (!browser) {
+      throw new UnsupportedCapabilityError('browser');
+    }
+
+    return browser.resolve({
+      ...request,
+      signal,
+      collect: async (page, collecting) => {
+        const id = this.nextPage++;
+
+        this.pages.set(id, { worker, page, observers: new Map() });
+
+        try {
+          return (await rpc.call('callback', { id: collect, args: [id] }, collecting)) as never;
+        } finally {
+          this.releasePage(id);
+        }
+      },
+      validate: async (result) => (await rpc.call('callback', { id: validate, args: [result] })) === true,
+    });
+  }
+
+  private async result(value: unknown): Promise<unknown> {
+    const { binding: key, operationId, reference } = value as { binding: string; operationId: string; reference: JsonObject };
+
+    return (await this.binding(key).context.browser?.getResult?.(operationId, reference)) ?? null;
+  }
+
+  private recover(rpc: RpcPort, value: unknown, signal: AbortSignal): Promise<unknown> {
+    const {
+      binding: key,
+      error,
+      retry,
+      operationId,
+    } = value as {
+      binding: string;
+      error: ThreadError;
+      retry: number;
+      operationId?: string;
+    };
+    const recovery = this.binding(key).context.recovery;
+    const failure = fromThreadError(error);
+
+    if (!recovery || !(failure instanceof Error) || !('code' in failure)) {
+      throw failure;
+    }
+
+    return recovery.recover(failure as never, (retrying) => rpc.call('callback', { id: retry, args: [] }, retrying), {
+      signal,
+      ...(operationId ? { operationId } : {}),
+    });
+  }
+
+  private async pageCall(worker: number, rpc: RpcPort, value: unknown, signal: AbortSignal): Promise<unknown> {
+    const { page: id, call } = value as {
+      page: number;
+      call: {
+        action: string;
+        url?: string;
+        observer?: string;
+        filter?: { urlPrefix: string; maxBodyBytes?: number; maxResponses?: number };
+      };
+    };
+    const open = this.pages.get(id);
+
+    if (!open || open.worker !== worker) {
+      throw new RunnerError('BROWSER_LOST', 409, 'The browser page is no longer available');
+    }
+
+    switch (call.action) {
+      case 'goto':
+        await open.page.goto(call.url!, signal);
+
+        return {};
+      case 'imageUrls':
+        return { urls: await open.page.imageUrls() };
+      case 'observeResources':
+        open.observers.set(
+          call.observer!,
+          open.page.observeResources((observation) => {
+            rpc.notify('observation', { observer: Number(call.observer), observation, page: id });
+          }),
+        );
+
+        return {};
+      case 'observeResponses':
+        if (!open.page.observeResponses) {
+          throw new UnsupportedCapabilityError('observeResponses');
+        }
+
+        open.observers.set(
+          call.observer!,
+          open.page.observeResponses(call.filter!, (observation) => {
+            rpc.notify('observation', { observer: Number(call.observer), observation, page: id });
+          }),
+        );
+
+        return {};
+      case 'unobserve':
+        open.observers.get(call.observer!)?.();
+        open.observers.delete(call.observer!);
+
+        return {};
+      default:
+        throw new RunnerError('INVALID_ARGUMENT', 400, 'Unknown page call');
+    }
+  }
+
+  private releasePage(id: number): void {
+    const page = this.pages.get(id);
+
+    this.pages.delete(id);
+
+    for (const stop of page?.observers.values() ?? []) {
+      stop();
+    }
+  }
+}

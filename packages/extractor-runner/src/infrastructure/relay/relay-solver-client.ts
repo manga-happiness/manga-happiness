@@ -1,0 +1,47 @@
+import type { RuntimeSession, SolverClient, SolverIdentityResult, SolverRequest } from '@manga-happiness/source-runtime';
+import type { BackendRelay } from './backend-relay.js';
+import { prepareSolverIdentity } from './proxy-identity.js';
+import type { DeliveryFiles } from '../deliveries/delivery-files.js';
+
+/**
+ * Automatic challenge resolution through the backend's solver queue. The session cookies go to
+ * the solver, and its cookies come back, only as one-use delivery files.
+ */
+export class RelaySolverClient implements SolverClient {
+  constructor(
+    private readonly relay: BackendRelay,
+    private readonly deliveries: DeliveryFiles,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  async solve(session: RuntimeSession, request: SolverRequest): Promise<SolverIdentityResult> {
+    const generation = session.generation;
+    const identity = session.identity;
+    const seed = await this.deliveries.write(
+      session.jar.getCookiesSync(request.url).map((cookie) => ({ url: request.url, cookie: cookie.toString() })),
+    );
+    const remaining = request.remainingMs?.();
+    const granted = await this.relay.needSolver(
+      {
+        sourceId: session.scope.sourceId,
+        sessionId: session.id,
+        sessionGeneration: generation,
+        interventionId: request.interventionId,
+        url: request.url,
+        identity: prepareSolverIdentity(identity),
+        wait: request.priority?.() ?? 'interactive',
+        ...(remaining !== undefined ? { deadline: this.now() + Math.max(0, remaining) } : {}),
+        seed,
+      },
+      request.signal,
+    );
+
+    return {
+      generation,
+      userAgent: granted.userAgent,
+      ...(identity.proxy ? { proxy: identity.proxy } : {}),
+      networkKey: session.scope.networkKey,
+      cookies: await this.deliveries.take(granted.delivery),
+    };
+  }
+}

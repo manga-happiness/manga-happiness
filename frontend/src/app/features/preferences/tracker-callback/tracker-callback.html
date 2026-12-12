@@ -1,0 +1,11 @@
+<section class="panel max-w-xl">
+  @if (error(); as key) {
+    <h1>{{ 'trackers.callback.failed' | translate }}</h1>
+    <p class="notice error mt-4" role="alert">{{ key | translate }}</p>
+    <a class="button primary mt-6 inline-flex" routerLink="/preferences" [queryParams]="{ page: 'trackers' }">{{
+      'trackers.callback.back' | translate
+    }}</a>
+  } @else {
+    <p role="status">{{ 'trackers.callback.finishing' | translate }}</p>
+  }
+</section>

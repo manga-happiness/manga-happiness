@@ -1,0 +1,23 @@
+.steps {
+  list-style: none;
+  padding: 0;
+}
+
+.step {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  padding: 0.25rem 0.75rem;
+
+  &.past {
+    color: var(--accent);
+  }
+
+  &.current {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+}

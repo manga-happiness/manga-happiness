@@ -1,0 +1,44 @@
+@use 'breakpoints' as bp;
+
+.intervention {
+  display: flex;
+  gap: 24px;
+  margin-bottom: 22px;
+}
+.intervention-symbol {
+  background: #f5efda;
+  color: #b49b5c;
+  border-radius: 12px;
+  height: 55px;
+  width: 55px;
+  min-width: 55px;
+  display: grid;
+  place-items: center;
+}
+.intervention-symbol > svg {
+  width: 28px;
+  height: 28px;
+}
+.intervention h2 {
+  margin-top: 12px;
+}
+.intervention p {
+  font-size: 12px;
+  color: #8c9782;
+  margin: 12px 0 22px;
+  max-width: 640px;
+}
+@media (max-width: bp.$mobile) {
+  .intervention {
+    gap: 14px;
+  }
+  .intervention-symbol {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+  }
+  .intervention-symbol > svg {
+    width: 22px;
+    height: 22px;
+  }
+}

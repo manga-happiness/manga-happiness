@@ -1,0 +1,59 @@
+{
+  "name": "@manga-happiness/frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": "26.13.0",
+    "npm": "12.2.2"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSES"
+  ],
+  "scripts": {
+    "build": "node ../scripts/prepare-frontend-assets.mjs && node ../scripts/angular-cli.mjs build --configuration production && node ../scripts/precompress-frontend.mjs",
+    "start": "node ../scripts/prepare-frontend-assets.mjs && node ../scripts/angular-cli.mjs serve --host 127.0.0.1 --proxy-config proxy.conf.json",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "check:structure": "node ../scripts/frontend-structure.mjs",
+    "check:i18n": "node ../scripts/localization.mjs",
+    "test": "vitest run",
+    "check": "npm run lint && npm run check:structure && npm run check:i18n && npm test && npm run build",
+    "test:ui": "node test/ui-smoke.mjs",
+    "test:sources": "node test/source-management-ui.mjs",
+    "test:sse": "node test/shared-sse-ui.mjs",
+    "test:progress": "node test/reading-progress-ui.mjs",
+    "test:trackers": "node test/trackers-ui.mjs",
+    "test:api-keys": "node test/reading-api-keys-ui.mjs",
+    "test:proxies": "node test/proxies-ui.mjs"
+  },
+  "dependencies": {
+    "@angular/cdk": "22.3.0",
+    "@angular/common": "22.3.0",
+    "@angular/compiler": "22.3.0",
+    "@angular/core": "22.3.0",
+    "@angular/forms": "22.3.0",
+    "@angular/platform-browser": "22.3.0",
+    "@angular/router": "22.3.0",
+    "@lucide/angular": "1.79.0",
+    "@ngx-translate/core": "18.1.0",
+    "@novnc/novnc": "1.7.0",
+    "@openng/optimus-ui": "2.0.2",
+    "@openng/optimus-ui-themes": "2.0.2",
+    "@panzoom/panzoom": "4.6.2",
+    "broadcast-channel": "7.4.0",
+    "rxjs": "7.8.2",
+    "tslib": "2.8.1"
+  },
+  "devDependencies": {
+    "@angular/build": "22.3.0",
+    "@angular/cli": "22.3.0",
+    "@angular/compiler-cli": "22.3.0",
+    "@tailwindcss/postcss": "4.3.5",
+    "tailwindcss": "4.3.5"
+  }
+}

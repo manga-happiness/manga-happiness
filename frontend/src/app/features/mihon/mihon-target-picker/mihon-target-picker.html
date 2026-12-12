@@ -1,0 +1,64 @@
+<div class="picker-panel" role="group" [attr.aria-label]="'mihon.picker.label' | translate: { title: title() }">
+  <form class="flex flex-wrap items-end gap-2" (ngSubmit)="search()">
+    @if (kind() === 'server') {
+      <div class="grid gap-1 text-sm">
+        <label [for]="id + '-source'">{{ 'mihon.picker.source' | translate }}</label>
+        <select name="source" [id]="id + '-source'" [(ngModel)]="source">
+          @for (item of sources(); track item.id) {
+            <option [value]="item.id">{{ item.name }}</option>
+          }
+        </select>
+      </div>
+    }
+    <div class="grid min-w-48 flex-1 gap-1 text-sm">
+      <label [for]="id + '-query'">{{
+        (kind() === 'server' ? 'mihon.picker.querySource' : 'mihon.picker.queryCatalog') | translate
+      }}</label>
+      <input
+        name="query"
+        [id]="id + '-query'"
+        type="search"
+        maxlength="200"
+        [(ngModel)]="query"
+        [placeholder]="'mihon.picker.placeholder' | translate"
+      />
+    </div>
+    <p-button type="submit" [label]="'mihon.picker.search' | translate" [loading]="searching()" [disabled]="searching() || !query.trim()">
+      <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+    </p-button>
+    <button type="button" class="text-button" (click)="cancelled.emit()">{{ 'mihon.cancel' | translate }}</button>
+  </form>
+  @if (error(); as message) {
+    <p class="inline-error mt-2" role="alert">{{ message | translate }}</p>
+  }
+  @if (results()) {
+    <app-chapter-status-filter [(selected)]="statuses.selected" [feedback]="statuses" />
+    <app-nsfw-toggle
+      [labelled]="false"
+      class="mt-2"
+      [hide]="nsfw.hide()"
+      [hidden]="statuses.matches().length - shown().length"
+      (hideChange)="nsfw.set($event)"
+    />
+    <ul class="m-0 list-none p-0 mt-3 grid gap-2" [attr.aria-label]="'mihon.picker.results' | translate">
+      @for (item of shown(); track item.key) {
+        <li class="flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {{ item.title }}
+            <span class="muted text-sm"> · {{ item.detail }}</span>
+          </span>
+          <button
+            type="button"
+            class="button"
+            [attr.aria-label]="'mihon.picker.useLabel' | translate: { title: item.title }"
+            (click)="chosen.emit(item.choice)"
+          >
+            {{ 'mihon.picker.use' | translate }}
+          </button>
+        </li>
+      } @empty {
+        <li class="muted">{{ (kind() === 'server' ? 'mihon.picker.emptySource' : 'mihon.picker.emptyCatalog') | translate }}</li>
+      }
+    </ul>
+  }
+</div>

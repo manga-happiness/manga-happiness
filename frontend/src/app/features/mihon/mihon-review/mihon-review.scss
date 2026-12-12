@@ -1,0 +1,14 @@
+.work {
+  border: 1px solid var(--app-border, rgb(0 0 0 / 12%));
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+}
+
+.work.skipped {
+  opacity: 0.7;
+}
+
+.title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

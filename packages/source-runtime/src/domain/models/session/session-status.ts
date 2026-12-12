@@ -1,0 +1,10 @@
+export type SessionStatus =
+  | 'UNVALIDATED'
+  | 'ACTIVE'
+  | 'AUTO_SOLVING'
+  | 'VALIDATING'
+  | 'WAITING_FOR_BROWSER'
+  | 'WAITING_FOR_HUMAN'
+  | 'EXPIRED'
+  | 'CANCELLED'
+  | 'BROWSER_LOST';

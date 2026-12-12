@@ -1,0 +1,5 @@
+@if (source() && !failed()) {
+  <img [src]="source()" [alt]="'common.cover' | translate: { title: title() }" loading="lazy" decoding="async" (error)="failed.set(true)" />
+} @else {
+  <span aria-hidden="true">{{ title().slice(0, 1) }}</span>
+}

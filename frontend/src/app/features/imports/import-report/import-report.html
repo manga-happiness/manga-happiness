@@ -1,0 +1,28 @@
+<section class="panel" aria-labelledby="import-report-title">
+  <h2 id="import-report-title" class="mb-3">{{ 'imports.reportTitle' | translate }}</h2>
+  <p class="muted">{{ 'imports.reportDescription' | translate }}</p>
+  <app-chapter-status-filter [(selected)]="statuses.selected" [feedback]="statuses" />
+  @for (group of groups(); track group.outcome) {
+    <h3 class="mt-4">{{ outcome(group.outcome) | translate }} · {{ group.items.length | uiNumber }}</h3>
+    <ul class="report" [attr.aria-label]="outcome(group.outcome) | translate">
+      @for (item of group.items; track item.id) {
+        <li>
+          <span class="path">{{ item.path }}</span>
+          @if (item.assignment && group.outcome === 'IMPORTED') {
+            <span class="muted block text-sm">
+              {{ title(item.assignment.libraryId) }}
+              @if (item.chapter) {
+                · {{ item.chapter.name }}
+              }
+            </span>
+          }
+          @if (item.result?.reason; as code) {
+            <span class="block text-sm">{{ reason(code) | translate }}</span>
+          }
+        </li>
+      }
+    </ul>
+  } @empty {
+    <p class="muted">{{ 'imports.reportEmpty' | translate }}</p>
+  }
+</section>
