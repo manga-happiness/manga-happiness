@@ -521,13 +521,23 @@ class SourceService(
             for (old in queue.interventions()) {
                 if (old.id in current || old.state in setOf("RESOLVED", "EXPIRED", "CANCELLED", "BROWSER_LOST")) continue
                 val session = state.sessions.firstOrNull { it.id == old.sessionId }
-                val status =
+                // Gone from the runner's state: without its session the generation that held it ended.
+                val (status, endReason) =
                     when (session?.status) {
-                        null, "BROWSER_LOST" -> "BROWSER_LOST"
-                        "ACTIVE" -> "RESOLVED"
-                        else -> "EXPIRED"
+                        null -> "BROWSER_LOST" to "RUNNER_STOPPED"
+                        "BROWSER_LOST" -> "BROWSER_LOST" to "BROWSER_LOST"
+                        "ACTIVE" -> "RESOLVED" to "RESOLVED"
+                        else -> "EXPIRED" to "EXPIRED"
                     }
-                queue.saveIntervention(old.copy(state = status, revision = old.revision + 1, updatedAt = now(), browserAvailable = false))
+                queue.saveIntervention(
+                    old.copy(
+                        state = status,
+                        revision = old.revision + 1,
+                        updatedAt = now(),
+                        browserAvailable = false,
+                        endReason = old.endReason ?: endReason,
+                    ),
+                )
             }
         }
 

@@ -166,6 +166,7 @@ internal class PublicStatePersistence(
                         it[updatedAt] = intervention.updatedAt
                         it[InterventionsTable.browserAvailable] = browserAvailable
                         it[sourceRevision] = intervention.sourceRevision
+                        it[endReason] = intervention.endReason
                     }
                 if (changed == 0) return@write
             } else {
@@ -180,6 +181,7 @@ internal class PublicStatePersistence(
                     it[updatedAt] = intervention.updatedAt
                     it[InterventionsTable.browserAvailable] = browserAvailable
                     it[sourceRevision] = intervention.sourceRevision
+                    it[endReason] = intervention.endReason
                 }
             }
             events.append("intervention", null)
@@ -208,6 +210,7 @@ internal class PublicStatePersistence(
                     it[InterventionsTable.updatedAt],
                     it[InterventionsTable.browserAvailable] == 1,
                     it[InterventionsTable.sourceRevision],
+                    endReason = it[InterventionsTable.endReason],
                 )
             }
         }

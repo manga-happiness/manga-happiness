@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createDefaultContext, DefaultHttpTransport, SourceError } from '@manga-happiness/extractor-sdk';
-import type { Clock, JsonValue, SessionIdentity } from '@manga-happiness/extractor-sdk';
+import type { Clock, HttpWire, JsonValue, SessionIdentity } from '@manga-happiness/extractor-sdk';
 import type { StandaloneContext } from './standalone-context.js';
 import type { SessionStore } from '../application/stores/session-store.js';
 import { SessionManager } from '../application/services/session-manager.js';
@@ -16,9 +16,19 @@ import { IdentityService } from '../application/services/identity-service.js';
 import { StandaloneRecovery } from '../application/services/standalone-recovery.js';
 import { AutomaticRecovery } from '../application/services/automatic-recovery.js';
 import { ChallengeAwareTransport } from '../infrastructure/http/challenge-aware-transport.js';
+import { ChromeWire } from '../infrastructure/http/chrome-wire.js';
+import { loadImpit } from '../infrastructure/http/impit-loader.js';
 
 export const networkKeyForProxy = (proxy?: string): string =>
   proxy ? `proxy:${createHash('sha256').update(proxy).digest('hex').slice(0, 24)}` : 'direct';
+
+/**
+ * The Chrome-like network client of source traffic, for standalone tools that build their own transport. It fails
+ * with a typed error when impit cannot load; there is no other client.
+ */
+export async function loadChromeWire(): Promise<HttpWire> {
+  return new ChromeWire(await loadImpit());
+}
 
 export async function createStandaloneContext(options: {
   sourceId: string;
@@ -47,7 +57,14 @@ export async function createStandaloneContext(options: {
   timeoutMs?: number;
   requestsPerSecond?: number;
   maxConcurrent?: number;
+  /**
+   * Network client of the source traffic. Defaults to the Chrome-like impit client, loaded from
+   * `MANGA_IMPIT_ENTRY` or the installed package; when it cannot load, the context does not open and no other
+   * client takes its place.
+   */
+  wire?: HttpWire;
 }): Promise<StandaloneContext> {
+  const wire = options.wire ?? (await loadChromeWire());
   const manager = options.manager ?? new SessionManager(options.store ?? new InMemorySessionStore(), options.clock);
   const session = await manager.open(
     {
@@ -73,6 +90,7 @@ export async function createStandaloneContext(options: {
   });
   const http = new DefaultHttpTransport({
     session,
+    wire,
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.requestsPerSecond !== undefined ? { requestsPerSecond: options.requestsPerSecond } : {}),
     ...(options.maxConcurrent !== undefined ? { maxConcurrent: options.maxConcurrent } : {}),
@@ -126,7 +144,7 @@ export async function createStandaloneContext(options: {
       async configure(command) {
         assertOpen();
         await identity.update(session, command);
-        await recovery.close(session.id);
+        await recovery.close(session.id, 'CANCELLED');
         context.references?.clear();
       },
       async retrySession(expectedGeneration) {
@@ -143,7 +161,7 @@ export async function createStandaloneContext(options: {
           return;
         }
 
-        await recovery.close(session.id);
+        await recovery.close(session.id, 'CANCELLED');
         await browser.invalidate(session.id);
         checkGeneration();
         context.references?.clear();

@@ -83,6 +83,7 @@ class FakeSolver(
             buildJsonObject {
                 put("userAgent", "Solved/1")
                 put("delivery", "a".repeat(32))
+                put("challenge", false)
             },
         )
 

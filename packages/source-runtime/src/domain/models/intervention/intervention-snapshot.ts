@@ -1,3 +1,4 @@
+import type { InterventionEndReason } from './intervention-end-reason.js';
 import type { InterventionState } from './intervention-state.js';
 
 /** Safe public summary; never contains browser endpoints, private URLs or cookies. */
@@ -18,4 +19,6 @@ export interface InterventionSnapshot {
   resultAvailable?: boolean;
   sessionValidated?: boolean;
   browserAvailable?: boolean;
+  /** Why the verification ended; present once its state is terminal. */
+  endReason?: InterventionEndReason;
 }

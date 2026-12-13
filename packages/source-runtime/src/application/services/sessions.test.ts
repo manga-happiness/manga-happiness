@@ -101,12 +101,15 @@ describe('single TypeScript session authority', () => {
     });
     const http = new DefaultHttpTransport({
       session,
-      fetch: async () => {
-        started();
+      wire: {
+        send: async () => {
+          started();
 
-        return new Promise<Response>((resolve) => {
-          complete = resolve;
-        });
+          return new Promise<Response>((resolve) => {
+            complete = resolve;
+          });
+        },
+        close: async () => {},
       },
     });
     const request = http.request({ url: 'https://source.test/late' });

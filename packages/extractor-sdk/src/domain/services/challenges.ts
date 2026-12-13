@@ -6,6 +6,11 @@ import { SourceError } from '../models/source/source-error.js';
  */
 const INTERSTITIAL = /cf-chl-|_cf_chl_opt|challenge-platform\/(?!scripts\/jsd\/)|<title>\s*Just a moment/i;
 
+/** Whether a page's HTML is the Cloudflare interstitial itself, not an ordinary page that embeds Turnstile. */
+export function isChallengeInterstitial(html: string): boolean {
+  return INTERSTITIAL.test(html);
+}
+
 /** Inspect only HTML; preserve ordinary 403s and stream bytes for the real source parser. */
 export async function inspectChallenge(response: Response, url: string): Promise<Response> {
   if (response.headers.get('cf-mitigated')?.toLowerCase() === 'challenge') {

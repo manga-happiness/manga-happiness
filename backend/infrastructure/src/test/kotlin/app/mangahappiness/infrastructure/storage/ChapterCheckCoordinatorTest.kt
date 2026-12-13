@@ -50,6 +50,8 @@ class ChapterCheckCoordinatorTest {
 
     /** Works whose next refresh needs a human intervention. */
     private val challenged = mutableSetOf<String>()
+
+    private val refusing = mutableSetOf<String>()
     private val refreshed = CopyOnWriteArrayList<String>()
 
     @Volatile private var gate: CountDownLatch? = null
@@ -85,6 +87,7 @@ class ChapterCheckCoordinatorTest {
                     val id = previous.reference.id
                     refreshed += id
                     if (id in challenged) throw SourceFailure("INTERVENTION_REQUIRED", true)
+                    if (id in refusing) throw SourceFailure("SERVER_BLOCKED", true)
                     MangaDetails(previous, listed.getValue(id), "fixture-a")
                 }
 
@@ -227,6 +230,22 @@ class ChapterCheckCoordinatorTest {
         assertEquals("INTERVENTION_REQUIRED", byWork.getValue("Obra b").reason)
         assertEquals(CheckOutcome.SKIPPED, byWork.getValue("Obra c").outcome)
         assertEquals(listOf("a", "b"), refreshed.toList())
+        context.coordinator.close()
+    }
+
+    @Test
+    fun `a source that blocks the server skips its works with that reason and leaves no intervention`() {
+        val context = Context()
+        context.add("a")
+        context.add("b")
+        refusing += "a"
+        val run = context.await(context.coordinator.startManual())
+        val byWork = run.items.associateBy { it.title }
+        assertEquals(CheckOutcome.SKIPPED, byWork.getValue("Obra a").outcome)
+        assertEquals("SERVER_BLOCKED", byWork.getValue("Obra a").reason)
+        assertEquals(CheckOutcome.SKIPPED, byWork.getValue("Obra b").outcome)
+        assertEquals("SERVER_BLOCKED", byWork.getValue("Obra b").reason)
+        assertEquals(listOf("a"), refreshed.toList(), "the rest of the source is not queried")
         context.coordinator.close()
     }
 

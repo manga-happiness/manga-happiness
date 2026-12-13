@@ -16,6 +16,7 @@ import type { RuntimeBrowser } from '../ports/runtime-browser.js';
 import type { BrowserController } from '../ports/browser-controller.js';
 import type { InterventionState } from '../../domain/models/intervention/intervention-state.js';
 import type { InterventionSnapshot } from '../../domain/models/intervention/intervention-snapshot.js';
+import type { InterventionEndReason } from '../../domain/models/intervention/intervention-end-reason.js';
 import type { RetainedOperationResult } from '../models/retained-operation-result.js';
 import type { BrowserAdmission } from '../../domain/models/browser/browser-admission.js';
 import { AutomaticRecovery } from './automatic-recovery.js';
@@ -46,6 +47,8 @@ interface RecoveryEntry {
   sessionValidated: boolean;
   /** Automatic resolution (queue or solver) runs before any human phase. */
   automatic: boolean;
+  /** Why the verification is ending, set by whoever ends it first. */
+  endReason?: InterventionEndReason;
 }
 
 interface BrowserWaiter {
@@ -68,6 +71,34 @@ async function discard(value: unknown): Promise<void> {
 
 const terminal = (state: InterventionState) => ['RESOLVED', 'EXPIRED', 'CANCELLED', 'BROWSER_LOST'].includes(state);
 
+/** How long a source that blocks the server opens no verification after one ended for that reason. */
+const SERVER_BLOCKED_PAUSE_MS = 20 * 60 * 1000;
+/** Validations in a row that must stay challenged, with no challenge on the page, before the server counts as blocked. */
+const SERVER_BLOCKED_CHECKS = 3;
+
+const challenged = (error: unknown) => error instanceof SourceError && error.code === 'CHALLENGE';
+
+/** The reason of an end nobody named: the error that stopped the verification. */
+function endReasonOf(reason: unknown): InterventionEndReason {
+  if (!(reason instanceof SourceError)) {
+    return reason instanceof Error && reason.name === 'AbortError' ? 'CANCELLED' : 'BROWSER_FAILED';
+  }
+
+  switch (reason.code) {
+    case 'INTERVENTION_EXPIRED':
+      return 'EXPIRED';
+    case 'BROWSER_LOST':
+      return 'BROWSER_LOST';
+    case 'SERVER_BLOCKED':
+      return 'SERVER_BLOCKED';
+    case 'CANCELLED':
+    case 'STALE_SESSION':
+      return 'CANCELLED';
+    default:
+      return 'BROWSER_FAILED';
+  }
+}
+
 /** Shared intervention registry: standalone callers wait; adapters can observe/cancel by ID. */
 export class StandaloneRecovery {
   private entries = new Map<string, RecoveryEntry>();
@@ -82,6 +113,8 @@ export class StandaloneRecovery {
   private capacity: number;
   private sharedAdmission: BrowserAdmission | undefined;
   private waitOf: (operationId: string) => OperationWait | undefined;
+  /** Sessions whose site blocks the server, while they open no verification; only for the generation that saw it. */
+  private paused = new Map<string, { generation: number; until: number }>();
 
   constructor(
     private browser: BrowserController,
@@ -214,10 +247,11 @@ export class StandaloneRecovery {
     }
   }
 
-  private async transition(entry: RecoveryEntry, state: SessionStatus): Promise<void> {
+  private async transition(entry: RecoveryEntry, state: SessionStatus, endReason?: InterventionEndReason): Promise<void> {
     this.publish(entry.id, {
       state: state === 'ACTIVE' ? 'RESOLVED' : state === 'UNVALIDATED' ? 'WAITING_FOR_BROWSER' : state,
       generation: entry.session.generation,
+      ...(state === 'ACTIVE' ? { endReason: 'RESOLVED' as const } : endReason ? { endReason } : {}),
     });
     const other = [...this.entries.values()].find(
       (candidate) => candidate !== entry && candidate.session.id === entry.session.id && !terminal(this.snapshots.get(candidate.id)!.state),
@@ -234,9 +268,17 @@ export class StandaloneRecovery {
       return false;
     }
 
-    entry.controller.abort(new SourceError('CANCELLED', 'Intervention was cancelled'));
+    this.end(entry, 'CANCELLED', new SourceError('CANCELLED', 'Intervention was cancelled'));
 
     return true;
+  }
+
+  /** Ends [entry] with [reason] unless something else already ended it. */
+  private end(entry: RecoveryEntry, reason: InterventionEndReason, error: SourceError): void {
+    if (!entry.controller.signal.aborted) {
+      entry.endReason ??= reason;
+      entry.controller.abort(error);
+    }
   }
 
   /** True while the operation waits for, or is part of, an automatic challenge resolution. */
@@ -277,7 +319,7 @@ export class StandaloneRecovery {
       waiter.reject(new SourceError('CANCELLED', 'Operation was cancelled'));
 
       if (!entry.waiters.size) {
-        entry.controller.abort(new SourceError('CANCELLED', 'No admitted work remains'));
+        this.end(entry, 'NO_LONGER_NEEDED', new SourceError('CANCELLED', 'No admitted work remains'));
       }
     }
   }
@@ -303,6 +345,16 @@ export class StandaloneRecovery {
 
     if (!url) {
       throw new SourceError('INTERVENTION_REQUIRED', 'Source did not provide a recovery URL');
+    }
+
+    if (error.code === 'CHALLENGE' && !browserRequest) {
+      const pause = this.paused.get(session.id);
+
+      if (pause && pause.generation === session.generation && pause.until > this.clock.now()) {
+        throw this.serverBlocked(pause.until);
+      }
+
+      this.paused.delete(session.id);
     }
 
     const key = session.id + ':' + new URL(url).origin;
@@ -365,7 +417,7 @@ export class StandaloneRecovery {
         reject(options.signal?.reason);
 
         if (!target.waiters.size) {
-          target.controller.abort(new SourceError('CANCELLED', 'No operation still requires this intervention'));
+          this.end(target, 'NO_LONGER_NEEDED', new SourceError('CANCELLED', 'No operation still requires this intervention'));
         }
       };
       const waiter: Waiter = {
@@ -454,7 +506,7 @@ export class StandaloneRecovery {
     const candidate = entry.waiters.values().next().value as Waiter | undefined;
 
     if (!candidate) {
-      entry.controller.abort(new SourceError('CANCELLED', 'Intervention no longer has waiting work'));
+      this.end(entry, 'NO_LONGER_NEEDED', new SourceError('CANCELLED', 'Intervention no longer has waiting work'));
 
       return false;
     }
@@ -536,7 +588,7 @@ export class StandaloneRecovery {
       if (entry.sessionValidated) {
         await this.transition(entry, 'ACTIVE');
       } else {
-        this.publish(entry.id, { state: 'RESOLVED', sessionValidated: false });
+        this.publish(entry.id, { state: 'RESOLVED', sessionValidated: false, endReason: 'RESOLVED' });
         await entry.session.setStatus('UNVALIDATED');
       }
     }
@@ -570,7 +622,7 @@ export class StandaloneRecovery {
       // The human deadline starts after the automatic phase: queue waits are bounded per caller.
       entry.automatic = false;
       timeout = setTimeout(
-        () => entry.controller.abort(new SourceError('INTERVENTION_EXPIRED', 'Human intervention timed out')),
+        () => this.end(entry, 'EXPIRED', new SourceError('INTERVENTION_EXPIRED', 'Human intervention timed out')),
         entry.timeoutMs,
       );
       this.publish(entry.id, { expiresAt: this.clock.now() + entry.timeoutMs });
@@ -582,7 +634,13 @@ export class StandaloneRecovery {
           if (await this.validate(entry)) {
             return;
           }
-        } catch {
+        } catch (error) {
+          // FlareSolverr saw the site without a challenge and its cookies still do not get the server through:
+          // a person would see the same site, so no human phase can help.
+          if (automatic.challenge === false && challenged(error) && !signal.aborted) {
+            throw this.blocked(entry);
+          }
+
           /* Adopted cookies still need operation validation. */
         }
       }
@@ -591,15 +649,28 @@ export class StandaloneRecovery {
       await this.transition(entry, 'WAITING_FOR_BROWSER');
       releaseBrowser = await this.acquireBrowser(entry);
       signal.throwIfAborted();
-      browser = await this.browser.open(entry.session, signal, { interventionId: entry.id, url: entry.url, timeoutMs: entry.timeoutMs });
+
+      try {
+        browser = await this.browser.open(entry.session, signal, { interventionId: entry.id, url: entry.url, timeoutMs: entry.timeoutMs });
+      } catch (error) {
+        if (!signal.aborted) {
+          entry.endReason ??= 'BROWSER_FAILED';
+        }
+
+        throw error;
+      }
+
       entry.browser = browser;
       this.publish(entry.id, { browserAvailable: true });
-      removeLost = browser.onLost(() => entry.controller.abort(new SourceError('BROWSER_LOST', 'Intervention browser was lost')));
+      removeLost = browser.onLost(() => this.end(entry, 'BROWSER_LOST', new SourceError('BROWSER_LOST', 'Intervention browser was lost')));
       await this.transition(entry, 'WAITING_FOR_HUMAN');
 
       if (!entry.waiters.values().next().value?.browserRequest) {
-        await this.openPage(browser, entry.url, signal);
+        await this.openPage(entry, browser, signal);
       }
+
+      const challenge = this.snapshots.get(entry.id)!.reason === 'CHALLENGE';
+      let blockedChecks = 0;
 
       for (;;) {
         signal.throwIfAborted();
@@ -629,6 +700,17 @@ export class StandaloneRecovery {
           if (browserCriterion) {
             throw error;
           }
+
+          // The browser shows the site without a challenge while the source's requests stay challenged.
+          if (challenge && challenged(error)) {
+            blockedChecks = (await browser.showsChallenge().catch(() => true)) ? 0 : blockedChecks + 1;
+
+            if (blockedChecks >= SERVER_BLOCKED_CHECKS) {
+              throw this.blocked(entry);
+            }
+          } else {
+            blockedChecks = 0;
+          }
         }
 
         await this.transition(entry, 'WAITING_FOR_HUMAN');
@@ -636,9 +718,9 @@ export class StandaloneRecovery {
       }
     } catch (error) {
       const reason = signal.aborted ? signal.reason : error;
-      const code = reason instanceof SourceError ? reason.code : 'CANCELLED';
+      const ended = entry.endReason ?? endReasonOf(reason);
 
-      await this.transition(entry, code === 'INTERVENTION_EXPIRED' ? 'EXPIRED' : code === 'BROWSER_LOST' ? 'BROWSER_LOST' : 'CANCELLED');
+      await this.transition(entry, ended === 'EXPIRED' ? 'EXPIRED' : ended === 'BROWSER_LOST' ? 'BROWSER_LOST' : 'CANCELLED', ended);
 
       for (const waiter of entry.waiters.values()) {
         waiter.dispose();
@@ -661,38 +743,47 @@ export class StandaloneRecovery {
   }
 
   /**
-   * Shows the person the address where the challenge appeared. A source's API address often fails to open as a page
-   * (an error status or a download), so the site's root page opens instead; the person can still browse from either,
-   * and a failed navigation never ends the intervention.
+   * Ends a verification whose site blocks the server and pauses the session's verifications. The browser saw the
+   * site without a challenge while the source's requests stayed challenged, so solving one would not help.
    */
-  private async openPage(browser: RuntimeBrowser, url: string, signal: AbortSignal): Promise<void> {
-    try {
-      await browser.page.goto(url, signal);
+  private blocked(entry: RecoveryEntry): SourceError {
+    const until = this.clock.now() + SERVER_BLOCKED_PAUSE_MS;
 
-      return;
-    } catch (error) {
-      signal.throwIfAborted();
+    this.paused.set(entry.session.id, { generation: entry.session.generation, until });
+    entry.endReason = 'SERVER_BLOCKED';
 
-      if (error instanceof SourceError && error.code === 'BROWSER_LOST') {
-        throw error;
+    return this.serverBlocked(until);
+  }
+
+  private serverBlocked(pausedUntil: number): SourceError {
+    return new SourceError('SERVER_BLOCKED', "The site lets a browser in but refuses the server's requests", { pausedUntil });
+  }
+
+  /**
+   * Shows the person the address where the challenge appeared. A source's API address often fails to open as a page
+   * (an error status or a download), so the site's root page opens instead; the person can still browse from either.
+   * When neither opens, the browser cannot show the site and the verification ends.
+   */
+  private async openPage(entry: RecoveryEntry, browser: RuntimeBrowser, signal: AbortSignal): Promise<void> {
+    const root = `${new URL(entry.url).origin}/`;
+
+    for (const address of root === entry.url ? [root] : [entry.url, root]) {
+      try {
+        await browser.page.goto(address, signal);
+
+        return;
+      } catch (error) {
+        signal.throwIfAborted();
+
+        if (error instanceof SourceError && error.code === 'BROWSER_LOST') {
+          throw error;
+        }
       }
     }
 
-    const root = `${new URL(url).origin}/`;
+    entry.endReason ??= 'BROWSER_FAILED';
 
-    if (root === url) {
-      return;
-    }
-
-    try {
-      await browser.page.goto(root, signal);
-    } catch (error) {
-      signal.throwIfAborted();
-
-      if (error instanceof SourceError && error.code === 'BROWSER_LOST') {
-        throw error;
-      }
-    }
+    throw new SourceError('INTERVENTION_REQUIRED', 'The verification browser could not open the site', { origin: new URL(root).origin });
   }
 
   /** Interactive callers are served first; one is enough to promote a shared attempt. */
@@ -721,11 +812,15 @@ export class StandaloneRecovery {
     return entry.waiters.size ? Math.max(1, latest - this.clock.now()) : undefined;
   }
 
-  async close(sessionId?: string): Promise<void> {
+  /**
+   * Ends the verifications of [sessionId] (all of them without it): the context closes when the runner stops or
+   * reloads the source ([reason] `RUNNER_STOPPED`), or the session changes identity (`CANCELLED`).
+   */
+  async close(sessionId?: string, reason: InterventionEndReason = 'RUNNER_STOPPED'): Promise<void> {
     const entries = [...this.entries.values()].filter((entry) => !sessionId || entry.session.id === sessionId);
 
     for (const entry of entries) {
-      entry.controller.abort(new SourceError('CANCELLED', 'Recovery context was closed'));
+      this.end(entry, reason, new SourceError('CANCELLED', 'Recovery context was closed'));
     }
 
     await Promise.all(entries.map((entry) => entry.done));

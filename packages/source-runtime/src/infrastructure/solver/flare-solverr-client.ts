@@ -105,6 +105,8 @@ export class FlareSolverrClient implements SolverClient {
     return {
       generation,
       userAgent: data.solution.userAgent,
+      // FlareSolverr answers `ok` whether or not the page challenged it; only a solved challenge leaves `cf_clearance`.
+      challenge: data.solution.cookies.some((cookie) => cookie?.name === 'cf_clearance'),
       cookies: data.solution.cookies.map((cookie) => solverCookieInput(cookie, request.url)),
       networkKey: this.options.networkKey,
       ...(identity.proxy ? { proxy: identity.proxy } : {}),

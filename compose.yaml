@@ -38,12 +38,13 @@ services:
     tmpfs:
       # `exec`: the SQLite driver loads its native library from /tmp.
       - /tmp:mode=1777,size=512m,exec
-    depends_on:
-      - flaresolverr
 
-  # Solves Cloudflare-style checks. Set http://flaresolverr:8191 in Server settings > Runner.
+  # Optional: tries to solve Cloudflare-style checks before asking a person. Off unless the
+  # `flaresolverr` profile is on (COMPOSE_PROFILES=flaresolverr in .env); then set
+  # http://flaresolverr:8191 in Server settings > Runner. See docs/configuration.md.
   flaresolverr:
     image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+    profiles: [flaresolverr]
     restart: unless-stopped
     environment:
       LOG_LEVEL: warning

@@ -9,8 +9,8 @@ import app.mangahappiness.domain.models.runner.RunnerVersionRange
 /**
  * Which published runner releases this backend may use. A release is offered only inside the
  * [supported] range the backend declares; it is eligible only when it shares a contract level with
- * the backend, the image's Node and Chromium satisfy its engines and it supports the manifest
- * version of every installed source.
+ * the backend, the image's Node, Chromium and (when the release declares it) impit satisfy its
+ * engines and it supports the manifest version of every installed source.
  */
 class RunnerReleaseBusinessService(
     val supported: RunnerVersionRange = SUPPORTED_RANGE,
@@ -32,6 +32,11 @@ class RunnerReleaseBusinessService(
         }
         if (!manifest.chromium.contains(engines.chromium)) {
             return RunnerIneligibility(RunnerIneligibility.CHROMIUM, required = manifest.chromium.text)
+        }
+        manifest.impit?.let { range ->
+            if (engines.impit?.let(range::contains) != true) {
+                return RunnerIneligibility(RunnerIneligibility.IMPIT, required = range.text)
+            }
         }
         installed
             .sortedBy { it.sourceId }

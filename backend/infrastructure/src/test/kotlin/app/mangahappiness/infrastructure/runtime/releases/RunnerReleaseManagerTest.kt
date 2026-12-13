@@ -57,6 +57,7 @@ class RunnerReleaseManagerTest {
         assetHosts: Set<String> = emptySet(),
         key: String? = origin.publicKeyPem(),
         chromium: String = "143.0.7499.4",
+        impit: String? = "0.14.10",
         repository: String = ReleaseOrigin.REPOSITORY,
         contractLevels: List<String> = listOf("1.0"),
     ): RunnerReleaseManager {
@@ -64,7 +65,11 @@ class RunnerReleaseManagerTest {
         val keyFile = image.resolve("public-key.pem")
         Files.deleteIfExists(keyFile)
         key?.let { Files.writeString(keyFile, it) }
-        Files.writeString(image.resolve("runner-engines.json"), """{"node":"26.13.0","chromium":"$chromium","playwright":"1.58.0"}""")
+        val impitEngine = impit?.let { ""","impit":"$it"""" } ?: ""
+        Files.writeString(
+            image.resolve("runner-engines.json"),
+            """{"node":"26.13.0","chromium":"$chromium","playwright":"1.58.0"$impitEngine}""",
+        )
         Files.writeString(image.resolve("runner-release.json"), """{"version":"1.1.0"}""")
         val configuration =
             RunnerReleaseConfiguration(
@@ -129,6 +134,7 @@ class RunnerReleaseManagerTest {
         )
         assertEquals(RunnerLaunch.PRODUCTION.command.dropLast(1), start.launch.command.dropLast(1), "the same launcher and Node")
         assertEquals("file:///opt/manga/node_modules/playwright/index.mjs", start.environment[RunnerEnvironment.PLAYWRIGHT_ENTRY])
+        assertEquals("file:///opt/manga/node_modules/impit/index.wrapper.js", start.environment[RunnerEnvironment.IMPIT_ENTRY])
 
         manager.returnToBundled()
         assertNull(manager.next().release)
@@ -233,6 +239,39 @@ class RunnerReleaseManagerTest {
             RunnerReleaseFailure.NOT_ELIGIBLE,
             assertThrows(RunnerReleaseFailure::class.java) { manager.install("1.4.0") }.code,
         )
+    }
+
+    @Test
+    fun `a release is eligible only when the image's impit is inside its declared range`() {
+        origin.publish("1.2.0", impit = ">=0.14.10 <0.15.0")
+        origin.publish("1.3.0", impit = ">=0.15.0 <0.16.0")
+        origin.publish("1.4.0", impit = ">=0.14.11 <0.15.0")
+        val overview = manager.check()
+        val needs = overview.offers.associate { it.version to it.ineligibility }
+        assertNull(needs.getValue("1.2.0"))
+        assertEquals(RunnerIneligibility.IMPIT, needs.getValue("1.3.0")?.code)
+        assertEquals(">=0.15.0 <0.16.0", needs.getValue("1.3.0")?.required)
+        assertEquals(RunnerIneligibility.IMPIT, needs.getValue("1.4.0")?.code)
+        assertEquals("1.2.0", overview.update?.version)
+    }
+
+    @Test
+    fun `a release without an impit range stays eligible, and one with it needs an image that has impit`() {
+        manager.close()
+        manager = manager(impit = null)
+        origin.publish("1.2.0")
+        origin.publish("1.3.0", impit = ">=0.14.10 <0.15.0")
+        val overview = manager.check()
+        val needs = overview.offers.associate { it.version to it.ineligibility }
+        assertNull(needs.getValue("1.2.0"), "a release older than the impit client declares no range")
+        assertEquals(RunnerIneligibility.IMPIT, needs.getValue("1.3.0")?.code)
+        assertEquals("1.2.0", overview.update?.version)
+    }
+
+    @Test
+    fun `a release with an unreadable impit range is ignored as an invalid manifest`() {
+        origin.publish("1.2.0", impit = "latest")
+        assertTrue(manager.check().offers.none { it.version == "1.2.0" })
     }
 
     @Test

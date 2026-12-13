@@ -13,4 +13,9 @@ data class Intervention(
     val sourceRevision: String? = null,
     /** When the runner gives up waiting for this intervention; known only from the live runner state. */
     val expiresAt: Long? = null,
+    /**
+     * Why it ended, once its state is terminal: `RESOLVED`, `EXPIRED`, `NO_LONGER_NEEDED`, `CANCELLED`,
+     * `BROWSER_LOST`, `BROWSER_FAILED`, `SERVER_BLOCKED` or `RUNNER_STOPPED`.
+     */
+    val endReason: String? = null,
 )

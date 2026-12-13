@@ -48,6 +48,8 @@ data class ApiError(
     val message: String? = null,
     /** Seconds before another sign-in attempt is evaluated, for `TOO_MANY_ATTEMPTS`. */
     val retryAfterSeconds: Long? = null,
+    /** For `SERVER_BLOCKED`: when the source's pause of verifications ends (epoch milliseconds). */
+    val pausedUntil: Long? = null,
 )
 
 /** Cache-Control values the API answers with. */

@@ -243,9 +243,11 @@ private data class ReaderVerificationView(
     val verificationId: String,
     val state: String,
     val expiresAt: Long?,
+    /** Why the verification ended, once its state is terminal. */
+    val endReason: String?,
 ) {
     companion object {
-        fun of(value: ReaderVerification) = ReaderVerificationView(value.id, value.state, value.expiresAt)
+        fun of(value: ReaderVerification) = ReaderVerificationView(value.id, value.state, value.expiresAt, value.endReason)
     }
 }
 

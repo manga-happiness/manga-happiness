@@ -11,7 +11,9 @@ import {
   isSourceBlock,
   SessionManager,
   InMemorySessionStore,
+  StandaloneRecovery,
 } from '../../index.js';
+import type { BrowserController, RuntimeBrowser } from '../../index.js';
 
 describe('challenge classification', () => {
   it('recognizes explicit and HTML Cloudflare evidence without treating every 403 as a challenge', async () => {
@@ -43,7 +45,8 @@ describe('challenge classification', () => {
 describe('bounded FlareSolverr recovery', () => {
   let server: Server;
   let endpoint: string;
-  let mode: 'ok' | 'unavailable' | 'hang' | 'mismatch';
+  /** `clear`: FlareSolverr opened the page without meeting a challenge, so its solution has no `cf_clearance`. */
+  let mode: 'ok' | 'unavailable' | 'hang' | 'mismatch' | 'clear';
   let calls: number;
   let payload: Record<string, unknown>;
   const scope = { sourceId: 'test.solver', accountId: 'default', networkKey: 'same-egress' };
@@ -89,7 +92,7 @@ describe('bounded FlareSolverr recovery', () => {
             userAgent: mode === 'mismatch' ? 'Different/2' : 'Configured/1',
             cookies: [
               {
-                name: 'cf_clearance',
+                name: mode === 'clear' ? 'session' : 'cf_clearance',
                 value: 'controlled-clearance',
                 domain: 'source.test',
                 path: '/',
@@ -118,7 +121,7 @@ describe('bounded FlareSolverr recovery', () => {
     const request = { interventionId: 'one-intervention', url: 'https://source.test/reader' };
     const results = await Promise.all(Array.from({ length: 10 }, () => recovery.tryOnce(session, request)));
 
-    expect(results.every((result) => result.state === 'VALIDATION_REQUIRED')).toBe(true);
+    expect(results.every((result) => result.state === 'VALIDATION_REQUIRED' && result.challenge === true)).toBe(true);
     expect(calls).toBe(1);
     expect(payload).toMatchObject({
       cmd: 'request.get',
@@ -206,9 +209,85 @@ describe('bounded FlareSolverr recovery', () => {
 
     expect(await recovery.tryOnce(session, { interventionId: 'updated-solver', url: 'https://source.test' })).toEqual({
       state: 'VALIDATION_REQUIRED',
+      challenge: true,
     });
     expect(session.identity).toMatchObject({ userAgent: 'Different/2', policy: 'allow-joint-update' });
     expect(session.generation).toBe(generation + 1);
     expect(session.cookieHeader('https://source.test')).toBe('cf_clearance=controlled-clearance');
   });
+
+  it('ends a verification when FlareSolverr meets no challenge and its cookies stay challenged, opening no browser', async () => {
+    mode = 'clear';
+    const browser = new CountedBrowsers();
+    const session = await new SessionManager(new InMemorySessionStore()).open(scope, {
+      identity: { userAgent: 'Configured/1', policy: 'allow-joint-update' },
+    });
+    const recovery = new StandaloneRecovery(
+      browser,
+      new AutomaticRecovery(new FlareSolverrClient({ endpoint, networkKey: scope.networkKey, timeoutMs: 1000 })),
+      { pollIntervalMs: 5, timeoutMs: 60000 },
+    );
+
+    await expect(recovery.recover(session, challenge, stillChallenged)).rejects.toMatchObject({ code: 'SERVER_BLOCKED' });
+    expect(recovery.snapshot().map(({ state, endReason }) => ({ state, endReason }))).toEqual([
+      { state: 'CANCELLED', endReason: 'SERVER_BLOCKED' },
+    ]);
+    expect(browser.opens).toBe(0);
+    expect(calls).toBe(1);
+    await recovery.close();
+  });
+
+  it('follows the usual course when FlareSolverr met a challenge and its cookies still fail', async () => {
+    const browser = new CountedBrowsers();
+    const session = await new SessionManager(new InMemorySessionStore()).open(scope, {
+      identity: { userAgent: 'Configured/1', policy: 'allow-joint-update' },
+    });
+    const recovery = new StandaloneRecovery(
+      browser,
+      new AutomaticRecovery(new FlareSolverrClient({ endpoint, networkKey: scope.networkKey, timeoutMs: 1000 })),
+      { pollIntervalMs: 5, timeoutMs: 100 },
+    );
+
+    await expect(recovery.recover(session, challenge, stillChallenged)).rejects.toMatchObject({ code: 'INTERVENTION_EXPIRED' });
+    expect(browser.opens).toBe(1);
+    expect(recovery.snapshot()[0]).toMatchObject({ state: 'EXPIRED', endReason: 'EXPIRED' });
+    await recovery.close();
+  });
 });
+
+const challenge = new SourceError('CHALLENGE', 'Controlled block', { url: 'https://source.test/api' });
+const stillChallenged = async () => {
+  throw challenge;
+};
+
+/** A browser that only counts openings; its page always shows a challenge, so a person stays in charge. */
+class CountedBrowsers implements BrowserController {
+  opens = 0;
+
+  async open(session: { id: string; generation: number }): Promise<RuntimeBrowser> {
+    this.opens++;
+    let closed = false;
+
+    return {
+      sessionId: session.id,
+      generation: session.generation,
+      get closed() {
+        return closed;
+      },
+      page: {
+        async goto() {},
+        observeResources: () => () => {},
+        async imageUrls() {
+          return [];
+        },
+      },
+      cookies: async () => [],
+      showsChallenge: async () => true,
+      syncCookies: async () => {},
+      onLost: () => () => {},
+      close: async () => {
+        closed = true;
+      },
+    };
+  }
+}

@@ -8,4 +8,6 @@ data class SourceWork(
     val interventionId: String? = null,
     val errorCode: String? = null,
     val retryable: Boolean = false,
+    /** For `SERVER_BLOCKED`: when the source's pause of verifications ends (epoch milliseconds). */
+    val pausedUntil: Long? = null,
 )

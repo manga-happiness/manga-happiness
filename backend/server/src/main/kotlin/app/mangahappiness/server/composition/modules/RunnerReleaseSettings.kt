@@ -26,6 +26,7 @@ object RunnerReleaseSettings {
             engines = Path.of(settings.string("manga.runner-releases.engines", defaults.engines.toString())),
             bundledManifest = Path.of(settings.string("manga.runner-releases.bundled-manifest", defaults.bundledManifest.toString())),
             playwrightEntry = settings.string("manga.runner-releases.playwright-entry", defaults.playwrightEntry),
+            impitEntry = settings.string("manga.runner-releases.impit-entry", defaults.impitEntry),
             allowHttp = settings.boolean("manga.runner-releases.allow-http", false),
         )
     }

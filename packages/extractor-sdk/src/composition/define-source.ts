@@ -70,9 +70,12 @@ export function defineSource(manifest: SourceManifest, create: (context: SourceC
           throw new SourceError('INVALID_ARGUMENT', 'Cover URL is invalid');
         }
 
+        // As the work's page shows its cover.
         const response = await context.http.request({
           url: url.href,
-          headers: { Referer: manga.url, Accept: 'image/avif,image/webp,image/*' },
+          headers: { Referer: manga.url },
+          destination: 'image',
+          initiator: manga.url,
           ...(opts.signal ? { signal: opts.signal } : {}),
         });
 

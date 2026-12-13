@@ -228,6 +228,7 @@ class RunnerConnection internal constructor(
                         text(error, "code"),
                         (error["retryable"] as? JsonPrimitive)?.booleanOrNull ?: false,
                         httpStatus = (error["httpStatus"] as? JsonPrimitive)?.longOrNull?.toInt(),
+                        pausedUntil = (error["pausedUntil"] as? JsonPrimitive)?.longOrNull,
                     ),
                 )
             }

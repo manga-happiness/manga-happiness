@@ -4,4 +4,6 @@ export interface PublicFailure {
   message: string;
   retryable: boolean;
   httpStatus?: number;
+  /** For `SERVER_BLOCKED`: when the source's pause of verifications ends (epoch milliseconds). */
+  pausedUntil?: number;
 }

@@ -16,7 +16,9 @@
   <section class="panel intervention">
     <div class="intervention-symbol" aria-hidden="true"><svg lucideShieldAlert></svg></div>
     <div>
-      <span class="status" [class.waiting]="item.state === 'WAITING_FOR_HUMAN'">{{ label(item.state) | translate }}</span>
+      <span class="status" [class.waiting]="item.state === 'WAITING_FOR_HUMAN'">{{
+        (ended(item) ? endLabel(item.endReason, item.state) : label(item.state)) | translate
+      }}</span>
       <h2>{{ availability.sourceName(item.sourceId) }}</h2>
       @if (item.browserAvailable && (item.state === 'WAITING_FOR_HUMAN' || item.state === 'VALIDATING')) {
         <p>
@@ -38,7 +40,7 @@
         </p>
       } @else {
         <p>
-          {{ 'interventions.text09' | translate }}
+          {{ endText(item.endReason) | translate }}
         </p>
         <a class="inline-flex items-center gap-1 inline-link" routerLink="/downloads">
           {{ 'interventions.text10' | translate }}

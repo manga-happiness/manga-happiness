@@ -71,7 +71,7 @@ directory.
 
 ## TypeScript, UI and browser libraries
 
-The production npm inventory currently contains 37 entries. Principal components:
+The production npm inventory currently contains 39 entries on Linux. Principal components:
 
 | Components                        | Version       | Terms                                                        |
 | --------------------------------- | ------------- | ------------------------------------------------------------ |
@@ -86,6 +86,7 @@ The production npm inventory currently contains 37 entries. Principal components
 | ws                                | 8.23.0        | MIT                                                          |
 | tough-cookie                      | 6.1.0         | BSD-3-Clause                                                 |
 | undici                            | 8.13.1        | MIT                                                          |
+| impit (and its platform binary)   | 0.14.10       | Apache-2.0, Apify; see the impit section below               |
 | parse5                            | 8.1.1         | MIT                                                          |
 | entities                          | 9.0.0         | BSD-2-Clause                                                 |
 | ultrahtml                         | 1.7.0         | MIT, Nate Moore; license retained in the npm inventory       |
@@ -189,6 +190,20 @@ or applicable source offer under those packages' terms; retain the captured sour
 package/version inventory and obtain sources from the Debian or Ubuntu
 repositories matching the build. These platform source archives are not represented as bundled
 by the application notice script.
+
+## impit
+
+The source runtime sends source traffic through impit 0.14.10
+(<https://github.com/apify/impit/tree/js-0.14.10>), a native Node.js addon under the
+Apache License 2.0. Copyright 2018 Apify Technologies s.r.o. The npm packages do not
+ship the license text, so its upstream `LICENSE.md` of that release is included in
+`LICENSES/Impit-Apache-2.0.txt`, copied for `impit` and its platform package by the
+packaging script and placed as `LICENSE.md` in both package folders of the images. It is unmodified. Its binary statically links Rust crates published
+under MIT, Apache-2.0, ISC and BSD-style terms (among them reqwest, hyper, h2 and
+rustls, the last three as Apify forks), as distributed by the impit project. The
+images copy `impit` and the binary package of their architecture (`impit-linux-x64-gnu` or
+`impit-linux-arm64-gnu`) to `/opt/manga/node_modules`, outside the runner bundle, and runner
+releases use that copy.
 
 ## JMustache
 

@@ -19,10 +19,10 @@ type Deferred<T> = { resolve: (value: T) => void; reject: (error: Error) => void
  * processes that only the backend reaches, so every request and event goes through it.
  */
 export class BackendRelay {
-  private solves = new Map<string, Deferred<{ userAgent: string; delivery: string }>>();
+  private solves = new Map<string, Deferred<{ userAgent: string; delivery: string; challenge?: boolean }>>();
   private opening = new Map<string, Deferred<void>>();
   private browsers = new Map<string, RelayedBrowserEvents>();
-  private calls = new Map<string, Deferred<{ urls?: string[]; delivery?: string }>>();
+  private calls = new Map<string, Deferred<{ urls?: string[]; delivery?: string; challenge?: boolean }>>();
 
   constructor(private readonly send: (message: RunnerUpMessage) => void) {}
 
@@ -40,7 +40,7 @@ export class BackendRelay {
       seed?: string;
     },
     signal?: AbortSignal,
-  ): Promise<{ userAgent: string; delivery: string }> {
+  ): Promise<{ userAgent: string; delivery: string; challenge?: boolean }> {
     const id = randomUUID();
 
     return this.pending(
@@ -78,7 +78,7 @@ export class BackendRelay {
     return browser;
   }
 
-  call(browser: string, request: BrowserCall, signal?: AbortSignal): Promise<{ urls?: string[]; delivery?: string }> {
+  call(browser: string, request: BrowserCall, signal?: AbortSignal): Promise<{ urls?: string[]; delivery?: string; challenge?: boolean }> {
     const call = randomUUID();
 
     return this.pending(this.calls, call, signal, () => this.send({ t: 'browser-call', call, browser, request }));
@@ -98,7 +98,13 @@ export class BackendRelay {
   receive(message: RunnerDownMessage): boolean {
     switch (message.t) {
       case 'solver-granted':
-        this.settle(this.solves, message.request, (call) => call.resolve({ userAgent: message.userAgent, delivery: message.delivery }));
+        this.settle(this.solves, message.request, (call) =>
+          call.resolve({
+            userAgent: message.userAgent,
+            delivery: message.delivery,
+            ...(message.challenge !== undefined ? { challenge: message.challenge } : {}),
+          }),
+        );
 
         return true;
       case 'solver-failed':

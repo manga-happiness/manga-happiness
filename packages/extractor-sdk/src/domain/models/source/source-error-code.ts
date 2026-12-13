@@ -25,4 +25,9 @@ export type SourceErrorCode =
   | 'INTERVENTION_EXPIRED'
   | 'BROWSER_LOST'
   | 'CHALLENGE_SOLVER_TIMEOUT'
+  /**
+   * The site lets a browser in without a challenge but keeps challenging the server's requests, so solving a
+   * verification does not help; retryable, with `pausedUntil` while the source pauses its verifications.
+   */
+  | 'SERVER_BLOCKED'
   | 'CANCELLED';

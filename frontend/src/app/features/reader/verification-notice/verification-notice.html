@@ -25,6 +25,9 @@
         }
         @default {
           <p class="mt-2">{{ 'reader.verification.ended' | translate }}</p>
+          @if (current()?.endReason; as reason) {
+            <p class="mt-2">{{ endText(reason) | translate }}</p>
+          }
           <button type="button" class="button primary mt-4" (click)="tryAgain()">{{ 'reader.verification.retry' | translate }}</button>
         }
       }

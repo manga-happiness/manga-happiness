@@ -73,6 +73,8 @@ export interface ReaderVerification {
   verificationId: string;
   state: string;
   expiresAt: number | null;
+  /** Why the verification ended, once its state is terminal. */
+  endReason?: string | null;
 }
 
 /** Body of a reader error: `CHAPTER_UNAVAILABLE` (with a reason), `READING_EXPIRED`, `VERIFICATION_REQUIRED`... */

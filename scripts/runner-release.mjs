@@ -5,8 +5,9 @@
 //   node scripts/runner-release.mjs build --out <dir> [--version x.y.z] [--key <pkcs8.pem>]
 //   node scripts/runner-release.mjs verify --dir <dir> --public-key <spki.pem>
 //
-// Playwright is not bundled: the image provides it together with its Chromium, and releases
-// declare the Chromium and Node they need in `engines`.
+// Playwright and impit are not bundled: the image provides them (Playwright with its Chromium, impit with
+// the native binary of its architecture), and releases declare the Chromium, impit and Node they need in
+// `engines`.
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -30,6 +31,14 @@ function chromium() {
   const browsers = JSON.parse(readFileSync(resolve(root, 'node_modules/playwright-core/browsers.json'), 'utf8')).browsers;
 
   return browsers.find((browser) => browser.name === 'chromium').browserVersion.split('.')[0];
+}
+
+/** The impit versions a release accepts: those of the installed minor, whose profiles and API it was built for. */
+function impit() {
+  const version = JSON.parse(readFileSync(resolve(root, 'node_modules/impit/package.json'), 'utf8')).version;
+  const [major, minor] = version.split('.').map(Number);
+
+  return `>=${version} <${major}.${minor + 1}.0`;
 }
 
 /** Name, version, license and license texts of every node_modules package in a metafile. */
@@ -137,7 +146,7 @@ export async function buildRelease({ out, version, key }) {
     ...common,
     entryPoints: entries,
     outdir: 'runner',
-    external: ['@manga-happiness/extractor-sdk', 'playwright'],
+    external: ['@manga-happiness/extractor-sdk', 'playwright', 'impit'],
   });
   const sdkBuild = await build({
     ...common,
@@ -179,7 +188,7 @@ export async function buildRelease({ out, version, key }) {
   const release = {
     version,
     ...(await capabilities()),
-    engines: { node: `>=${node}`, chromium: `>=${chromium()}` },
+    engines: { node: `>=${node}`, chromium: `>=${chromium()}`, impit: impit() },
     archive: `runner-${version}.tar.gz`,
     sha256: createHash('sha256').update(archive).digest('hex'),
     bytes: archive.byteLength,

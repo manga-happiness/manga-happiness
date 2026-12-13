@@ -42,6 +42,7 @@ export class RelaySolverClient implements SolverClient {
       ...(identity.proxy ? { proxy: identity.proxy } : {}),
       networkKey: session.scope.networkKey,
       cookies: await this.deliveries.take(granted.delivery),
+      ...(granted.challenge !== undefined ? { challenge: granted.challenge } : {}),
     };
   }
 }

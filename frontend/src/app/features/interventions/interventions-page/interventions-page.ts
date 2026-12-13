@@ -12,7 +12,10 @@ import { applicationUrl } from '../../../core/api/application-url.js';
 import type { Intervention } from '../../../core/api/runtime.models.js';
 import { RuntimeStatus } from '../../../core/runtime-status/runtime-status.js';
 import { SourceAvailability } from '../../../core/source-availability/source-availability.js';
+import { interventionEndLabel, interventionEndText } from '../../../shared/presentation/intervention-end.js';
 import { statusLabel } from '../../../shared/presentation/status-label.js';
+
+const ENDED = new Set(['RESOLVED', 'EXPIRED', 'CANCELLED', 'BROWSER_LOST']);
 
 /** Pending interventions; `/interventions/:id` follows the current route parameter. */
 @Component({
@@ -37,6 +40,9 @@ export class InterventionsPage {
   protected readonly runtime = inject(RuntimeStatus);
   protected readonly availability = inject(SourceAvailability);
   protected readonly label = statusLabel;
+  protected readonly endLabel = interventionEndLabel;
+  protected readonly endText = interventionEndText;
+  protected readonly ended = (item: Intervention) => ENDED.has(item.state);
   protected readonly selectedId = toSignal(inject(ActivatedRoute).paramMap.pipe(map((params) => params.get('id'))), { initialValue: null });
   protected readonly error = signal('');
   protected readonly busy = signal('');

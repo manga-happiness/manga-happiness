@@ -297,11 +297,24 @@ describe('runner over the worker pool', () => {
 
       expect(Buffer.concat(images.get('relayed')!).byteLength).toBe(IMAGE_BYTES);
       // Validation reads only the first chunks; the rest goes straight from the main thread.
-      expect(relayed).toBeLessThan(4);
+      expect(relayed, 'chunks read by the worker to validate a relayed image').toBeLessThan(4);
       await runner.submit(image('transformed', 'transformed'));
       await expect.poll(() => operation('transformed')?.operation.state).toBe('STREAMED');
       expect(Buffer.concat(images.get('transformed')!).byteLength).toBe(IMAGE_BYTES);
-      expect(runner.diagnostics().bodyChunksToWorkers - relayed).toBeGreaterThan(10);
+      expect(runner.diagnostics().bodyChunksToWorkers - relayed, 'chunks of a transformed image through the worker').toBeGreaterThan(10);
+    } finally {
+      await runner.close();
+    }
+  });
+  it('carries the declared destination of a source request through the worker bridge', async () => {
+    const { runner, load, operation } = await fixtureRunner(server);
+
+    try {
+      await load();
+      await runner.submit(search('intent', 'navigate'));
+      await expect.poll(() => operation('intent')?.operation.state).toBe('SUCCEEDED');
+      // The Chrome-like client sends the navigation metadata the transport built from the destination.
+      expect(server.fetchModes.at(-1)).toBe('navigate');
     } finally {
       await runner.close();
     }

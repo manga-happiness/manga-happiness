@@ -15,7 +15,10 @@ export async function fetchImage(
 ): Promise<ImageResponse> {
   options.signal?.throwIfAborted();
   const resolved = await resolve(page, options);
+  // The chapter page shows the image, as in a browser.
   const response = await context.http.request({
+    destination: 'image',
+    initiator: page.url,
     ...resolved,
     ...(options.signal ? { signal: options.signal } : {}),
   });

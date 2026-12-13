@@ -9,4 +9,6 @@ data class InterventionView(
     val revision: Long,
     val updatedAt: Long,
     val browserAvailable: Boolean,
+    /** Why it ended, once its state is terminal. */
+    val endReason: String? = null,
 )

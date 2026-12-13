@@ -21,6 +21,7 @@ const required = [
   'LICENSES/Karacteristics-MIT.txt',
   'LICENSES/KotlinCodepoints-MIT.txt',
   'LICENSES/DoistxNormalize-MIT.txt',
+  'LICENSES/Impit-Apache-2.0.txt',
 ];
 
 for (const file of required) {
@@ -71,6 +72,13 @@ for (const [location, entry] of Object.entries(lock.packages)) {
   if (files.length === 0 && manifest.name.startsWith('@esbuild/')) {
     licenseDirectory = resolve(root, 'node_modules/esbuild');
     files = (await readdir(licenseDirectory)).filter((name) => /^licen[cs]e/i.test(name));
+  }
+
+  // impit and its per-platform binary packages declare Apache-2.0 without shipping the text; the
+  // upstream LICENSE.md of the same release is pinned in `LICENSES/`.
+  if (files.length === 0 && (manifest.name === 'impit' || manifest.name.startsWith('impit-'))) {
+    licenseDirectory = resolve(root, 'LICENSES');
+    files = ['Impit-Apache-2.0.txt'];
   }
 
   if (files.length === 0) {

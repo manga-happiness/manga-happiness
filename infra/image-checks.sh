@@ -66,6 +66,17 @@ run "$image" sh -c 'MANGA_RUNTIME_DIRECTORY=/tmp/runner timeout 60 node /opt/man
 grep -a -q '"t":"hello"' "$work/hello" || { echo "the bundled runner did not send its hello" >&2; exit 1; }
 echo "the bundled runner starts and sends its hello"
 
+# The runner user loads impit, the network client of sources, in the version the image declares.
+run "$image" sh -c 'MANGA_RUNTIME_DIRECTORY=/var/lib/manga-runtime /usr/local/bin/manga-runner-launcher /usr/bin/node -e "
+const { Impit } = require(\"/opt/manga/node_modules/impit\");
+new Impit({ browser: \"chrome157\", followRedirects: false, timeout: null });
+const engines = require(\"/opt/manga/runner-engines.json\");
+const version = require(\"/opt/manga/node_modules/impit/package.json\").version;
+console.log(JSON.stringify({ uid: process.getuid(), loaded: version === engines.impit, version }));
+"' > "$work/impit"
+grep -q '"uid":10002,"loaded":true' "$work/impit" || { echo "the runner user did not load impit: $(cat "$work/impit")" >&2; exit 1; }
+echo "the runner user loads impit $(sed 's/.*"version":"\([^"]*\)".*/\1/' "$work/impit")"
+
 # The runner isolation, with the default owner and with a custom owner and umask.
 run "$image" sh /app/infra/isolation-check.sh
 run -e MANGA_PUID=1000 -e MANGA_PGID=1000 -e MANGA_UMASK=002 "$image" sh /app/infra/isolation-check.sh

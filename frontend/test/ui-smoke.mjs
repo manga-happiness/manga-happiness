@@ -417,6 +417,25 @@ try {
   await page.reload();
   await page.getByRole('heading', { name: 'Configurações do servidor', exact: true }).waitFor();
   assert.equal(await solverLimit.inputValue(), '2');
+  // FlareSolverr is optional: the page says what changes without it, and an empty address saves.
+  const flareSolverr = page.getByLabel('Endereço do FlareSolverr (opcional)');
+
+  await page.getByText('Sem endereço, as verificações vão direto para uma pessoa em Verificações', { exact: false }).waitFor();
+  const saveRunner = async () => {
+    const [response] = await Promise.all([
+      page.waitForResponse((answer) => answer.request().method() === 'PUT' && answer.url().includes('/api/settings/')),
+      saveSolver.click(),
+    ]);
+
+    assert.equal(response.status(), 200);
+  };
+
+  await flareSolverr.fill('http://flaresolverr:8191');
+  await saveRunner();
+  assert.equal((await (await api(`/api/settings/runner`)).json()).flareSolverrUrl, 'http://flaresolverr:8191');
+  await flareSolverr.fill('');
+  await saveRunner();
+  assert.equal((await (await api(`/api/settings/runner`)).json()).flareSolverrUrl, null);
   await page.getByRole('button', { name: 'Reiniciar runner', exact: true }).click();
   const restart = page.getByRole('alertdialog', { name: 'Reiniciar o runner?' });
 

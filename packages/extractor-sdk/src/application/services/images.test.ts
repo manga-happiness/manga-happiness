@@ -20,7 +20,12 @@ describe('streaming source image acquisition', () => {
     const server = createServer((request, response) => {
       observed = request.url!;
 
-      if (request.headers.referer !== 'https://reader.test/chapter' || request.headers.cookie !== 'reader=verified') {
+      // An image from another origin carries only the origin of the page, as in a browser.
+      if (
+        request.headers.referer !== 'http://reader.test/' ||
+        request.headers.cookie !== 'reader=verified' ||
+        request.headers['sec-fetch-dest'] !== 'image'
+      ) {
         response.writeHead(403);
         response.end();
 
@@ -46,7 +51,7 @@ describe('streaming source image acquisition', () => {
 
         return {
           url: `${base}/image?fresh=${resolved}`,
-          headers: { Referer: 'https://reader.test/chapter' },
+          headers: { Referer: 'http://reader.test/chapter' },
         };
       });
 

@@ -5,6 +5,8 @@ export type { BrowserRequest } from './application/ports/browser-request.js';
 export type { Clock } from './application/ports/clock.js';
 export type { HttpPolicies } from './application/ports/http-policies.js';
 export type { HttpTransport } from './application/ports/http-transport.js';
+export type { HttpWire } from './application/ports/http-wire.js';
+export type { HttpWireRequest } from './application/models/http-wire-request.js';
 export type { RecoveryCapability } from './application/ports/recovery-capability.js';
 export type { SourceContext } from './application/ports/source-context.js';
 export type { SourceLogger } from './application/ports/source-logger.js';
@@ -25,7 +27,7 @@ export { defineSource } from './composition/define-source.js';
 export type { BrowserObservation } from './domain/models/browser/browser-observation.js';
 export type { BrowserResponseFilter } from './domain/models/browser/browser-response-filter.js';
 export type { BrowserResponseObservation } from './domain/models/browser/browser-response-observation.js';
-export { inspectChallenge } from './domain/services/challenges.js';
+export { inspectChallenge, isChallengeInterstitial } from './domain/services/challenges.js';
 export {
   compareSourceVersions,
   isNativeAddonPath,
@@ -53,6 +55,7 @@ export type { SourceRepositoryIndex } from './domain/models/distribution/source-
 export { SourceError } from './domain/models/source/source-error.js';
 export { UnsupportedCapabilityError } from './domain/models/source/unsupported-capability-error.js';
 export type { SourceErrorCode } from './domain/models/source/source-error-code.js';
+export type { FetchDestination } from './domain/models/http/fetch-destination.js';
 export type { HttpRequest } from './domain/models/http/http-request.js';
 export type { ImageResponse } from './domain/models/http/image-response.js';
 export { assertJson } from './domain/services/json-values.js';

@@ -10,6 +10,18 @@ export function publicError(error: unknown): PublicFailure {
   if (error instanceof SourceError) {
     const status = typeof error.details.status === 'number' ? error.details.status : undefined;
 
+    // The site refuses the server for now: a later attempt may pass, and the pause says when verifications return.
+    if (error.code === 'SERVER_BLOCKED') {
+      const pausedUntil = error.details.pausedUntil;
+
+      return {
+        code: error.code,
+        message: "The site refuses the server's requests",
+        retryable: true,
+        ...(typeof pausedUntil === 'number' && Number.isSafeInteger(pausedUntil) && pausedUntil >= 0 ? { pausedUntil } : {}),
+      };
+    }
+
     return {
       code: error.code,
       message: 'Source operation failed',

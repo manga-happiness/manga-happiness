@@ -222,6 +222,28 @@ add APK execution, Suwayomi, or automatic source updates.
   gives a source a User-Agent of its own (`fixed`), which its requests and
   challenge browser use and which skips FlareSolverr. No `MangaHappiness`
   User-Agent exists.
+- Source traffic (pages, APIs, images and recovery validations), in the runner and
+  standalone tools, leaves through the `ChromeWire` of `source-runtime`: the native
+  impit client, pinned exactly, with the TLS and HTTP/2 handshake of the browser the
+  session User-Agent claims (the newest impit profile at or below its version, none for
+  a User-Agent of no known browser). `DefaultHttpTransport` keeps cookies, limits,
+  redirects, generations, proxy and challenge detection behind the SDK's `HttpWire`
+  port; the SDK alone keeps Node's `fetch`. The runtime owns the client hints:
+  `sec-ch-ua*` derive from the session User-Agent and replace a source's, and every
+  header an impit profile would add by itself is sent empty, which drops it. The runner
+  loads impit before `hello` and in the manual `search` and `pages`; when it cannot, it
+  logs the expected version, platform, architecture, libc and load error and exits with
+  70, never using another client. The image provides impit and the binary package of
+  its architecture in `/opt/manga/node_modules`, outside the runner bundle, as it does
+  Playwright (`MANGA_IMPIT_ENTRY` for a release); `runner-engines.json` records its
+  version and releases declare `engines.impit` for the installed minor.
+- A source declares what a request is for with `HttpRequest.destination` (`document`,
+  `empty`, `image`) and its page with `initiator`; the SDK transport then owns the
+  fetch metadata (`Sec-Fetch-*`, `Upgrade-Insecure-Requests`, the browser `Accept`,
+  `same-site` by the public suffix list through `tldts`) and sends the `Referer` under
+  `strict-origin-when-cross-origin`. It never guesses a destination: a request without
+  one keeps the source's headers. `fetchImage` and the default `getCover` declare
+  `image`.
 - Never run install scripts, dependency installation or compilation of source
   packages on the server. Sources may bundle pure-JS npm dependencies at publish
   time (with their notices) but get the SDK from the host, and native addons
@@ -276,8 +298,8 @@ add APK execution, Suwayomi, or automatic source updates.
   redirects only to its asset host and sending no credentials. A release is used
   only with a valid SHA-256 and an Ed25519 signature checked against the public
   key in the image, is stored immutably by hash, and is eligible only inside the
-  backend's semver range, for the image's Node and Chromium and for every
-  installed `manifestVersion`; the highest eligible one activates on the next
+  backend's semver range, for the image's Node and Chromium, for its impit when the
+  release declares one, and for every installed `manifestVersion`; the highest eligible one activates on the next
   runner start, three failures before the handshake or crashes in a short period
   roll back and reject it, and the runner bundled in the image is never removed.
   The origin is a build constant (`manga.runner-releases.*`, no environment
@@ -611,6 +633,19 @@ Accounts, keys and outbound traffic:
   or credentials, and log runner unavailability once per transition.
 - Keep FlareSolverr private to Docker. The runner and solver expose no network
   endpoint; the VNC socket of an intervention is reachable only by the backend.
+- FlareSolverr is optional: an empty address sends every verification straight to a
+  person, the example `compose.yaml` starts it only with the `flaresolverr` profile and
+  no service depends on it, and the documentation never makes it a setup step.
+- Every verification ends with an `endReason` the runner publishes with its terminal
+  state (`RESOLVED`, `EXPIRED`, `NO_LONGER_NEEDED`, `CANCELLED`, `BROWSER_LOST`,
+  `BROWSER_FAILED`, `SERVER_BLOCKED`, `RUNNER_STOPPED`; the backend names the end of a
+  generation), and an internal failure never reads as a cancellation. A `CHALLENGE`
+  verification ends with `SERVER_BLOCKED` when FlareSolverr met no challenge and its
+  cookies stay challenged, or when three validations in a row stay challenged while the
+  browser shows neither the Cloudflare interstitial nor a Turnstile widget. The session
+  then pauses its verifications for 20 minutes of the same generation: a `CHALLENGE`
+  fails at once with the retryable `SERVER_BLOCKED` and `pausedUntil`, requests still go
+  to the site, and the API answers 502.
 
 ## Code and tools
 

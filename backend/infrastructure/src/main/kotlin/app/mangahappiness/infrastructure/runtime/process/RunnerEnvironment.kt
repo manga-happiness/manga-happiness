@@ -20,8 +20,11 @@ object RunnerEnvironment {
      */
     const val PLAYWRIGHT_ENTRY = "MANGA_PLAYWRIGHT_ENTRY"
 
+    /** Module URL of the image's impit, the network client of sources, set for a downloaded release likewise. */
+    const val IMPIT_ENTRY = "MANGA_IMPIT_ENTRY"
+
     /** Names a [RunnerStart] may add to the environment. */
-    val START_VARIABLES = setOf(PLAYWRIGHT_ENTRY)
+    val START_VARIABLES = setOf(PLAYWRIGHT_ENTRY, IMPIT_ENTRY)
 
     private const val DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin"
 

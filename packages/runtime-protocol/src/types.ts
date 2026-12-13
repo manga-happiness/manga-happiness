@@ -22,6 +22,21 @@ export const REQUEST_KINDS = [
 ] as const;
 export type RequestKind = (typeof REQUEST_KINDS)[number];
 export const SOLVER_REQUEST_KINDS = ['solve', 'open-browser', 'close-browser', 'browser', 'user-agent'] as const;
+/**
+ * Why a verification ended, published with its terminal state. `NO_LONGER_NEEDED`, `BROWSER_FAILED` and
+ * `SERVER_BLOCKED` end in the `CANCELLED` state; the reason tells them apart.
+ */
+export const INTERVENTION_END_REASONS = [
+  'RESOLVED',
+  'EXPIRED',
+  'NO_LONGER_NEEDED',
+  'CANCELLED',
+  'BROWSER_LOST',
+  'BROWSER_FAILED',
+  'SERVER_BLOCKED',
+  'RUNNER_STOPPED',
+] as const;
+export type InterventionEndReason = (typeof INTERVENTION_END_REASONS)[number];
 export type SolverRequestKind = (typeof SOLVER_REQUEST_KINDS)[number];
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | JsonObject;
@@ -75,6 +90,8 @@ export interface WireError {
   message: string;
   retryable: boolean;
   httpStatus?: number;
+  /** For `SERVER_BLOCKED`: when the source's pause of verifications ends (epoch milliseconds). */
+  pausedUntil?: number;
 }
 export interface OperationSnapshot {
   operationId: string;
@@ -122,6 +139,8 @@ export interface InterventionSnapshot {
   resultAvailable?: boolean;
   sessionValidated?: boolean;
   browserAvailable?: boolean;
+  /** Why the verification ended; present once its state is terminal. */
+  endReason?: InterventionEndReason;
 }
 export interface SourceInfo {
   id: string;
@@ -208,7 +227,9 @@ export type BrowserCall =
       filter: { urlPrefix: string; maxBodyBytes?: number; maxResponses?: number };
     }
   | { action: 'unobserve'; observer: string }
-  | { action: 'cookies' };
+  | { action: 'cookies' }
+  /** Whether the open page shows a challenge: the Cloudflare interstitial or a Turnstile widget. */
+  | { action: 'challenge' };
 export type BrowserObservationMessage =
   | { kind: 'resource'; url: string; resourceType: string }
   | {
@@ -269,10 +290,11 @@ export type RunnerDownMessage =
   | OperationCommand
   | { t: 'cancel' | 'pause' | 'resume'; op: string }
   | RunnerRequest
-  | { t: 'solver-granted'; request: string; userAgent: string; delivery: string }
+  /** `challenge`: whether FlareSolverr met a challenge (its solution carried `cf_clearance`). */
+  | { t: 'solver-granted'; request: string; userAgent: string; delivery: string; challenge?: boolean }
   | { t: 'solver-failed'; request: string; error: WireError }
   | { t: 'browser-opened'; browser: string }
-  | { t: 'browser-result'; call: string; result: { urls?: string[]; delivery?: string } }
+  | { t: 'browser-result'; call: string; result: { urls?: string[]; delivery?: string; challenge?: boolean } }
   | { t: 'browser-error'; call: string; error: WireError }
   | { t: 'browser-observation'; browser: string; observer: string; observation: BrowserObservationMessage; decision?: string }
   | { t: 'browser-closed'; browser: string; delivery: string | null; lost: boolean };

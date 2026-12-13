@@ -62,6 +62,8 @@ data class InterventionViewBody(
     val revision: Long,
     val updatedAt: Long,
     val browserAvailable: Boolean,
+    /** Why it ended, once its state is terminal; the interface explains each value. */
+    val endReason: String?,
 ) {
     companion object {
         fun of(value: InterventionView) =
@@ -74,6 +76,7 @@ data class InterventionViewBody(
                 value.revision,
                 value.updatedAt,
                 value.browserAvailable,
+                value.endReason,
             )
     }
 }

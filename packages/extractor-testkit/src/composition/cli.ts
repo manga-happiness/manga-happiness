@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { createDefaultContext, DefaultHttpTransport, MemorySession, SourceError } from '@manga-happiness/extractor-sdk';
 import type { JsonValue, SessionIdentity, SourceContext } from '@manga-happiness/extractor-sdk';
-import { createStandaloneContextFromFile } from '@manga-happiness/source-runtime';
+import { createStandaloneContextFromFile, loadChromeWire } from '@manga-happiness/source-runtime';
 import { invokeSource } from './invoke-source.js';
 import { loadSource } from '../infrastructure/modules/load-source.js';
 
@@ -67,7 +67,7 @@ try {
         await session.mergeCookies(cookie.url, [cookie.cookie], session.generation);
       }
 
-      const http = new DefaultHttpTransport({ session });
+      const http = new DefaultHttpTransport({ session, wire: await loadChromeWire() });
 
       context = createDefaultContext({ http, preferences });
       close = () => http.close();

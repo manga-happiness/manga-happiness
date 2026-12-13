@@ -12,6 +12,8 @@
     "definitions": "value",
     "Direction": "type",
     "FRAME_MAX_BYTES": "value",
+    "INTERVENTION_END_REASONS": "value",
+    "InterventionEndReason": "type",
     "InterventionSnapshot": "type",
     "JsonObject": "type",
     "JsonValue": "type",

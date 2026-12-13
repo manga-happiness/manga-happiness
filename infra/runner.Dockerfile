@@ -20,7 +20,10 @@ RUN npm install --global npm@12.2.2 && npm ci \
     && node scripts/runner-release.mjs build --out /app/runner-release \
     && mkdir -p /opt/manga/node_modules \
     && tar -xzf /app/runner-release/runner-*.tar.gz -C /opt/manga \
-    && cp -a node_modules/playwright node_modules/playwright-core /opt/manga/node_modules/
+    && cp -a node_modules/playwright node_modules/playwright-core /opt/manga/node_modules/ \
+    && cp -a node_modules/impit node_modules/impit-linux-*-gnu /opt/manga/node_modules/ \
+    && for package in /opt/manga/node_modules/impit /opt/manga/node_modules/impit-linux-*-gnu; do \
+         cp LICENSES/Impit-Apache-2.0.txt "$package/LICENSE.md"; done
 
 FROM node:26.13.0-bookworm-slim
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/manga/ms-playwright \

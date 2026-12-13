@@ -2,8 +2,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { createDefaultContext, SourceError } from '@manga-happiness/extractor-sdk';
-import { createEphemeralStandaloneContextFromFile, createStandaloneContextFromFile } from '@manga-happiness/source-runtime';
+import { createDefaultContext, DefaultHttpTransport, SourceError } from '@manga-happiness/extractor-sdk';
+import { createEphemeralStandaloneContextFromFile, createStandaloneContextFromFile, loadChromeWire } from '@manga-happiness/source-runtime';
 import { writeImage } from '@manga-happiness/extractor-testkit';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -68,7 +68,7 @@ try {
     ? await (values['keep-session'] ? createStandaloneContextFromFile : createEphemeralStandaloneContextFromFile)(
         resolve(root, values['runtime-config']),
       )
-    : createDefaultContext({ sourceId: values.source });
+    : createDefaultContext({ sourceId: values.source, http: new DefaultHttpTransport({ wire: await loadChromeWire() }) });
   report.sessionMode = context.ephemeral ? 'ephemeral' : values['runtime-config'] ? 'persistent' : 'memory';
   const source = factory(context);
 

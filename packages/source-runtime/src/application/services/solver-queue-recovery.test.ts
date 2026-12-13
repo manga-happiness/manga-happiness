@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineSource, SourceError } from '@manga-happiness/extractor-sdk';
 import type { MangasPage, SourceContext } from '@manga-happiness/extractor-sdk';
 import { createStandaloneContext, SolverQueue } from '../../index.js';
@@ -147,11 +147,11 @@ describe('process-wide challenge solver queue', () => {
     const second = await source('test.second');
     const results = Promise.all([first.search('op-1', { wait: 'interactive' }), second.search('op-2', { wait: 'interactive' })]);
 
+    await vi.waitFor(() => expect(solver.calls).toHaveLength(1));
     await settle();
     expect(solver.calls).toHaveLength(1);
     solver.releaseNext();
-    await settle();
-    expect(solver.calls).toHaveLength(2);
+    await vi.waitFor(() => expect(solver.calls).toHaveLength(2));
     solver.releaseNext();
     await results;
     expect(solver.maxActive).toBe(1);
@@ -163,17 +163,16 @@ describe('process-wide challenge solver queue', () => {
     const search = await source('test.search');
     const all = [running.search('op-running', { wait: 'background' })];
 
-    await settle();
+    await vi.waitFor(() => expect(solver.calls).toHaveLength(1));
     all.push(download.search('op-download', { wait: 'background' }));
-    await settle();
+    await vi.waitFor(() => expect(download.context.controls.waitingForSolver('op-download')).toBe(true));
     all.push(search.search('op-search', { wait: 'interactive' }));
-    await settle();
+    await vi.waitFor(() => expect(search.context.controls.waitingForSolver('op-search')).toBe(true));
     expect(running.context.controls.waitingForSolver('op-running')).toBe(true);
-    expect(download.context.controls.waitingForSolver('op-download')).toBe(true);
 
     for (let index = 0; index < 3; index++) {
       solver.releaseNext();
-      await settle();
+      await vi.waitFor(() => expect(solver.calls.length).toBeGreaterThanOrEqual(Math.min(index + 2, 3)));
     }
 
     await Promise.all(all);
@@ -186,12 +185,11 @@ describe('process-wide challenge solver queue', () => {
     const cancelled = await source('test.cancelled');
     const first = running.search('op-busy', { wait: 'background' });
 
-    await settle();
+    await vi.waitFor(() => expect(solver.calls).toHaveLength(1));
     const controller = new AbortController();
     const pending = cancelled.search('op-cancelled', { wait: 'interactive' }, controller.signal);
 
-    await settle();
-    expect(cancelled.context.controls.waitingForSolver('op-cancelled')).toBe(true);
+    await vi.waitFor(() => expect(cancelled.context.controls.waitingForSolver('op-cancelled')).toBe(true));
     cancelled.context.controls.cancelOperation('op-cancelled');
     controller.abort(new SourceError('CANCELLED', 'User left'));
     await expect(pending).rejects.toMatchObject({ code: 'CANCELLED' });
@@ -209,7 +207,7 @@ describe('process-wide challenge solver queue', () => {
       deadline: Date.now() + 5000,
     });
 
-    await settle();
+    await vi.waitFor(() => expect(solver.calls).toHaveLength(1));
     expect(solver.calls[0]!.timeoutMs).toBeGreaterThan(0);
     expect(solver.calls[0]!.timeoutMs).toBeLessThanOrEqual(5000);
     solver.releaseNext();
@@ -224,7 +222,8 @@ describe('process-wide challenge solver queue', () => {
       deadline: Date.now() + 5000,
     });
 
-    await settle();
+    await vi.waitFor(() => expect(solver.calls).toHaveLength(1));
+    await vi.waitFor(() => expect(shared.context.controls.waitingForSolver('op-search')).toBe(true));
     expect(solver.calls).toHaveLength(1);
     expect(solver.calls[0]!.timeoutMs).toBeUndefined();
     solver.releaseNext();

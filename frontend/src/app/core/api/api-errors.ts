@@ -165,6 +165,7 @@ const codes: Record<string, string> = {
   CATALOG_CAPACITY: 'catalog.capacity',
   QUERY_REQUIRED: 'search.queryRequired',
   CHALLENGE_SOLVER_TIMEOUT: 'errors.CHALLENGE_SOLVER_TIMEOUT',
+  SERVER_BLOCKED: 'errors.SERVER_BLOCKED',
   TIMEOUT: 'errors.TIMEOUT',
   INVALID_IMAGE: 'errors.INVALID_IMAGE',
   COVER_TOO_LARGE: 'errors.COVER_TOO_LARGE',

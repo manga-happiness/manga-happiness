@@ -15,6 +15,7 @@ internal object InterventionsTable : Table("interventions") {
     val updatedAt = long("updated_at")
     val browserAvailable = integer("browser_available")
     val sourceRevision = text("source_revision").nullable()
+    val endReason = text("end_reason").nullable()
 
     override val primaryKey = PrimaryKey(id)
 

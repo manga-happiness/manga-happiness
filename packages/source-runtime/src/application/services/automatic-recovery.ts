@@ -76,7 +76,7 @@ export class AutomaticRecovery {
 
         await session.setStatus('VALIDATING');
 
-        return { state: 'VALIDATION_REQUIRED' };
+        return { state: 'VALIDATION_REQUIRED', ...(solution.challenge !== undefined ? { challenge: solution.challenge } : {}) };
       } catch (error) {
         if (request.signal?.aborted) {
           await session.setStatus('CANCELLED');

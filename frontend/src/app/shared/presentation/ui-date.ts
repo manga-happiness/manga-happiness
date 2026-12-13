@@ -4,12 +4,12 @@ import { Language } from '../../core/localization/language.js';
 
 const formats = new Map<string, Intl.DateTimeFormat>();
 
-/** Formats UTC calendar dates and local date-times in the effective interface locale. */
+/** Formats UTC calendar dates, local date-times and local times of day in the effective interface locale. */
 @Pipe({ name: 'uiDate', pure: false })
 export class UiDate implements PipeTransform {
   private readonly language = inject(Language);
 
-  transform(value: string | number | null, mode: 'date' | 'dateTime' = 'date'): string {
+  transform(value: string | number | null, mode: 'date' | 'dateTime' | 'time' = 'date'): string {
     if (value === null || value === '') {
       return '';
     }
@@ -35,7 +35,9 @@ export class UiDate implements PipeTransform {
               hour: '2-digit',
               minute: '2-digit',
             }
-          : { timeZone: 'UTC' },
+          : mode === 'time'
+            ? { hour: '2-digit', minute: '2-digit' }
+            : { timeZone: 'UTC' },
       );
       formats.set(key, format);
     }

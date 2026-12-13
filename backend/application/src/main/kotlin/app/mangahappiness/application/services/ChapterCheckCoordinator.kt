@@ -220,12 +220,12 @@ class ChapterCheckCoordinator(
             )
         } catch (failure: SourceFailure) {
             if (failure.code in BLOCKING || failure.work?.state == SourceWorkState.WAITING) {
-                store.record(
-                    run.id,
-                    ChapterCheckItem(entry.libraryId, title, sourceId, CheckOutcome.SKIPPED, INTERVENTION_REQUIRED, at = now()),
-                )
-                log.warn("Chapter check needs an intervention; skipping the rest of the source")
-                return INTERVENTION_REQUIRED
+                // The site lets a browser in but refuses the server: no intervention is left active, and the
+                // rest of the source is skipped with that reason.
+                val reason = if (failure.code == SERVER_BLOCKED) SERVER_BLOCKED else INTERVENTION_REQUIRED
+                store.record(run.id, ChapterCheckItem(entry.libraryId, title, sourceId, CheckOutcome.SKIPPED, reason, at = now()))
+                log.warn("Chapter check stopped by $reason; skipping the rest of the source")
+                return reason
             }
             store.record(run.id, ChapterCheckItem(entry.libraryId, title, sourceId, CheckOutcome.FAILED, failure.code, at = now()))
             log.warn("Chapter check failed code=${failure.code}")
@@ -259,9 +259,13 @@ class ChapterCheckCoordinator(
     private companion object {
         const val HOUR = 3_600_000L
         const val INTERVENTION_REQUIRED = "INTERVENTION_REQUIRED"
+        const val SERVER_BLOCKED = "SERVER_BLOCKED"
 
-        /** Failures that mean the source needs a human (or a solver) before it answers again. */
-        val BLOCKING = setOf(INTERVENTION_REQUIRED, "CHALLENGE", "CHALLENGE_SOLVER_TIMEOUT")
+        /**
+         * Failures that mean the source needs a human (or a solver) before it answers again, or that it refuses the
+         * server for now.
+         */
+        val BLOCKING = setOf(INTERVENTION_REQUIRED, "CHALLENGE", "CHALLENGE_SOLVER_TIMEOUT", SERVER_BLOCKED)
         const val UNEXPECTED = "UNEXPECTED_FAILURE"
     }
 }

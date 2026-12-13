@@ -2,7 +2,7 @@ import type { Cookie, Page as PlaywrightPage, Browser, BrowserContext } from 'pl
 import { resolve, join, sep } from 'node:path';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { SourceError } from '@manga-happiness/extractor-sdk';
+import { isChallengeInterstitial, SourceError } from '@manga-happiness/extractor-sdk';
 import type {
   SessionIdentity,
   BrowserObservation,
@@ -192,6 +192,21 @@ class PlaywrightHandle implements RuntimeBrowser {
 
   async cookies(): Promise<SessionCookieInput[]> {
     return (await this.context.cookies()).map(browserCookieInput);
+  }
+
+  async showsChallenge(): Promise<boolean> {
+    if (this.rawPage.isClosed()) {
+      return false;
+    }
+
+    // A Turnstile widget lives in a frame of challenges.cloudflare.com, often inside a closed shadow root.
+    if (this.rawPage.frames().some((frame) => frame.url().startsWith('https://challenges.cloudflare.com/'))) {
+      return true;
+    }
+
+    const html = await this.rawPage.content().catch(() => '');
+
+    return isChallengeInterstitial(html) || /class=["'][^"']*\bcf-turnstile\b/.test(html);
   }
 
   async syncCookies(): Promise<void> {

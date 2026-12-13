@@ -162,6 +162,8 @@ class ProcessSolverBridgeTest {
         val granted = answers("solver-granted").single()
         assertEquals(JsonPrimitive("r2"), granted["request"])
         assertEquals(JsonPrimitive("a".repeat(32)), granted["delivery"])
+        // Whether FlareSolverr met a challenge reaches the runner unchanged.
+        assertEquals(JsonPrimitive(false), granted["challenge"])
         // The seed passes untouched; the environment is the explicit list plus the browser path.
         assertEquals(JsonPrimitive("b".repeat(32)), solves(launcher).last()["seed"])
         assertEquals(listOf("runner", "solver"), launcher.started.single().command)

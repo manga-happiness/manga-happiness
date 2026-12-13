@@ -312,6 +312,14 @@ describe('solver process', () => {
     await expect.poll(() => reply(4), { timeout: 10000 }).toBeDefined();
     const cookies = await new DeliveryFiles(runtime).take(reply(4)!.data.delivery as string);
 
+    // The site's own page shows no challenge; the Cloudflare interstitial does.
+    solver.send({ t: 'request', rid: 6, of: 'browser', browser: 'b1', request: { action: 'challenge' } });
+    await expect.poll(() => reply(6), { timeout: 10000 }).toMatchObject({ data: { challenge: false } });
+    solver.send({ t: 'request', rid: 7, of: 'browser', browser: 'b1', request: { action: 'goto', url: server.base + '/interstitial' } });
+    await expect.poll(() => reply(7), { timeout: 15000 }).toBeDefined();
+    solver.send({ t: 'request', rid: 8, of: 'browser', browser: 'b1', request: { action: 'challenge' } });
+    await expect.poll(() => reply(8), { timeout: 10000 }).toMatchObject({ data: { challenge: true } });
+
     expect(JSON.stringify(cookies)).toContain('COOKIEVALUE123');
     expect(JSON.stringify(cookies)).toContain('SEEDVALUE');
     expect(JSON.stringify(seen)).not.toMatch(/COOKIEVALUE123|SEEDVALUE/);

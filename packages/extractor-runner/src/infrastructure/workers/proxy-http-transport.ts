@@ -48,6 +48,8 @@ export class ProxyHttpTransport implements HttpTransport {
           ...(request.headers ? { headers: { ...request.headers } } : {}),
           ...(request.timeoutMs !== undefined ? { timeoutMs: request.timeoutMs } : {}),
           ...(request.redirect ? { redirect: request.redirect } : {}),
+          ...(request.destination ? { destination: request.destination } : {}),
+          ...(request.initiator ? { initiator: request.initiator } : {}),
           ...(body ? { body } : {}),
           priority: this.priority() ?? 'background',
         },

@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@manga-happiness/extractor-sdk": "1.0.0",
+    "impit": "0.14.10",
     "playwright": "1.65.1"
   }
 }

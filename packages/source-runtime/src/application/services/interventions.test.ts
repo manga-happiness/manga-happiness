@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { SourceError } from '@manga-happiness/extractor-sdk';
+import type { Clock } from '@manga-happiness/extractor-sdk';
 import { PlaywrightBrowserController, SessionManager, StandaloneRecovery, InMemorySessionStore } from '../../index.js';
-import type { RuntimeBrowser, RuntimeSession } from '../../index.js';
+import type { InterventionSnapshot, RuntimeBrowser, RuntimeSession } from '../../index.js';
 
 class ControlledBrowsers extends PlaywrightBrowserController {
   opens = 0;
   active = 0;
   peak = 0;
+  /** Whether the open page shows a challenge a person could solve. */
+  challengeShown = true;
   private controls = new Map<string, { browser: RuntimeBrowser; lose(): void }>();
 
   override async open(session: RuntimeSession): Promise<RuntimeBrowser> {
@@ -39,6 +42,7 @@ class ControlledBrowsers extends PlaywrightBrowserController {
       async cookies() {
         return [];
       },
+      showsChallenge: async () => this.challengeShown,
       async syncCookies() {},
       async close() {
         close();
@@ -285,5 +289,226 @@ describe('correlated shared interventions', () => {
     await rejected;
     await recovery.close();
     expect(browser.active).toBe(0);
+  });
+});
+
+/** A clock whose time the test moves; sleeping still yields to timers so validations keep polling. */
+class TestClock implements Clock {
+  current = 1_000_000;
+
+  now(): number {
+    return this.current;
+  }
+
+  async sleep(milliseconds: number, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, Math.min(milliseconds, 5));
+
+      signal?.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer);
+          reject(signal.reason);
+        },
+        { once: true },
+      );
+    });
+  }
+}
+
+const challenged = async () => {
+  throw blocked;
+};
+const ended = (recovery: StandaloneRecovery) =>
+  recovery.snapshot().map(({ state, endReason }: InterventionSnapshot) => ({ state, endReason }));
+
+describe('verification end reasons', () => {
+  it('names a resolution, an expiry, an explicit cancellation and a context that closed', async () => {
+    const manager = new SessionManager(new InMemorySessionStore());
+    const recovery = new StandaloneRecovery(new ControlledBrowsers(), undefined, { pollIntervalMs: 5, timeoutMs: 2000 });
+    let ready = false;
+    const resolved = recovery.recover(await sessionFor(manager, 'test.resolved'), blocked, async () => {
+      if (!ready) {
+        throw blocked;
+      }
+
+      return 'ok';
+    });
+
+    await expect.poll(() => recovery.snapshot()[0]?.state).toBe('WAITING_FOR_HUMAN');
+    ready = true;
+    expect(await resolved).toBe('ok');
+    expect(ended(recovery)).toEqual([{ state: 'RESOLVED', endReason: 'RESOLVED' }]);
+
+    const cancelled = recovery.recover(await sessionFor(manager, 'test.cancelled'), blocked, challenged);
+    const cancelledRejected = expect(cancelled).rejects.toMatchObject({ code: 'CANCELLED' });
+
+    await expect.poll(() => recovery.snapshot().find((item) => item.state === 'WAITING_FOR_HUMAN')).toBeDefined();
+    recovery.cancel(recovery.snapshot().find((item) => item.state === 'WAITING_FOR_HUMAN')!.id);
+    await cancelledRejected;
+    expect(ended(recovery).at(-1)).toEqual({ state: 'CANCELLED', endReason: 'CANCELLED' });
+
+    const stopped = recovery.recover(await sessionFor(manager, 'test.stopped'), blocked, challenged);
+    const stoppedRejected = expect(stopped).rejects.toMatchObject({ code: 'CANCELLED' });
+
+    await expect.poll(() => recovery.snapshot().find((item) => item.state === 'WAITING_FOR_HUMAN')).toBeDefined();
+    await recovery.close();
+    await stoppedRejected;
+    expect(ended(recovery).at(-1)).toEqual({ state: 'CANCELLED', endReason: 'RUNNER_STOPPED' });
+
+    const expiring = new StandaloneRecovery(new ControlledBrowsers(), undefined, { pollIntervalMs: 5, timeoutMs: 80 });
+
+    await expect(expiring.recover(await sessionFor(manager, 'test.expired'), blocked, challenged)).rejects.toMatchObject({
+      code: 'INTERVENTION_EXPIRED',
+    });
+    expect(ended(expiring)).toEqual([{ state: 'EXPIRED', endReason: 'EXPIRED' }]);
+    await expiring.close();
+  });
+
+  it('ends a verification nobody waits for any more as no longer needed', async () => {
+    const session = await sessionFor(new SessionManager(new InMemorySessionStore()), 'test.left');
+    const recovery = new StandaloneRecovery(new ControlledBrowsers(), undefined, { pollIntervalMs: 5, timeoutMs: 1000 });
+    const leave = new AbortController();
+    const pending = recovery.recover(session, blocked, challenged, { operationId: 'search', signal: leave.signal });
+    const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+
+    await expect.poll(() => recovery.snapshot()[0]?.state).toBe('WAITING_FOR_HUMAN');
+    leave.abort();
+    await rejected;
+    await expect.poll(() => ended(recovery)).toEqual([{ state: 'CANCELLED', endReason: 'NO_LONGER_NEEDED' }]);
+    await recovery.close();
+  });
+
+  it('reports a lost browser and a browser that cannot open the site, never as cancelled', async () => {
+    const manager = new SessionManager(new InMemorySessionStore());
+    const lostSession = await sessionFor(manager, 'test.lost');
+    const browsers = new ControlledBrowsers();
+    const recovery = new StandaloneRecovery(browsers, undefined, { pollIntervalMs: 5, timeoutMs: 1000 });
+    const lost = recovery.recover(lostSession, blocked, challenged);
+    const lostRejected = expect(lost).rejects.toMatchObject({ code: 'BROWSER_LOST' });
+
+    await expect.poll(() => recovery.snapshot()[0]?.state).toBe('WAITING_FOR_HUMAN');
+    browsers.lose(lostSession.id);
+    await lostRejected;
+    expect(ended(recovery)).toEqual([{ state: 'BROWSER_LOST', endReason: 'BROWSER_LOST' }]);
+    await recovery.close();
+
+    const unreachable = await sessionFor(manager, 'test.unreachable');
+    const failing = new (class extends ControlledBrowsers {
+      override async open(opened: RuntimeSession): Promise<RuntimeBrowser> {
+        const handle = await super.open(opened);
+
+        handle.page.goto = async () => {
+          throw new SourceError('INTERVENTION_REQUIRED', 'Solver bridge failed', { reason: 'INTERNAL_ERROR' });
+        };
+
+        return handle;
+      }
+    })();
+    const navigation = new StandaloneRecovery(failing, undefined, { pollIntervalMs: 5, timeoutMs: 1000 });
+
+    await expect(navigation.recover(unreachable, blocked, challenged)).rejects.toMatchObject({ code: 'INTERVENTION_REQUIRED' });
+    expect(ended(navigation)).toEqual([{ state: 'CANCELLED', endReason: 'BROWSER_FAILED' }]);
+    expect(failing.active).toBe(0);
+    await navigation.close();
+
+    const broken = new (class extends ControlledBrowsers {
+      override async open(): Promise<RuntimeBrowser> {
+        throw new Error('Chromium could not start');
+      }
+    })();
+    const opening = new StandaloneRecovery(broken, undefined, { pollIntervalMs: 5, timeoutMs: 1000 });
+
+    await expect(opening.recover(await sessionFor(manager, 'test.broken'), blocked, challenged)).rejects.toThrow(
+      'Chromium could not start',
+    );
+    expect(ended(opening)).toEqual([{ state: 'CANCELLED', endReason: 'BROWSER_FAILED' }]);
+    await opening.close();
+  });
+});
+
+describe('a site that blocks the server', () => {
+  it('ends the verification before its deadline when the browser shows no challenge and validations stay challenged', async () => {
+    const session = await sessionFor(new SessionManager(new InMemorySessionStore()), 'test.blocked');
+    const browser = new ControlledBrowsers();
+    const clock = new TestClock();
+    const recovery = new StandaloneRecovery(browser, undefined, { pollIntervalMs: 5, timeoutMs: 60000, clock });
+    let validations = 0;
+
+    browser.challengeShown = false;
+    await expect(
+      recovery.recover(session, blocked, async () => {
+        validations++;
+
+        throw blocked;
+      }),
+    ).rejects.toMatchObject({ code: 'SERVER_BLOCKED', details: { pausedUntil: clock.current + 20 * 60 * 1000 } });
+    expect(validations).toBe(3);
+    expect(ended(recovery)).toEqual([{ state: 'CANCELLED', endReason: 'SERVER_BLOCKED' }]);
+    expect(browser.active).toBe(0);
+    await recovery.close();
+  });
+
+  it('keeps the verification for a person while the page shows a challenge', async () => {
+    const session = await sessionFor(new SessionManager(new InMemorySessionStore()), 'test.challenge');
+    const recovery = new StandaloneRecovery(new ControlledBrowsers(), undefined, { pollIntervalMs: 5, timeoutMs: 150 });
+
+    await expect(recovery.recover(session, blocked, challenged)).rejects.toMatchObject({ code: 'INTERVENTION_EXPIRED' });
+    expect(ended(recovery)).toEqual([{ state: 'EXPIRED', endReason: 'EXPIRED' }]);
+    await recovery.close();
+  });
+
+  it('pauses verifications of that session for 20 minutes of the same identity', async () => {
+    const manager = new SessionManager(new InMemorySessionStore());
+    const session = await sessionFor(manager, 'test.pause');
+    const browser = new ControlledBrowsers();
+    const clock = new TestClock();
+    const recovery = new StandaloneRecovery(browser, undefined, { pollIntervalMs: 5, timeoutMs: 60000, clock });
+
+    browser.challengeShown = false;
+    await expect(recovery.recover(session, blocked, challenged)).rejects.toMatchObject({ code: 'SERVER_BLOCKED' });
+    const pausedUntil = clock.current + 20 * 60 * 1000;
+
+    // Ten minutes later the same search fails at once, opening no verification or browser.
+    clock.current += 10 * 60 * 1000;
+    await expect(recovery.recover(session, blocked, challenged, { operationId: 'again' })).rejects.toMatchObject({
+      code: 'SERVER_BLOCKED',
+      details: { pausedUntil },
+    });
+    expect(recovery.snapshot().filter((item) => item.state !== 'CANCELLED')).toEqual([]);
+    expect(browser.opens).toBe(1);
+
+    // Another proxy or User-Agent is another generation: the pause no longer applies.
+    browser.challengeShown = true;
+    await session.updateIdentity({ ...session.identity, proxy: 'http://proxy.test:8080' });
+    const proxied = expect(recovery.recover(session, blocked, challenged, { operationId: 'proxied' })).rejects.toMatchObject({
+      code: 'CANCELLED',
+    });
+
+    await expect.poll(() => recovery.snapshot().filter((item) => item.state === 'WAITING_FOR_HUMAN')).toHaveLength(1);
+    await recovery.close(session.id, 'CANCELLED');
+    await proxied;
+    await session.updateIdentity({ userAgent: 'Other/2', policy: 'fixed' });
+    const renewed = recovery.recover(session, blocked, challenged, { operationId: 'renewed' });
+    const renewedRejected = expect(renewed).rejects.toMatchObject({ code: 'CANCELLED' });
+
+    await expect.poll(() => recovery.snapshot().filter((item) => item.state === 'WAITING_FOR_HUMAN')).toHaveLength(1);
+    await recovery.close(session.id, 'CANCELLED');
+    await renewedRejected;
+
+    // After 20 minutes the recovery follows its normal course again.
+    const other = await sessionFor(manager, 'test.pause-end');
+
+    browser.challengeShown = false;
+    await expect(recovery.recover(other, blocked, challenged)).rejects.toMatchObject({ code: 'SERVER_BLOCKED' });
+    clock.current += 20 * 60 * 1000 + 1;
+    browser.challengeShown = true;
+    const later = recovery.recover(other, blocked, challenged, { operationId: 'later' });
+    const laterRejected = expect(later).rejects.toMatchObject({ code: 'CANCELLED' });
+
+    await expect.poll(() => recovery.snapshot().filter((item) => item.state === 'WAITING_FOR_HUMAN')).toHaveLength(1);
+    await recovery.close();
+    await laterRejected;
   });
 });

@@ -1,5 +1,5 @@
 import { UnsupportedCapabilityError } from '@manga-happiness/extractor-sdk';
-import type { BrowserPage, JsonObject } from '@manga-happiness/extractor-sdk';
+import type { BrowserPage, FetchDestination, JsonObject } from '@manga-happiness/extractor-sdk';
 import { RunnerError } from '../../domain/models/runtime/runner-error.js';
 import { fromThreadError } from '../../domain/services/wire-errors.js';
 import type { ThreadError } from '../../domain/models/runtime/thread-error.js';
@@ -119,6 +119,8 @@ export class SourceWorkerHost implements WorkerHost {
         body?: ArrayBuffer;
         timeoutMs?: number;
         redirect?: 'follow' | 'error';
+        destination?: FetchDestination;
+        initiator?: string;
         priority: 'interactive' | 'background';
       };
       policy?: { requestsPerSecond: number; hosts?: string[] };
@@ -132,6 +134,9 @@ export class SourceWorkerHost implements WorkerHost {
       ...(request.body ? { body: new Uint8Array(request.body) } : {}),
       ...(request.timeoutMs !== undefined ? { timeoutMs: request.timeoutMs } : {}),
       ...(request.redirect ? { redirect: request.redirect } : {}),
+      // Only the destinations the SDK knows: the worker's values cross a thread boundary.
+      ...(request.destination && ['document', 'empty', 'image'].includes(request.destination) ? { destination: request.destination } : {}),
+      ...(typeof request.initiator === 'string' ? { initiator: request.initiator } : {}),
       priority: request.priority,
       signal,
     });

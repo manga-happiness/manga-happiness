@@ -68,6 +68,7 @@ object RunnerReleaseManifests {
                 archive = archive,
                 sha256 = sha256,
                 bytes = bytesValue,
+                impit = engines["impit"]?.let { RunnerVersionRange.parse(text(engines, "impit")) ?: invalid() },
             )
         if (manifest.contract.isEmpty() || manifest.contract.any { !LEVEL.matches(it) } || manifest.manifestVersions.isEmpty()) invalid()
         return Parsed(manifest, document)
@@ -125,6 +126,7 @@ object RunnerReleaseManifests {
             RunnerEngines(
                 RunnerVersion.parse(text(document, "node")) ?: return null,
                 RunnerVersion.parse(text(document, "chromium")) ?: return null,
+                document["impit"]?.let { RunnerVersion.parse(text(document, "impit")) ?: return null },
             )
         } catch (_: java.io.IOException) {
             null

@@ -11,10 +11,11 @@ import java.nio.file.Path
  * - [originHosts]: authorities (`host[:port]`) the release list and asset URLs may name.
  * - [assetHosts]: authorities a download may be redirected to; every hop is checked again.
  * - [publicKey]: Ed25519 key (SPKI PEM) of the image; without it updates are disabled.
- * - [engines]: the image's `runner-engines.json` (`node`, `chromium`, `playwright`).
+ * - [engines]: the image's `runner-engines.json` (`node`, `chromium`, `playwright`, `impit`).
  * - [bundledManifest]: `runner-release.json` of the runner bundled in the image.
  * - [directory]: immutable release storage, one folder per archive SHA-256.
  * - [playwrightEntry]: module URL of the image's Playwright, given to a release's processes.
+ * - [impitEntry]: module URL of the image's impit, the network client of sources, given likewise.
  * - [allowHttp]: plain HTTP for local test servers only.
  */
 data class RunnerReleaseConfiguration(
@@ -27,6 +28,7 @@ data class RunnerReleaseConfiguration(
     val engines: Path = Path.of("/opt/manga/runner-engines.json"),
     val bundledManifest: Path = Path.of("/opt/manga/runner/runner-release.json"),
     val playwrightEntry: String = "file:///opt/manga/node_modules/playwright/index.mjs",
+    val impitEntry: String = "file:///opt/manga/node_modules/impit/index.wrapper.js",
     val allowHttp: Boolean = false,
 ) {
     init {

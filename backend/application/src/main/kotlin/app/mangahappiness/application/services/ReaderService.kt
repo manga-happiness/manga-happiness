@@ -406,7 +406,7 @@ class ReaderService(
     private fun lookup(id: String): ReaderVerification? {
         val live = runCatching { sources.refreshState() }.getOrNull()?.interventions?.firstOrNull { it.id == id }
         val known = live ?: queue.interventions().firstOrNull { it.id == id } ?: return null
-        return ReaderVerification(known.id, known.state, live?.expiresAt ?: known.expiresAt)
+        return ReaderVerification(known.id, known.state, live?.expiresAt ?: known.expiresAt, known.endReason)
     }
 
     /**

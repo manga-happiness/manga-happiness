@@ -107,7 +107,8 @@ describe('standalone human recovery through real transport', () => {
 
       response.writeHead(403, { 'cf-mitigated': 'challenge', 'content-type': 'text/html' });
       response.end(
-        '<html><body>Controlled human intervention<script>setInterval(()=>fetch("/human-state",{cache:"no-store"}),25)</script></body></html>',
+        // The page a person sees is the challenge interstitial, so the verification waits for them.
+        '<html><head><title>Just a moment...</title></head><body>Controlled human intervention<script>setInterval(()=>fetch("/human-state",{cache:"no-store"}),25)</script></body></html>',
       );
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

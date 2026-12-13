@@ -1,5 +1,7 @@
 import '@angular/compiler';
 import { DOCUMENT } from '@angular/common';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Injector, signal } from '@angular/core';
 import { convertToParamMap, Router } from '@angular/router';
@@ -368,6 +370,34 @@ describe('global search', () => {
     } finally {
       injector.destroy();
     }
+  });
+
+  it('keeps when the pause of a source that blocks the server ends, for its row only', async () => {
+    const { search, searches, injector } = setup(SOURCES);
+
+    try {
+      search.startVisit();
+      search.setQuery('naruto');
+      await search.search(1);
+      searches[1]!.reply.reject(new HttpErrorResponse({ status: 502, error: { code: 'SERVER_BLOCKED', pausedUntil: 1_800_000_000_000 } }));
+      searches[0]!.reply.resolve(result(1, ['z1'], false, 'pt.zeta'));
+      await settle();
+      const alpha = search.groups().find((group) => group.sourceId === 'pt.alpha')!;
+      const zeta = search.groups().find((group) => group.sourceId === 'pt.zeta')!;
+
+      expect([alpha.error, alpha.errorCode, alpha.pausedUntil]).toEqual(['errors.SERVER_BLOCKED', 'SERVER_BLOCKED', 1_800_000_000_000]);
+      expect([zeta.error, zeta.items.map((item) => item.id)]).toEqual(['', ['z1']]);
+    } finally {
+      injector.destroy();
+    }
+  });
+
+  it('explains a source that blocks the server with a retry and no entry to the verifications', () => {
+    const html = readFileSync(fileURLToPath(new URL('../source-result-row/source-result-row.html', import.meta.url)), 'utf8');
+
+    expect(html).toContain("@if (group().errorCode === 'SERVER_BLOCKED' && group().pausedUntil; as until)");
+    expect(html).toContain("'search.global.serverBlockedUntil' | translate: { time: (until | uiDate: 'time') }");
+    expect(html).toMatch(/@if \(group\(\)\.errorCode === 'INTERVENTION_REQUIRED' && curator\(\)\)/);
   });
 
   it('pages, retries and refreshes one row without touching the others or the URL', async () => {

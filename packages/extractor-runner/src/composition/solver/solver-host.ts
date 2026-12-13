@@ -199,7 +199,11 @@ export class SolverHost {
     });
     const result = await solver.solve(session, { interventionId: 'solver', url: message.url, timeoutMs: message.timeoutMs });
 
-    return { userAgent: result.userAgent, delivery: await this.deliveries.write(result.cookies) };
+    return {
+      userAgent: result.userAgent,
+      delivery: await this.deliveries.write(result.cookies),
+      ...(result.challenge !== undefined ? { challenge: result.challenge } : {}),
+    };
   }
 
   private async open(message: Extract<SolverRequestMessage, { of: 'open-browser' }>) {
@@ -281,6 +285,8 @@ export class SolverHost {
         return {};
       case 'cookies':
         return { delivery: await this.deliveries.write(await browser.handle.cookies()) };
+      case 'challenge':
+        return { challenge: await browser.handle.showsChallenge() };
     }
   }
 

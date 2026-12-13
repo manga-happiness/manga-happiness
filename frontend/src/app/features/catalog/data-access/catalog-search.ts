@@ -35,6 +35,8 @@ export interface SearchGroup {
   error: string;
   /** Public error code of the last failure, used to offer recovery entries. */
   errorCode: string;
+  /** For `SERVER_BLOCKED`: when the source's pause of verifications ends (epoch milliseconds). */
+  pausedUntil?: number | null;
   /** True once the row received at least one answer for the current search. */
   answered: boolean;
   /** Index of the first visible item of the row (width independent). */
@@ -46,6 +48,12 @@ interface GroupRequest {
   token: number;
   reads: AbortController;
   requestId: string;
+}
+
+function pausedUntil(error: unknown): number | null {
+  const body: unknown = error instanceof HttpErrorResponse ? error.error : null;
+
+  return body && typeof body === 'object' && 'pausedUntil' in body && typeof body.pausedUntil === 'number' ? body.pausedUntil : null;
 }
 
 function errorCode(error: unknown): string {
@@ -517,6 +525,7 @@ export class CatalogSearch {
         pending: false,
         errorCode: errorCode(error),
         error: errorMessage(error),
+        pausedUntil: pausedUntil(error),
       });
     }
   }

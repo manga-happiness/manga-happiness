@@ -628,6 +628,7 @@ class ManagementService(
             value.revision,
             value.updatedAt,
             value.browserAvailable,
+            value.endReason,
         )
 }
 

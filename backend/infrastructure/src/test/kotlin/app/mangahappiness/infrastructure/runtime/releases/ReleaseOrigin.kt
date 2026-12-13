@@ -69,6 +69,7 @@ internal class ReleaseOrigin : AutoCloseable {
         version: String,
         chromium: String = ">=140",
         node: String = ">=26.0.0",
+        impit: String? = null,
         manifestVersions: List<Long> = listOf(1),
         contract: List<String> = listOf("1.0"),
         signer: KeyPair = keys,
@@ -86,6 +87,7 @@ internal class ReleaseOrigin : AutoCloseable {
                     buildJsonObject {
                         put("node", node)
                         put("chromium", chromium)
+                        impit?.let { put("impit", it) }
                     },
                 )
                 put("archive", name)

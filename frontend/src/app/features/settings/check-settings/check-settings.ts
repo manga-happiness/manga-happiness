@@ -13,6 +13,7 @@ import { ChapterChecksState } from '../data-access/chapter-checks.js';
 
 const KNOWN_REASONS = new Set([
   'INTERVENTION_REQUIRED',
+  'SERVER_BLOCKED',
   'NO_CHAPTERS',
   'TIMEOUT',
   'SOURCE_UNAVAILABLE',

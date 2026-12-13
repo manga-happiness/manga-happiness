@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import english from '../../../i18n/en-us.json';
 import portuguese from '../../../i18n/pt-br.json';
 import { Language } from '../../core/localization/language.js';
+import { interventionEndLabel, interventionEndText } from './intervention-end.js';
 import { SourceText, sourceMetadata } from './source-text.js';
 import { statusLabel } from './status-label.js';
 import { UiDate } from './ui-date.js';
@@ -69,5 +70,36 @@ describe('reactive presentation', () => {
         }
       }
     }
+  });
+});
+
+describe('verification end reasons', () => {
+  it('explains every reason in both languages, never as a cancellation for an internal failure', () => {
+    const reasons = [
+      'RESOLVED',
+      'EXPIRED',
+      'NO_LONGER_NEEDED',
+      'CANCELLED',
+      'BROWSER_LOST',
+      'BROWSER_FAILED',
+      'SERVER_BLOCKED',
+      'RUNNER_STOPPED',
+    ];
+
+    for (const reason of reasons) {
+      for (const catalog of [english, portuguese] as Record<string, string>[]) {
+        expect(catalog[interventionEndText(reason)], reason).toBeTruthy();
+        expect(catalog[interventionEndLabel(reason, 'CANCELLED')], reason).toBeTruthy();
+      }
+    }
+
+    expect(interventionEndLabel('BROWSER_FAILED', 'CANCELLED')).toBe('interventions.endLabel.BROWSER_FAILED');
+    expect(interventionEndLabel('SERVER_BLOCKED', 'CANCELLED')).not.toBe(statusLabel('CANCELLED'));
+    expect((english as Record<string, string>)[interventionEndText('SERVER_BLOCKED')]).toMatch(
+      /refuses the server's requests.*does not help/,
+    );
+    // Verifications that ended before the reason existed keep the generic sentence and their state.
+    expect(interventionEndText(undefined)).toBe('interventions.text09');
+    expect(interventionEndLabel(null, 'EXPIRED')).toBe(statusLabel('EXPIRED'));
   });
 });

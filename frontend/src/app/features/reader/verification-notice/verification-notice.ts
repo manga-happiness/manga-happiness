@@ -6,6 +6,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { ReaderApi } from '../../../core/api/reader-api.js';
 import type { ReaderVerification } from '../../../core/api/reader.models.js';
 import { Language } from '../../../core/localization/language.js';
+import { interventionEndText } from '../../../shared/presentation/intervention-end.js';
 import { TERMINAL_VERIFICATION_STATES, VerificationPolling, remainingMinutes } from '../data-access/verification-polling.js';
 
 export type VerificationView = 'checking' | 'waiting' | 'resolved' | 'ended';
@@ -49,6 +50,7 @@ export class VerificationNotice {
   private readonly now = signal(Date.now());
   protected readonly current = computed(() => this.currentState() ?? this.verification());
   protected readonly view = computed(() => verificationView(this.current()?.state));
+  protected readonly endText = interventionEndText;
   protected readonly minutes = computed(() => remainingMinutes(this.current()?.expiresAt, this.now()));
   protected readonly expiry = computed(() => {
     const expiresAt = this.current()?.expiresAt;

@@ -142,7 +142,7 @@ object ApiErrors {
             call,
             error,
             ->
-            respond(call, sourceStatus(error.code), ApiError(error.code, httpStatus = error.httpStatus))
+            respond(call, sourceStatus(error.code), ApiError(error.code, httpStatus = error.httpStatus, pausedUntil = error.pausedUntil))
         }
         exception<AccountFailure> { call, error ->
             val status =

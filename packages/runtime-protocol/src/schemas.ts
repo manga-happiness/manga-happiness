@@ -1,6 +1,7 @@
 import {
   CHUNK_MAX_BYTES,
   CONTRACT_LEVELS,
+  INTERVENTION_END_REASONS,
   LOG_CONTEXT_KEYS,
   LOG_CONTEXT_VALUE_MAX,
   LOG_KEY_PATTERN,
@@ -166,6 +167,8 @@ const error = object(
     message: { ...text, maxLength: 256 },
     retryable: boolean,
     httpStatus: { type: 'integer', minimum: 100, maximum: 599 },
+    /** For `SERVER_BLOCKED`: when the source's pause of verifications ends (epoch milliseconds). */
+    pausedUntil: uint,
   },
   ['code', 'message', 'retryable'],
 );
@@ -268,6 +271,8 @@ const intervention = object(
     resultAvailable: boolean,
     sessionValidated: boolean,
     browserAvailable: boolean,
+    /** Why the verification ended; present once its state is terminal. */
+    endReason: { enum: [...INTERVENTION_END_REASONS] },
   },
   [
     'id',
@@ -365,6 +370,8 @@ const browserCall = {
     object({ action: { const: 'unobserve' }, observer: id }),
     /** Writes the browser's cookies to a one-use delivery file for the runner. */
     object({ action: { const: 'cookies' } }),
+    /** Whether the open page shows a challenge: the Cloudflare interstitial or a Turnstile widget. */
+    object({ action: { const: 'challenge' } }),
   ],
 };
 const browserObservation = {
@@ -416,10 +423,11 @@ const replies: Record<(typeof REQUEST_KINDS)[number], Schema> = {
 };
 
 const solverReplies: Record<(typeof SOLVER_REQUEST_KINDS)[number], Schema> = {
-  solve: object({ userAgent: { ...text, maxLength: 1024 }, delivery }),
+  /** `challenge`: whether FlareSolverr met a challenge, which its solution shows with `cf_clearance`. */
+  solve: object({ userAgent: { ...text, maxLength: 1024 }, delivery, challenge: boolean }, ['userAgent', 'delivery']),
   'open-browser': object({ browser: id, vnc: boolean }),
   'close-browser': object({ browser: id, delivery: { anyOf: [delivery, { type: 'null' }] } }),
-  browser: object({ urls: list(text, 2000), delivery }, []),
+  browser: object({ urls: list(text, 2000), delivery, challenge: boolean }, []),
   /** FlareSolverr's own User-Agent, or the challenge browser's when FlareSolverr is not configured or not reachable. */
   'user-agent': object({ userAgent: { ...text, maxLength: 1024 }, origin: { enum: ['flaresolverr', 'browser'] } }),
 };
@@ -589,7 +597,11 @@ export const definitions: Record<string, Schema> = {
   Pause: message('pause', { op: id }),
   Resume: message('resume', { op: id }),
   Request: request(),
-  SolverGranted: message('solver-granted', { request: id, userAgent: { ...text, maxLength: 1024 }, delivery }),
+  SolverGranted: message('solver-granted', { request: id, userAgent: { ...text, maxLength: 1024 }, delivery, challenge: boolean }, [
+    'request',
+    'userAgent',
+    'delivery',
+  ]),
   SolverFailed: message('solver-failed', { request: id, error: ref('Error') }),
   BrowserOpened: message('browser-opened', { browser: id }),
   BrowserResult: message('browser-result', { call: id, result: solverReplies.browser }),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultContext, defineSource, SourceError, UnsupportedCapabilityError } from '../index.js';
-import type { Manga, SourceManifest } from '../index.js';
+import type { HttpRequest, Manga, SourceManifest } from '../index.js';
 
 const manifest: SourceManifest = {
   id: 'test.public',
@@ -91,6 +91,7 @@ describe('direct public factories', () => {
   it('fetches covers through the source transport with Referer and never starts human recovery for a thumbnail', async () => {
     const png = new Uint8Array(64).fill(137);
     let headers: Record<string, string> | undefined;
+    let requested: HttpRequest | undefined;
     let recoveries = 0;
     let blocked = false;
     const context = createDefaultContext({
@@ -101,6 +102,7 @@ describe('direct public factories', () => {
           }
 
           headers = request.headers;
+          requested = request;
 
           return new Response(png, { headers: { 'content-type': 'image/png' } });
         },
@@ -126,6 +128,8 @@ describe('direct public factories', () => {
 
     expect(Buffer.from(await new Response(image.body).arrayBuffer())).toEqual(Buffer.from(png));
     expect(headers?.Referer).toBe(manga.url);
+    // The transport turns the declared image load into the browser's fetch metadata.
+    expect(requested).toMatchObject({ destination: 'image', initiator: manga.url });
     blocked = true;
     await expect(source.getCover(manga)).rejects.toMatchObject({ code: 'CHALLENGE' });
     await expect(source.getCover({ ...manga, sourceId: 'other.source' })).rejects.toMatchObject({

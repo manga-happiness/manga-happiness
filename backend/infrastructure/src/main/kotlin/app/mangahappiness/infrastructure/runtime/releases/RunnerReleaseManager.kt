@@ -122,7 +122,10 @@ class RunnerReleaseManager(
         }
         return RunnerStart(
             RunnerLaunch.release(folder),
-            mapOf(RunnerEnvironment.PLAYWRIGHT_ENTRY to configuration.playwrightEntry),
+            mapOf(
+                RunnerEnvironment.PLAYWRIGHT_ENTRY to configuration.playwrightEntry,
+                RunnerEnvironment.IMPIT_ENTRY to configuration.impitEntry,
+            ),
             active.sha256,
         )
     }

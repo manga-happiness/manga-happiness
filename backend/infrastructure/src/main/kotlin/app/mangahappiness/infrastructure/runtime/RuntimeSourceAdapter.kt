@@ -286,6 +286,7 @@ class RuntimeSourceAdapter(
                         flag(value.path("browserAvailable")),
                         optional(value, "sourceRevision"),
                         integral(value.path("expiresAt")),
+                        optional(value, "endReason"),
                     )
                 },
             )
@@ -569,7 +570,11 @@ class RuntimeSourceAdapter(
         }
         if (operation.state() != "SUCCEEDED") {
             val error = operation["error"] as? JsonObject
-            throw SourceFailure(optional(error, "code") ?: "SOURCE_FAILED", flag(error.path("retryable")))
+            throw SourceFailure(
+                optional(error, "code") ?: "SOURCE_FAILED",
+                flag(error.path("retryable")),
+                pausedUntil = integral(error.path("pausedUntil")),
+            )
         }
         return operation["result"] ?: throw SourceFailure("INVALID_RESPONSE")
     }
@@ -667,6 +672,7 @@ class RuntimeSourceAdapter(
             optional(value, "interventionId"),
             optional(error, "code"),
             flag(error.path("retryable")),
+            integral(error.path("pausedUntil")),
         )
     }
 

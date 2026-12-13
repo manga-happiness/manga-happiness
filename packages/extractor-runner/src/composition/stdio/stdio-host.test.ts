@@ -13,6 +13,7 @@ import { Runner } from '../runner.js';
 import {
   controlledModule,
   FIXTURE_USER_AGENT,
+  IMAGE_BYTES,
   image,
   manifest,
   search,
@@ -228,12 +229,12 @@ describe('stdio composition', () => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     const paused = runner.payloads.get('img')!;
 
-    expect(paused).toBeLessThan(600 * 1024);
+    expect(paused).toBeLessThan(IMAGE_BYTES);
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(runner.payloads.get('img')).toBe(paused);
     expect(runner.find((header) => header.t === 'stream-end')).toBeUndefined();
     runner.send({ t: 'resume', op: 'img' });
-    await expect.poll(() => runner.find((header) => header.t === 'stream-end')).toMatchObject({ op: 'img', bytes: 600 * 1024 });
+    await expect.poll(() => runner.find((header) => header.t === 'stream-end')).toMatchObject({ op: 'img', bytes: IMAGE_BYTES });
     expect(runner.headers.filter((header) => header.t === 'chunk').every((header) => (header.n as number) <= 16 * 1024)).toBe(true);
     runner.input.end();
   });

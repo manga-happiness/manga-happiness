@@ -1,5 +1,6 @@
 import { MemorySession } from '../sessions/memory-session.js';
 import type { Clock } from '../../application/ports/clock.js';
+import type { HttpWire } from '../../application/ports/http-wire.js';
 
 export interface HttpTransportOptions {
   session?: MemorySession;
@@ -8,5 +9,6 @@ export interface HttpTransportOptions {
   maxConcurrent?: number;
   timeoutMs?: number;
   maxRedirects?: number;
-  fetch?: typeof globalThis.fetch;
+  /** Network client that sends each exchange; Node's own `fetch` when absent. */
+  wire?: HttpWire;
 }

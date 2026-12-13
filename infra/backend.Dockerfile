@@ -8,6 +8,8 @@ COPY tsconfig.base.json tsconfig.node.json ./
 COPY LICENSE THIRD_PARTY_NOTICES.md ./
 COPY LICENSES ./LICENSES
 # The frontend, the notices and the runner bundled in the image (same layout as a runner release).
+# Playwright and impit (with the native package of this architecture, which `npm ci` installed) stay
+# outside the runner bundle; the impit packages ship no license text, so the pinned one goes with them.
 RUN npm install --global npm@12.2.2 && npm ci && npm run build --workspace @manga-happiness/frontend \
     && npm run build \
        --workspace @manga-happiness/extractor-sdk \
@@ -20,7 +22,10 @@ RUN npm install --global npm@12.2.2 && npm ci && npm run build --workspace @mang
     && mkdir -p /opt/manga/node_modules \
     && tar -xzf /app/runner-release/runner-*.tar.gz -C /opt/manga \
     && cp /app/runner-release/runner-release.json /opt/manga/runner/runner-release.json \
-    && cp -a node_modules/playwright node_modules/playwright-core /opt/manga/node_modules/
+    && cp -a node_modules/playwright node_modules/playwright-core /opt/manga/node_modules/ \
+    && cp -a node_modules/impit node_modules/impit-linux-*-gnu /opt/manga/node_modules/ \
+    && for package in /opt/manga/node_modules/impit /opt/manga/node_modules/impit-linux-*-gnu; do \
+         cp LICENSES/Impit-Apache-2.0.txt "$package/LICENSE.md"; done
 
 # Only the runner identity is reachable through this binary; see the source for the rules.
 FROM ubuntu:24.04 AS launcher
@@ -52,7 +57,7 @@ RUN ln -s /usr/local/bin/node /usr/bin/node \
 COPY --from=frontend /opt/manga /opt/manga
 # Chromium of the bundled Playwright, with its system libraries.
 RUN cd /opt/manga && node node_modules/playwright/cli.js install --with-deps chromium && rm -rf /var/lib/apt/lists/* \
-    && node -e "const b=require('/opt/manga/node_modules/playwright-core/browsers.json').browsers.find(b=>b.name==='chromium');require('fs').writeFileSync('/opt/manga/runner-engines.json',JSON.stringify({node:process.versions.node,chromium:b.browserVersion,playwright:require('/opt/manga/node_modules/playwright/package.json').version})+'\n')"
+    && node -e "const b=require('/opt/manga/node_modules/playwright-core/browsers.json').browsers.find(b=>b.name==='chromium');require('fs').writeFileSync('/opt/manga/runner-engines.json',JSON.stringify({node:process.versions.node,chromium:b.browserVersion,playwright:require('/opt/manga/node_modules/playwright/package.json').version,impit:require('/opt/manga/node_modules/impit/package.json').version})+'\n')"
 # The JVM runs as MANGA_PUID:MANGA_PGID (10001, `manga`, by default) with the extra group `manga`;
 # the runner is always 10002 and reads packages through 10003. Both are reserved (see the entrypoint).
 # The business volume is the app's and the runner only traverses it to read packages; the runtime

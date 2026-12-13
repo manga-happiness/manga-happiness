@@ -18,6 +18,8 @@ export interface Intervention {
   revision: number;
   updatedAt: number;
   browserAvailable: boolean;
+  /** Why the verification ended, once its state is terminal. */
+  endReason?: string | null;
 }
 
 /** Public projection published by the application API and the `snapshot` SSE event. */

@@ -20,6 +20,9 @@ data class RunnerIneligibility(
         /** The image's Chromium is older than the release needs. */
         const val CHROMIUM = "RUNNER_CHROMIUM"
 
+        /** The image's impit, the network client of sources, does not satisfy the release. */
+        const val IMPIT = "RUNNER_IMPIT"
+
         /** An installed source uses a manifest version the release no longer supports. */
         const val MANIFEST_VERSION = "RUNNER_MANIFEST_VERSION"
 

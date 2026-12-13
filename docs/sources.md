@@ -32,7 +32,7 @@ Removing a repository keeps the sources already installed from it. Uninstalling 
 
 ## Search and read
 
-Curators and administrators search one source or all of them in **Search sources**, open a work and add it to the **Server library**, where readers find it. Chapters are read from their download or, without one, online through the source. When a site asks for a verification that FlareSolverr cannot solve, it appears in **Verifications**, where a curator solves it in a remote browser.
+Curators and administrators search one source or all of them in **Search sources**, open a work and add it to the **Server library**, where readers find it. Chapters are read from their download or, without one, online through the source. When a site asks for a verification that the optional FlareSolverr does not solve, it appears in **Verifications**, where a curator solves it in a remote browser.
 
 ## Writing your own sources
 

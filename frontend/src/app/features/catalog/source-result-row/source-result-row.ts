@@ -7,6 +7,7 @@ import { AuthSession } from '../../../core/auth/auth-session.js';
 import type { Manga } from '../../../core/api/catalog.models.js';
 import type { ChapterStatus } from '../../../core/api/chapter-status.models.js';
 import { ChapterStatusResults } from '../../../core/library/chapter-status-results.js';
+import { UiDate } from '../../../shared/presentation/ui-date.js';
 import { UiNumber } from '../../../shared/presentation/ui-number.js';
 import { CatalogSkeleton } from '../../../shared/ui/catalog-skeleton/catalog-skeleton.js';
 import { MangaCover } from '../../../shared/ui/manga-cover/manga-cover.js';
@@ -39,6 +40,7 @@ export interface RowPage {
     LucideChevronLeft,
     LucideChevronRight,
     TranslatePipe,
+    UiDate,
     UiNumber,
     RouterLink,
     CatalogSkeleton,

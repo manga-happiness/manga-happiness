@@ -3,10 +3,15 @@ import { spawn } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import test from 'node:test';
 import { buildRelease, verifyRelease } from './runner-release.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+/** The module URL the backend passes to a release for the image's impit. */
+const impitEntry = pathToFileURL(resolve(root, 'node_modules/impit/index.wrapper.js')).href;
 
 /** Paths of a ustar archive. */
 function entries(archive) {
@@ -53,6 +58,7 @@ test('a signed release verifies with the test key and runs its runner', async ()
   assert.equal(release.version, '1.2.3');
   assert.deepEqual(release.contract, ['1.0']);
   assert.match(release.engines.chromium, /^>=\d+$/);
+  assert.equal(release.engines.impit, '>=0.14.10 <0.15.0');
   assert.equal((await verifyRelease({ dir: out, publicKey: publicFile })).sha256, release.sha256);
 
   const names = entries(await readFile(join(out, release.archive)));
@@ -118,7 +124,22 @@ test('the bundled runner of a release completes the handshake', async () => {
     offset += 512 + Math.ceil(size / 512) * 512;
   }
 
-  const child = spawn(process.execPath, [join(extracted, 'runner/dist/composition/main.js')], { stdio: ['pipe', 'pipe', 'pipe'] });
+  // Outside the image's /opt/manga the release finds impit only through the module URL the backend passes.
+  const missing = spawn(process.execPath, [join(extracted, 'runner/dist/composition/main.js')], {
+    stdio: ['pipe', 'ignore', 'pipe'],
+    env: { ...process.env, MANGA_IMPIT_ENTRY: '' },
+    cwd: directory,
+  });
+  let missingLog = '';
+
+  missing.stderr.on('data', (data) => (missingLog += data));
+  assert.equal(await new Promise((resolve) => missing.once('exit', resolve)), 70);
+  assert.match(missingLog, /impit 0\.14\.10, did not load/);
+
+  const child = spawn(process.execPath, [join(extracted, 'runner/dist/composition/main.js')], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, MANGA_IMPIT_ENTRY: impitEntry },
+  });
   const hello = await new Promise((resolve, reject) => {
     let buffered = Buffer.alloc(0);
 
@@ -207,7 +228,7 @@ export const sources = { [manifest.id]: { manifest, createSource } };`,
       '--query',
       'ok',
     ],
-    { stdio: ['ignore', 'pipe', 'pipe'] },
+    { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, MANGA_IMPIT_ENTRY: impitEntry } },
   );
   let output = '';
 

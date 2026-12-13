@@ -35,6 +35,20 @@ describe('controlled Chromium browser', () => {
         return;
       }
 
+      if (request.url === '/interstitial') {
+        response.writeHead(403, { 'content-type': 'text/html' });
+        response.end('<html><head><title>Just a moment...</title></head><body><div id="cf-chl-widget"></div></body></html>');
+
+        return;
+      }
+
+      if (request.url === '/turnstile') {
+        response.writeHead(200, { 'content-type': 'text/html' });
+        response.end('<html><body><form><div class="cf-turnstile" data-sitekey="key"></div></form></body></html>');
+
+        return;
+      }
+
       response.writeHead(200, {
         'content-type': 'text/html',
         'set-cookie': 'browser_token=HttpOnly-value; Path=/; HttpOnly',
@@ -49,6 +63,25 @@ describe('controlled Chromium browser', () => {
     await controller.close();
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it('tells a page with a challenge from the site itself', async () => {
+    const session = await new SessionManager(new InMemorySessionStore()).open(
+      { sourceId: 'test.challenge-page', accountId: 'default', networkKey: 'direct' },
+      { identity: { userAgent: 'ControlledBrowser/1', policy: 'fixed' } },
+    );
+    const browser = await controller.open(session);
+
+    try {
+      await browser.page.goto(`${base}/site`);
+      expect(await browser.showsChallenge()).toBe(false);
+      await browser.page.goto(`${base}/interstitial`);
+      expect(await browser.showsChallenge()).toBe(true);
+      await browser.page.goto(`${base}/turnstile`);
+      expect(await browser.showsChallenge()).toBe(true);
+    } finally {
+      await browser.close();
+    }
   });
 
   it('opens a dedicated profile with matching identity, reads HttpOnly cookies and observes resources', async () => {

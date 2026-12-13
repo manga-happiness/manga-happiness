@@ -26,6 +26,8 @@ class SourceFailure(
     val retryable: Boolean = false,
     val work: SourceWork? = null,
     val httpStatus: Int? = null,
+    /** For `SERVER_BLOCKED`: when the source's pause of verifications ends (epoch milliseconds). */
+    val pausedUntil: Long? = work?.pausedUntil,
 ) : RuntimeException("Source operation failed: $code")
 
 /** The port exchanges normalized models and opaque references, never wire/library/parser types. */

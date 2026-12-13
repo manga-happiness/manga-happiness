@@ -272,6 +272,15 @@ describe('verification notice', () => {
     expect(retried).not.toHaveBeenCalled();
   });
 
+  it('states why an ended verification ended, the site blocking the server included', () => {
+    const html = template('./verification-notice/verification-notice.html');
+
+    expect(html).toMatch(
+      /@default \{[\s\S]*@if \(current\(\)\?\.endReason; as reason\) \{\s*<p class="mt-2">\{\{ endText\(reason\) \| translate \}\}<\/p>/,
+    );
+    expect(html).toMatch(/@default \{[\s\S]*\(click\)="tryAgain\(\)"/);
+  });
+
   it('links to the verification only for curators and administrators', () => {
     const html = template('./verification-notice/verification-notice.html');
 

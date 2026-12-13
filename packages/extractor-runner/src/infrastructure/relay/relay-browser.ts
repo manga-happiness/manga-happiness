@@ -37,6 +37,10 @@ export class RelayBrowser implements RuntimeBrowser {
     return this.deliveries.take(delivery);
   }
 
+  async showsChallenge(): Promise<boolean> {
+    return (await this.relay.call(this.id, { action: 'challenge' })).challenge === true;
+  }
+
   async syncCookies(): Promise<void> {
     if (this.generation !== this.session.generation) {
       throw new SourceError('STALE_SESSION', 'Browser belongs to an older session identity');

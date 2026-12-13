@@ -404,6 +404,11 @@
           "type": "integer",
           "minimum": 100,
           "maximum": 599
+        },
+        "pausedUntil": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -684,6 +689,18 @@
         },
         "browserAvailable": {
           "type": "boolean"
+        },
+        "endReason": {
+          "enum": [
+            "RESOLVED",
+            "EXPIRED",
+            "NO_LONGER_NEEDED",
+            "CANCELLED",
+            "BROWSER_LOST",
+            "BROWSER_FAILED",
+            "SERVER_BLOCKED",
+            "RUNNER_STOPPED"
+          ]
         }
       },
       "required": [
@@ -2857,6 +2874,18 @@
                 "action"
               ],
               "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "const": "challenge"
+                }
+              },
+              "required": [
+                "action"
+              ],
+              "additionalProperties": false
             }
           ]
         }
@@ -4569,6 +4598,9 @@
         "delivery": {
           "type": "string",
           "pattern": "^[a-f0-9]{32}$"
+        },
+        "challenge": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -4648,6 +4680,9 @@
             "delivery": {
               "type": "string",
               "pattern": "^[a-f0-9]{32}$"
+            },
+            "challenge": {
+              "type": "boolean"
             }
           },
           "required": [],
@@ -5328,6 +5363,18 @@
                     "action"
                   ],
                   "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "const": "challenge"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             }
@@ -5392,6 +5439,9 @@
                 "delivery": {
                   "type": "string",
                   "pattern": "^[a-f0-9]{32}$"
+                },
+                "challenge": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -5530,6 +5580,9 @@
                 "delivery": {
                   "type": "string",
                   "pattern": "^[a-f0-9]{32}$"
+                },
+                "challenge": {
+                  "type": "boolean"
                 }
               },
               "required": [],

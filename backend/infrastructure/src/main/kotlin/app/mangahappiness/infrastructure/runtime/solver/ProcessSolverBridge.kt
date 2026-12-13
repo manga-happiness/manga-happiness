@@ -759,6 +759,8 @@ class ProcessSolverBridge(
                         put("request", entry.key)
                         put("userAgent", data["userAgent"] as JsonElement)
                         put("delivery", data["delivery"] as JsonElement)
+                        // Whether FlareSolverr met a challenge: without one, the runner knows a person would not help.
+                        data["challenge"]?.let { put("challenge", it) }
                     },
                 )
             } else {

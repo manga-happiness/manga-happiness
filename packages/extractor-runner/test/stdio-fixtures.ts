@@ -50,7 +50,9 @@ export const createSource = defineSource(manifest, (context) => ({
     }
     // A source that tries to raise its own priority; the host keeps the class of the operation.
     const claim = input.query === 'claim' ? { priority: 'interactive' } : {};
-    const response = await context.http.request({ url: base + '/search?q=' + encodeURIComponent(input.query ?? ''), signal: options?.signal, ...claim });
+    // A source that opens a page as a browser would, through the worker bridge.
+    const intent = input.query === 'navigate' ? { destination: 'document', initiator: base + '/home' } : {};
+    const response = await context.http.request({ url: base + '/search?q=' + encodeURIComponent(input.query ?? ''), signal: options?.signal, ...claim, ...intent });
     if (input.query?.startsWith('slow-log')) { console.warn('after ' + input.query); }
     const body = await response.json();
     const ref = context.references.put({ token: body.token });
@@ -142,13 +144,18 @@ export async function storePackage(root: string, module: string, declared: Packa
   return hash;
 }
 
-/** A PNG-typed body of [size] bytes sent in small chunks so relays and pauses are observable. */
-export const IMAGE_BYTES = 600 * 1024;
+/**
+ * A PNG-typed body of [size] bytes sent in small chunks so relays and pauses are observable; large enough that
+ * any HTTP client delivers it in many chunks.
+ */
+export const IMAGE_BYTES = 4 * 1024 * 1024;
 
 export class TestServer {
   readonly requests: string[] = [];
   /** The User-Agent of each request, in order. */
   readonly userAgents: string[] = [];
+  /** The fetch metadata of each request, in order. */
+  readonly fetchModes: (string | undefined)[] = [];
   private held: (() => void)[] = [];
   private server: Server;
   base = '';
@@ -191,6 +198,7 @@ export class TestServer {
 
     this.requests.push(url.pathname + url.search);
     this.userAgents.push(request.headers['user-agent'] ?? '');
+    this.fetchModes.push(request.headers['sec-fetch-mode'] as string | undefined);
 
     if (url.pathname === '/search') {
       if (url.searchParams.get('q')?.startsWith('slow')) {
@@ -199,6 +207,13 @@ export class TestServer {
 
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ title: 'Found ' + url.searchParams.get('q'), token: 'private-token' }));
+
+      return;
+    }
+
+    if (url.pathname === '/interstitial') {
+      response.writeHead(403, { 'content-type': 'text/html' });
+      response.end('<html><head><title>Just a moment...</title></head><body>Checking your browser</body></html>');
 
       return;
     }

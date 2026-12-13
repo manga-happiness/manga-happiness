@@ -1,23 +1,27 @@
-import { ProxyAgent } from 'undici';
 import type { HttpTransportOptions } from './http-transport-options.js';
 import type { Clock } from '../../application/ports/clock.js';
 import type { HttpTransport } from '../../application/ports/http-transport.js';
+import type { HttpWire } from '../../application/ports/http-wire.js';
+import type { HttpWireRequest } from '../../application/models/http-wire-request.js';
 import { MemorySession } from '../sessions/memory-session.js';
 import { RequestGate } from './request-gate.js';
+import { UndiciWire } from './undici-wire.js';
 import { systemClock } from '../time/system-clock.js';
 import type { HttpRequest } from '../../domain/models/http/http-request.js';
 import { SourceError } from '../../domain/models/source/source-error.js';
 import { inspectChallenge } from '../../domain/services/challenges.js';
+import { applyFetchMetadata } from './fetch-metadata.js';
 
 export class DefaultHttpTransport implements HttpTransport {
   readonly session: MemorySession;
   private clock: Clock;
   private gates = new Map<string, RequestGate>();
-  private proxies = new Map<string, ProxyAgent>();
+  private wire: HttpWire;
 
   constructor(private options: HttpTransportOptions = {}) {
     this.session = options.session ?? new MemorySession();
     this.clock = options.clock ?? systemClock;
+    this.wire = options.wire ?? new UndiciWire();
 
     for (const number of [options.requestsPerSecond ?? 10, options.maxConcurrent ?? 4, options.timeoutMs ?? 30000]) {
       if (!Number.isFinite(number) || number <= 0) {
@@ -31,7 +35,7 @@ export class DefaultHttpTransport implements HttpTransport {
   }
 
   async close(): Promise<void> {
-    await Promise.all([...this.proxies.values()].map((proxy) => proxy.close()));
+    await this.wire.close();
   }
 
   async request(request: HttpRequest): Promise<Response> {
@@ -49,6 +53,16 @@ export class DefaultHttpTransport implements HttpTransport {
     const signal = request.signal ? AbortSignal.any([request.signal, controller.signal]) : controller.signal;
     const generation = this.session.generation;
     const identity = this.session.identity;
+    // With a declared destination, the fetch metadata follows the page that makes the request: the initiator, else the
+    // page in the source's `Referer`, else (for anything but a navigation the user starts) the first target itself.
+    const referrer = headers.get('referer');
+    const initiatorUrl = request.destination
+      ? [request.initiator, referrer, request.destination === 'document' ? undefined : request.url]
+          .map((candidate) => (candidate && URL.canParse(candidate) ? new URL(candidate) : undefined))
+          .find((candidate) => candidate && ['http:', 'https:'].includes(candidate.protocol))
+      : undefined;
+
+    let fetchSite: ReturnType<typeof applyFetchMetadata> | undefined;
     let release: (() => void) | undefined;
     let transferred = false;
 
@@ -80,36 +94,24 @@ export class DefaultHttpTransport implements HttpTransport {
           headers.set('cookie', cookies);
         }
 
-        let dispatcher: ProxyAgent | undefined;
-
-        if (identity.proxy) {
-          dispatcher = this.proxies.get(identity.proxy);
-
-          if (!dispatcher) {
-            dispatcher = new ProxyAgent(identity.proxy);
-            this.proxies.set(identity.proxy, dispatcher);
-          }
+        if (request.destination) {
+          fetchSite = applyFetchMetadata(headers, request.destination, url, initiatorUrl, referrer, fetchSite);
         }
 
-        const init: RequestInit & { dispatcher?: ProxyAgent } = {
-          method,
-          headers,
-          signal,
-          redirect: 'manual',
-        };
+        const exchange: HttpWireRequest = { url, method, headers, signal };
 
         if (body !== undefined) {
-          init.body = body as BodyInit;
+          exchange.body = body;
         }
 
-        if (dispatcher) {
-          init.dispatcher = dispatcher;
+        if (identity.proxy) {
+          exchange.proxy = identity.proxy;
         }
 
         let response: Response;
 
         try {
-          response = await (this.options.fetch ?? globalThis.fetch)(url, init);
+          response = await this.wire.send(exchange);
         } catch (error) {
           // A cancellation stays a cancellation; anything else is the network failing to reach the
           // source (refused, reset, DNS, TLS). It is typed so the host can retry it, and carries

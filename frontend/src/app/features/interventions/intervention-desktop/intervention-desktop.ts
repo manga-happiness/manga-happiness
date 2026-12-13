@@ -1,11 +1,13 @@
 import { DOCUMENT } from '@angular/common';
-import { Component, DestroyRef, ElementRef, afterNextRender, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { combineLatest } from 'rxjs';
 import type { Subscription } from 'rxjs';
 import { applicationSocketUrl } from '../../../core/api/application-url.js';
 import { AuthSession } from '../../../core/auth/auth-session.js';
+import { RuntimeStatus } from '../../../core/runtime-status/runtime-status.js';
+import { interventionEndText } from '../../../shared/presentation/intervention-end.js';
 import { NoVncDesktop } from './novnc-desktop.js';
 
 /**
@@ -25,6 +27,12 @@ export class InterventionDesktop {
   private readonly screen = viewChild.required<ElementRef<HTMLElement>>('screen');
   protected readonly id = signal(this.route.snapshot.paramMap.get('id') ?? '');
   protected readonly status = signal('browser.connecting');
+  private readonly runtime = inject(RuntimeStatus);
+  /** Why the verification ended, once the runner says so; the desktop then explains it. */
+  protected readonly endReason = computed(
+    () => this.runtime.snapshot().interventions.find((item) => item.id === this.id())?.endReason ?? null,
+  );
+  protected readonly endText = interventionEndText;
   private desktop: NoVncDesktop | undefined;
   private subscription: Subscription | undefined;
 
