@@ -80,6 +80,22 @@
     }
   },
   {
+    "call": "anonymous DELETE /api/interventions/history unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "anonymous DELETE /api/library/entries/{id} unknown",
     "status": 401,
     "headers": {
@@ -2629,6 +2645,22 @@
     }
   },
   {
+    "call": "anonymous POST /api/interventions/{id}/cancel unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "anonymous POST /api/library/entries/{id}/cover/refresh unknown",
     "status": 401,
     "headers": {
@@ -4917,6 +4949,22 @@
     }
   },
   {
+    "call": "reader DELETE /api/interventions/history unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "reader DELETE /api/library/entries/{id} unknown",
     "status": 403,
     "headers": {
@@ -6262,6 +6310,22 @@
   },
   {
     "call": "reader POST /api/interventions/{id}/access unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader POST /api/interventions/{id}/cancel unknown",
     "status": 403,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -10901,6 +10965,12 @@
     }
   },
   {
+    "call": "admin DELETE /api/interventions/history unknown",
+    "status": 204,
+    "headers": {},
+    "body": null
+  },
+  {
     "call": "admin DELETE /api/library/entries/{id} unknown",
     "status": 204,
     "headers": {},
@@ -11495,6 +11565,12 @@
       "pausedUntil": null,
       "retryAfterSeconds": null
     }
+  },
+  {
+    "call": "admin POST /api/interventions/{id}/cancel unknown",
+    "status": 204,
+    "headers": {},
+    "body": null
   },
   {
     "call": "admin POST /api/library/entries/{id}/cover/refresh unknown",
