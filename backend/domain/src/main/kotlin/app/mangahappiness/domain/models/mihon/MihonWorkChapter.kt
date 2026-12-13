@@ -14,4 +14,5 @@ data class MihonWorkChapter(
     val chapterId: String? = null,
     val sourceNumber: String? = null,
     val lastRead: Long? = null,
+    val belongsToUpstreamWork: Boolean = true,
 )

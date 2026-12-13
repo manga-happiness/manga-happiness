@@ -33,6 +33,7 @@ replace the terms of adapted upstream code or bundled dependencies.
   `BackupChapter`, `BackupCategory`, `BackupTracking`, `BackupHistory`, `BackupSource`,
   `BackupPreference`), read at the local Komikku revision `617c8788d5` and shared with Mihon
   (https://github.com/mihonapp/mihon, Apache License 2.0, Mihon and Tachiyomi contributors).
+  Komikku's `BackupMergedMangaReference` field numbers also identify the members of a merged work.
   Adaptation: an independent Kotlin protobuf reader/writer in
   `backend/infrastructure/.../mihon/TachibkCodec.kt` covering only the fields the import and
   export use; no Mihon code is copied. The file carries the origin and modifications.

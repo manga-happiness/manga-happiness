@@ -4,10 +4,17 @@
     <h1>{{ 'interventions.text02' | translate }}</h1>
     <p>{{ 'interventions.text03' | translate }}</p>
   </div>
-  <button type="button" class="button subtle inline-flex items-center gap-1" (click)="refresh()">
-    <svg lucideRefreshCw class="size-[18px] shrink-0"></svg>
-    {{ 'interventions.text04' | translate }}
-  </button>
+  <div class="flex flex-wrap gap-2">
+    @if (!selectedId() && canClear()) {
+      <button type="button" class="button subtle" [disabled]="updating()" (click)="clearHistory()">
+        {{ 'interventions.clear' | translate }}
+      </button>
+    }
+    <button type="button" class="button subtle inline-flex items-center gap-1" (click)="refresh()">
+      <svg lucideRefreshCw class="size-[18px] shrink-0"></svg>
+      {{ 'interventions.text04' | translate }}
+    </button>
+  </div>
 </div>
 @if (error()) {
   <div role="alert" class="notice error">{{ error() | translate }}</div>
@@ -27,7 +34,7 @@
         <p-button
           [label]="'interventions.text06' | translate"
           [loading]="busy() === item.id"
-          [disabled]="busy() !== ''"
+          [disabled]="busy() !== '' || updating()"
           (onClick)="open(item)"
         >
           <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
@@ -46,6 +53,11 @@
           {{ 'interventions.text10' | translate }}
           <svg lucideArrowRight class="size-4 shrink-0"></svg>
         </a>
+      }
+      @if (!ended(item)) {
+        <button type="button" class="button subtle" [disabled]="updating() || busy() !== ''" (click)="cancel(item)">
+          {{ 'interventions.cancel' | translate }}
+        </button>
       }
     </div>
   </section>

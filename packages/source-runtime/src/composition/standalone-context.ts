@@ -9,6 +9,7 @@ export interface StandaloneContext extends SourceContext {
     snapshot(): InterventionSnapshot[];
     subscribe(listener: (snapshot: InterventionSnapshot) => void): () => void;
     cancelOperation(operationId: string): void;
+    cancelIntervention(id: string): boolean;
     /** True while the operation waits for or takes part in an automatic challenge resolution. */
     waitingForSolver(operationId: string): boolean;
     /** True while the operation waits for a person, whose intervention has its own deadline. */

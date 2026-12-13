@@ -91,9 +91,6 @@
               </li>
             }
           </ul>
-          <button type="button" class="button mt-3" [disabled]="imports.busy()" (click)="imports.resolve()">
-            {{ 'mihon.sources.resolve' | translate }}
-          </button>
         </section>
       }
       @if (kind === 'personal' && imports.session()?.credentials?.length) {
@@ -101,6 +98,11 @@
       }
       <app-mihon-review [kind]="kind" />
       <div class="mt-4 flex flex-wrap items-center gap-3">
+        @if (imports.pending().length) {
+          <button type="button" class="button subtle" [disabled]="imports.busy()" (click)="imports.resolve()">
+            {{ 'mihon.sources.resolve' | translate }}
+          </button>
+        }
         <p-button
           [label]="'mihon.confirm.button' | translate"
           [loading]="imports.busy()"

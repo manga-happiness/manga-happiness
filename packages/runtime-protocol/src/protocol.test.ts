@@ -151,6 +151,7 @@ describe('runtime protocol v4', () => {
   });
   it('negotiates the highest shared contract level', () => {
     expect(agreeLevel(['3.0', level])).toBe(level);
+    expect(agreeLevel(['1.0', '1.1'])).toBe('1.1');
     expect(agreeLevel(['3.0', '5.0'])).toBeUndefined();
     expect(
       validateMessage(level, 'runner', 'up', {
@@ -170,6 +171,13 @@ describe('runtime protocol v4', () => {
         settings: { workers: 2, heartbeatMs: 1000, maxChunkBytes: 65536 },
       }),
     ).toThrow();
+  });
+
+  it('sends intervention cancellation only under contract level 1.1', () => {
+    const cancellation = { t: 'cancel-intervention', interventionId: 'verification-1' };
+
+    expect(validateMessage('1.1', 'runner', 'down', cancellation)).toEqual(cancellation);
+    expect(() => validateMessage('1.0', 'runner', 'down', cancellation)).toThrowError(expect.objectContaining({ code: 'UNKNOWN_MESSAGE' }));
   });
   it('bounds image chunks and keeps their bytes out of the header', () => {
     expect(validateMessage(level, 'runner', 'up', { t: 'chunk', op: 'op-1', n: CHUNK_MAX_BYTES }).t).toBe('chunk');

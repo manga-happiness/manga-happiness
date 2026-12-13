@@ -50,9 +50,12 @@ export class MihonImportPage {
 
     return works.filter((work) => work.state !== 'PENDING' || work.reason !== null).length;
   });
-  protected readonly unresolvedSources = computed(() =>
-    (this.imports.session()?.sources ?? []).filter((source) => source.state !== 'MATCHED'),
-  );
+  protected readonly unresolvedSources = computed(() => {
+    const session = this.imports.session();
+    const pendingSources = new Set(session?.works.filter((work) => work.state === 'PENDING').map((work) => work.upstreamSource));
+
+    return (session?.sources ?? []).filter((source) => source.state !== 'MATCHED' && pendingSources.has(source.upstreamId));
+  });
 
   constructor() {
     void this.imports.load(this.kind);

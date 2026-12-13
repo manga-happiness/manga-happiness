@@ -1,7 +1,7 @@
 /** Major version of the private process contract; levels refine it inside the major. */
 export const PROTOCOL_MAJOR = 1 as const;
 /** Contract levels this definition declares, oldest first. The handshake picks one of them. */
-export const CONTRACT_LEVELS = ['1.0'] as const;
+export const CONTRACT_LEVELS = ['1.0', '1.1'] as const;
 export type ContractLevel = (typeof CONTRACT_LEVELS)[number];
 /** Largest binary payload a single `chunk` frame may carry. */
 export const CHUNK_MAX_BYTES = 256 * 1024;
@@ -289,6 +289,7 @@ export type RunnerDownMessage =
   | { t: 'welcome'; level: ContractLevel; generation: number; packagesRoot: string; settings: RunnerSettings }
   | OperationCommand
   | { t: 'cancel' | 'pause' | 'resume'; op: string }
+  | { t: 'cancel-intervention'; interventionId: string }
   | RunnerRequest
   /** `challenge`: whether FlareSolverr met a challenge (its solution carried `cf_clearance`). */
   | { t: 'solver-granted'; request: string; userAgent: string; delivery: string; challenge?: boolean }

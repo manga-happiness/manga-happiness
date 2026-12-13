@@ -2925,7 +2925,8 @@
         },
         "level": {
           "enum": [
-            "1.0"
+            "1.0",
+            "1.1"
           ]
         },
         "generation": {
@@ -4057,6 +4058,25 @@
       ],
       "additionalProperties": false
     },
+    "CancelIntervention": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "cancel-intervention"
+        },
+        "interventionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        }
+      },
+      "required": [
+        "t",
+        "interventionId"
+      ],
+      "additionalProperties": false
+    },
     "Pause": {
       "type": "object",
       "properties": {
@@ -4907,7 +4927,8 @@
         },
         "level": {
           "enum": [
-            "1.0"
+            "1.0",
+            "1.1"
           ]
         },
         "settings": {

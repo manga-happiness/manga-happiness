@@ -106,7 +106,7 @@ class RunnerConnection internal constructor(
     /** Sends one validated message from the calling thread (which may block while the runner is not reading). */
     fun send(header: JsonObject) {
         // Only message types this client is written to send ever reach the channel.
-        if (ProcessFrames.type(header) !in SENT_TYPES) throw SourceFailure(RUNNER_CONTRACT_VIOLATION)
+        if (ProcessFrames.type(header) !in sentTypes(level)) throw SourceFailure(RUNNER_CONTRACT_VIOLATION)
         try {
             channel.send(header)
         } catch (failure: ProcessChannelException) {
@@ -168,6 +168,19 @@ class RunnerConnection internal constructor(
     override fun resume(operationId: String) = queue(flow("resume", operationId))
 
     override fun cancel(operationId: String) = queue(flow("cancel", operationId))
+
+    fun cancelIntervention(id: String): Boolean {
+        val intervention = interventions[id] ?: return true
+        if ((intervention["state"] as? JsonPrimitive)?.content !in OPEN_INTERVENTION_STATES) return true
+        if (!supportsInterventionCancellation(level)) return false
+        queue(
+            buildJsonObject {
+                put("t", CANCEL_INTERVENTION)
+                put("interventionId", id)
+            },
+        )
+        return true
+    }
 
     /** Ends the channel; the process sees the end of its stdin and exits. */
     fun close() {
@@ -370,6 +383,14 @@ class RunnerConnection internal constructor(
 
         val OPEN_INTERVENTION_STATES = setOf("AUTO_SOLVING", "WAITING_FOR_BROWSER", "WAITING_FOR_HUMAN", "VALIDATING")
         private val logger = LoggerFactory.getLogger(RunnerConnection::class.java)
+
+        private const val CANCEL_INTERVENTION = "cancel-intervention"
+        private val SENT_TYPES_WITH_INTERVENTION_CANCELLATION = SENT_TYPES + CANCEL_INTERVENTION
+
+        private fun supportsInterventionCancellation(level: String?): Boolean = level != null && version(level) >= version("1.1")
+
+        internal fun sentTypes(level: String?): Set<String> =
+            if (supportsInterventionCancellation(level)) SENT_TYPES_WITH_INTERVENTION_CANCELLATION else SENT_TYPES
 
         private fun version(level: String): Long = level.split('.').fold(0L) { total, part -> total * 100_000 + (part.toLongOrNull() ?: 0) }
     }

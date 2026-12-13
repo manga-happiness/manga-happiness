@@ -18,4 +18,5 @@ data class MihonWork(
     val categories: List<Long> = emptyList(),
     val tracking: List<MihonTracking> = emptyList(),
     val history: List<MihonHistory> = emptyList(),
+    val mergedWorks: List<MihonWorkIdentity> = emptyList(),
 )

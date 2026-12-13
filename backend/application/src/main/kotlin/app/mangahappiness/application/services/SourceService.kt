@@ -33,6 +33,7 @@ import app.mangahappiness.domain.models.source.SourcePreference
 import app.mangahappiness.domain.models.source.SourceReference
 import app.mangahappiness.domain.models.source.lifecycle.InstallationStatus
 import app.mangahappiness.domain.models.source.lifecycle.SourceOperationKind
+import app.mangahappiness.domain.models.source.session.Intervention
 import app.mangahappiness.domain.models.source.session.SourceSession
 import app.mangahappiness.domain.services.CatalogBusinessService
 
@@ -519,7 +520,7 @@ class SourceService(
             state.interventions.forEach(queue::saveIntervention)
             val current = state.interventions.map { it.id }.toSet()
             for (old in queue.interventions()) {
-                if (old.id in current || old.state in setOf("RESOLVED", "EXPIRED", "CANCELLED", "BROWSER_LOST")) continue
+                if (old.id in current || old.state in Intervention.TERMINAL_STATES) continue
                 val session = state.sessions.firstOrNull { it.id == old.sessionId }
                 // Gone from the runner's state: without its session the generation that held it ended.
                 val (status, endReason) =
@@ -540,6 +541,8 @@ class SourceService(
                 )
             }
         }
+
+    fun cancelIntervention(id: String) = runtime.cancelIntervention(id)
 
     fun retrySource(sourceId: String) {
         val state = refreshState()

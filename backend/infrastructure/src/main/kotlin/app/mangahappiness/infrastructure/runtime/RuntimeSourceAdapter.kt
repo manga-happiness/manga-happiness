@@ -1,5 +1,6 @@
 package app.mangahappiness.infrastructure.runtime
 
+import app.mangahappiness.application.BrowserAccessFailure
 import app.mangahappiness.application.SourceFailure
 import app.mangahappiness.application.SourceRuntime
 import app.mangahappiness.application.models.LocalChapterCandidate
@@ -430,6 +431,10 @@ class RuntimeSourceAdapter(
 
     override fun cancel(operationId: String) {
         guarded { client.cancel(operationId) }
+    }
+
+    override fun cancelIntervention(id: String) {
+        if (client.running()?.cancelIntervention(id) == false) throw BrowserAccessFailure("INTERVENTION_CANCEL_UNAVAILABLE")
     }
 
     override fun compatibility(): RuntimeCompatibility = compatibility.invoke()

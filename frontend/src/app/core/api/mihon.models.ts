@@ -90,6 +90,8 @@ export interface MihonCatalogWork {
   mangaId: string;
   title: string;
   nsfw?: boolean;
+  coverUrl: string | null;
+  url: string | null;
 }
 
 /** A work of the caller's collection in the export review, with the reason it is left out. */

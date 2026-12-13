@@ -110,6 +110,10 @@ export class Runner {
     this.operations.cancel(operationId);
   }
 
+  cancelIntervention(id: string): void {
+    this.sessions.cancelIntervention(id);
+  }
+
   /** Answers one backend request with the data of its `reply`. */
   async request(request: RunnerRequest): Promise<JsonValue> {
     this.assertOpen();

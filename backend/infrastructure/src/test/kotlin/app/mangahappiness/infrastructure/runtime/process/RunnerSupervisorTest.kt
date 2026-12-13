@@ -1,5 +1,6 @@
 package app.mangahappiness.infrastructure.runtime.process
 
+import app.mangahappiness.application.BrowserAccessFailure
 import app.mangahappiness.application.SourceFailure
 import app.mangahappiness.application.models.OutboundNetworkRoute
 import app.mangahappiness.application.models.RunnerLeaseKind
@@ -19,6 +20,7 @@ import app.mangahappiness.infrastructure.runtime.images.ImageBufferException
 import app.mangahappiness.infrastructure.runtime.images.ImageBufferSettings
 import app.mangahappiness.infrastructure.runtime.images.ImageOperationBuffers
 import app.mangahappiness.infrastructure.runtime.images.ImageOverflowStore
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -126,6 +128,33 @@ class RunnerSupervisorTest {
 
     private fun advance(duration: Duration) {
         clock.addAndGet(duration.toMillis())
+    }
+
+    @Test
+    fun `an operator cancels an open verification by ID when the running generation supports it`() {
+        for (level in listOf("1.0", "1.1")) {
+            val hello = JsonObject(FakeRunner.HELLO + ("contract" to buildJsonArray { add(JsonPrimitive(level)) }))
+            val launcher = FakeLauncher { FakeRunner(hello) }
+            val stack = Stack(launcher)
+            val connection = stack.supervisor.ready()
+            val header =
+                Json.parseToJsonElement(
+                    """{"t":"intervention","intervention":{"id":"verify-1","sessionId":"session-1","sourceId":"test.fake",
+                   "origin":"https://fixture.invalid","reason":"CHALLENGE","generation":1,"operationIds":["search-1"],
+                   "state":"WAITING_FOR_HUMAN","revision":1,"createdAt":1,"updatedAt":1,"expiresAt":2}}""",
+                ) as JsonObject
+            launcher.last.send(header)
+            waitFor { connection.openInterventions() == 1 }
+            if (level == "1.1") {
+                stack.runtime.cancelIntervention("verify-1")
+                waitFor { "cancel-intervention" in launcher.last.types() }
+                assertEquals(JsonPrimitive("verify-1"), launcher.last.received.last()["interventionId"])
+            } else {
+                val failure = assertThrows(BrowserAccessFailure::class.java) { stack.runtime.cancelIntervention("verify-1") }
+                assertEquals("INTERVENTION_CANCEL_UNAVAILABLE", failure.code)
+                assertFalse("cancel-intervention" in launcher.last.types())
+            }
+        }
     }
 
     private fun page(id: String) =

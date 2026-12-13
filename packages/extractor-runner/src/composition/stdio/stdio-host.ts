@@ -116,6 +116,9 @@ export class StdioHost {
       case 'cancel':
         this.runner?.cancel(message.op);
         break;
+      case 'cancel-intervention':
+        this.runner?.cancelIntervention(message.interventionId);
+        break;
       case 'pause':
         this.pause(message.op);
         break;

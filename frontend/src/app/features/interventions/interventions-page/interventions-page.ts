@@ -1,6 +1,6 @@
 import { LucideArrowRight, LucideCircleCheck, LucideLoaderCircle, LucideRefreshCw, LucideShieldAlert } from '@lucide/angular';
 import { DOCUMENT } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -14,6 +14,7 @@ import { RuntimeStatus } from '../../../core/runtime-status/runtime-status.js';
 import { SourceAvailability } from '../../../core/source-availability/source-availability.js';
 import { interventionEndLabel, interventionEndText } from '../../../shared/presentation/intervention-end.js';
 import { statusLabel } from '../../../shared/presentation/status-label.js';
+import { Confirmation } from '../../../shared/ui/confirmation.js';
 
 const ENDED = new Set(['RESOLVED', 'EXPIRED', 'CANCELLED', 'BROWSER_LOST']);
 
@@ -35,6 +36,8 @@ const ENDED = new Set(['RESOLVED', 'EXPIRED', 'CANCELLED', 'BROWSER_LOST']);
 })
 export class InterventionsPage {
   private readonly api = inject(RuntimeApi);
+  private readonly confirmation = inject(Confirmation);
+  private readonly owner = inject(DestroyRef);
   private readonly document = inject(DOCUMENT);
   private readonly view = this.document.defaultView;
   protected readonly runtime = inject(RuntimeStatus);
@@ -46,11 +49,14 @@ export class InterventionsPage {
   protected readonly selectedId = toSignal(inject(ActivatedRoute).paramMap.pipe(map((params) => params.get('id'))), { initialValue: null });
   protected readonly error = signal('');
   protected readonly busy = signal('');
+  private readonly updatingState = signal(false);
+  protected readonly updating = this.updatingState.asReadonly();
   protected readonly items = computed(() => {
     const selected = this.selectedId();
 
     return this.runtime.snapshot().interventions.filter((i) => !selected || i.id === selected);
   });
+  protected readonly canClear = computed(() => this.runtime.snapshot().interventions.some(this.ended));
 
   constructor() {
     void this.refresh();
@@ -62,6 +68,51 @@ export class InterventionsPage {
       this.error.set('');
     } catch (error) {
       this.error.set(errorMessage(error));
+    }
+  }
+
+  protected async cancel(item: Intervention) {
+    const accepted = await this.confirmation.ask(
+      {
+        header: 'interventions.cancel',
+        message: 'interventions.cancelConfirm',
+        accept: 'interventions.cancel',
+        reject: 'interventions.keep',
+        destructive: true,
+      },
+      this.owner,
+    );
+
+    if (accepted) await this.update(() => this.api.cancelIntervention(item.id));
+  }
+
+  protected async clearHistory() {
+    const accepted = await this.confirmation.ask(
+      {
+        header: 'interventions.clear',
+        message: 'interventions.clearConfirm',
+        accept: 'interventions.clear',
+        reject: 'interventions.keep',
+        destructive: true,
+      },
+      this.owner,
+    );
+
+    if (accepted) await this.update(() => this.api.clearInterventionHistory());
+  }
+
+  private async update(action: () => Promise<unknown>) {
+    if (this.updating()) return;
+    this.updatingState.set(true);
+    this.error.set('');
+
+    try {
+      await action();
+      await this.refresh();
+    } catch (error) {
+      this.error.set(errorMessage(error));
+    } finally {
+      this.updatingState.set(false);
     }
   }
 

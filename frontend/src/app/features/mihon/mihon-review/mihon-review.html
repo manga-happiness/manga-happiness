@@ -12,12 +12,13 @@
   </label>
   <ul class="m-0 grid list-none gap-3 p-0" [attr.aria-label]="'mihon.review.listLabel' | translate">
     @for (work of works(); track work.key) {
+      @let original = sourcesByUpstreamId().get(work.upstreamSource);
       <li class="work" [hidden]="!visibleWorks().has(work)" [class.skipped]="work.state === 'SKIPPED'">
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div class="min-w-0 flex-1">
             <p class="title">{{ work.title || ('mihon.review.untitled' | translate) }}</p>
             <p class="muted text-sm">
-              {{ sourceNames().get(work.upstreamSource) }} ·
+              {{ original?.name || original?.upstreamId }} ·
               <span class="status" [class.waiting]="work.state === 'PENDING'" [class.complete]="work.state === 'MATCHED'">{{
                 'mihon.review.state.' + work.state | translate
               }}</span>
@@ -97,6 +98,7 @@
             class="mt-3 block"
             [kind]="kind()"
             [title]="work.title"
+            [originalSource]="original"
             (chosen)="choose(work, $event)"
             (cancelled)="closePicker()"
           />

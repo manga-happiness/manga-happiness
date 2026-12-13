@@ -128,7 +128,7 @@ class ApplicationComponents internal constructor(
     val trackers: TrackerModule = TrackerModule(registry, settings, stores, reading, library, proxies)
     val webhooks: WebhookModule = WebhookModule(registry, stores, publicBase, proxies)
     val imports = ChapterImportModule(registry, settings, stores, downloads, sources, downloadDirectory)
-    val mihon = MihonModule(registry, settings, stores, sources, downloads, trackers, reading)
+    val mihon = MihonModule(registry, settings, stores, sources, downloads, trackers, reading, library)
     val logs = LogModule(registry, stores, logBuffer)
     val opds = OpdsModule(registry, stores, downloads, reading, library)
     val backups = BackupModule(registry, stores, accounts, dataDirectory, APPLICATION_VERSION)

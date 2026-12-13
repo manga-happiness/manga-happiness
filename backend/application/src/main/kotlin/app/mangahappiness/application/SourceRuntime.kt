@@ -164,6 +164,8 @@ interface SourceRuntime {
 
     fun cancel(operationId: String)
 
+    fun cancelIntervention(id: String): Unit = throw BrowserAccessFailure("INTERVENTION_CANCEL_UNAVAILABLE")
+
     /** Whether the connected runner is the version this application expects. */
     fun compatibility(): RuntimeCompatibility = RuntimeCompatibility(RuntimeCompatibilityState.COMPATIBLE)
 

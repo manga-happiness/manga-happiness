@@ -109,6 +109,12 @@ export class SessionService {
     return [...this.interventions.values()];
   }
 
+  cancelIntervention(id: string): void {
+    const sessionId = this.interventions.get(id)?.sessionId;
+
+    if (sessionId) this.bindings.get(sessionId)?.context.controls.cancelIntervention(id);
+  }
+
   async retry(command: Extract<RunnerRequest, { of: 'retry-session' }>): Promise<SessionSnapshot> {
     const sessionId = command.sessionId;
     const binding = this.bindings.get(sessionId);

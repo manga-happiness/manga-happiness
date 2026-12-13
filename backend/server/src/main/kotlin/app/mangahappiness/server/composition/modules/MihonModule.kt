@@ -22,6 +22,7 @@ class MihonModule(
     downloads: DownloadModule,
     trackers: TrackerModule,
     reading: ReadingModule,
+    library: LibraryModule,
 ) {
     private val codec = TachibkCodec()
 
@@ -51,6 +52,7 @@ class MihonModule(
                 installer,
                 reading.history,
                 maxFileBytes = settings.long("manga.mihon.max-bytes", 256L * 1024 * 1024),
+                coverUrl = { library.management.libraryCoverUrl(it) },
                 failed = { sessionId, failure ->
                     LoggerFactory
                         .getLogger(

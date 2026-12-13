@@ -18,4 +18,8 @@ data class Intervention(
      * `BROWSER_LOST`, `BROWSER_FAILED`, `SERVER_BLOCKED` or `RUNNER_STOPPED`.
      */
     val endReason: String? = null,
-)
+) {
+    companion object {
+        val TERMINAL_STATES = setOf("RESOLVED", "EXPIRED", "CANCELLED", "BROWSER_LOST")
+    }
+}

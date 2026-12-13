@@ -501,7 +501,9 @@ internal class QueuePersistenceAdapter(
 
     override fun saveIntervention(intervention: Intervention) = publicState.saveIntervention(intervention)
 
-    override fun interventions(): List<Intervention> = publicState.interventions()
+    override fun interventions(includeDismissed: Boolean): List<Intervention> = publicState.interventions(includeDismissed)
+
+    override fun dismissFinishedInterventions() = publicState.dismissFinishedInterventions()
 
     private fun allJobs(): List<DownloadJob> =
         JobsTable

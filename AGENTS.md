@@ -283,7 +283,7 @@ add APK execution, Suwayomi, or automatic source updates.
   `rtk proxy npm run runner-contract:check` must pass. Declare every message type
   either side writes in `schemas.ts`; the backend coverage test fails for a type
   the contract lacks, and a level only grows by additions. The current
-  supported level is `1.0`. Validate outgoing
+  supported levels are `1.0` and `1.1`. Validate outgoing
   messages before writing and incoming ones before use; image bytes travel only
   in `chunk` frames bounded by the contract, outside schema validation but with a
   validated header. A violation is the non-retryable `RUNNER_CONTRACT_VIOLATION`;

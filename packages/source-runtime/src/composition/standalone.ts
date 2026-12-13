@@ -135,6 +135,9 @@ export async function createStandaloneContext(options: {
       cancelOperation(operationId) {
         recovery.cancelOperation(operationId);
       },
+      cancelIntervention(id) {
+        return recovery.cancel(id);
+      },
       waitingForSolver(operationId) {
         return recovery.waitingForSolver(operationId);
       },

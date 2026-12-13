@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonObject
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.less
 import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -193,9 +194,21 @@ internal class PublicStatePersistence(
             }
         }
 
-    fun interventions(): List<Intervention> =
+    fun dismissFinishedInterventions() {
+        db.write {
+            val changed =
+                InterventionsTable.update({
+                    (InterventionsTable.dismissed eq 0) and (InterventionsTable.state inList Intervention.TERMINAL_STATES)
+                }) { it[dismissed] = 1 }
+            if (changed > 0) events.append("intervention", null)
+        }
+    }
+
+    fun interventions(includeDismissed: Boolean): List<Intervention> =
         db.read {
-            InterventionsTable.selectAll().orderBy(InterventionsTable.updatedAt to SortOrder.DESC).map {
+            val query = InterventionsTable.selectAll()
+            if (!includeDismissed) query.where { InterventionsTable.dismissed eq 0 }
+            query.orderBy(InterventionsTable.updatedAt to SortOrder.DESC).map {
                 Intervention(
                     it[InterventionsTable.externalId],
                     it[InterventionsTable.sessionId],

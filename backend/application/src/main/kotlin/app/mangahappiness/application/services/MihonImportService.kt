@@ -19,6 +19,7 @@ import app.mangahappiness.application.stores.MihonImportStore
 import app.mangahappiness.application.stores.PersonalLibraryStore
 import app.mangahappiness.application.stores.ReadingProgressStore
 import app.mangahappiness.application.stores.TrackerLinkStore
+import app.mangahappiness.domain.models.catalog.Manga
 import app.mangahappiness.domain.models.library.Category
 import app.mangahappiness.domain.models.library.LibraryEntry
 import app.mangahappiness.domain.models.mihon.MihonChapterHint
@@ -45,6 +46,7 @@ import app.mangahappiness.domain.services.MihonImportBusinessService
 import app.mangahappiness.domain.services.ReadingProgressBusinessService
 import app.mangahappiness.domain.services.WorkNsfwBusinessService
 import java.io.InputStream
+import java.text.Normalizer
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
@@ -80,6 +82,7 @@ class MihonImportService(
     private val worker: ExecutorService =
         Executors.newSingleThreadExecutor { Thread(it, "manga-mihon-import").apply { isDaemon = true } },
     private val failed: (sessionId: String, failure: Exception) -> Unit = { _, _ -> },
+    private val coverUrl: (LibraryEntry) -> String? = { null },
 ) : AutoCloseable {
     private val locks = ConcurrentHashMap<String, Any>()
 
@@ -118,6 +121,8 @@ class MihonImportService(
             }
             val time = now()
             val names = backup.sources.associate { it.sourceId to it.name }
+            val groups = groupMihonBackup(backup.works).filter { kind == MihonImportKind.PERSONAL || it.any { work -> work.favorite } }
+            val groupedWorks = groups.flatMapIndexed { group, members -> members.map { group to it } }
             val session =
                 MihonImportSession(
                     id = newId(),
@@ -129,14 +134,15 @@ class MihonImportService(
                     expiresAt = time + expiryMillis,
                     ignored = ignored(backup, kind),
                     sources =
-                        backup.works
-                            .map { it.source }
+                        groupedWorks
+                            .map { (_, work) -> work.source }
+                            .filter { it != MIHON_MERGED_SOURCE }
                             .distinct()
                             .map { MihonSourceResolution(it.toString(), names[it].orEmpty(), MihonSourceState.MISSING) },
                 )
             val categories = backup.categories.associate { it.order to it.name }
             val works =
-                backup.works.mapIndexed { index, work ->
+                groupedWorks.mapIndexed { index, (group, work) ->
                     val history = work.history.groupingBy { it.url }.fold(0L) { latest, record -> maxOf(latest, record.lastRead) }
                     MihonImportWork(
                         key = index,
@@ -144,6 +150,8 @@ class MihonImportService(
                         upstreamUrl = work.url,
                         title = work.title,
                         state = MihonWorkState.PENDING,
+                        reason = MihonPendingReason.NOT_RECOGNIZED.takeIf { work.source == MIHON_MERGED_SOURCE },
+                        group = group,
                         categories =
                             if (kind ==
                                 MihonImportKind.PERSONAL
@@ -228,6 +236,8 @@ class MihonImportService(
                     it.identity.mangaId,
                     it.snapshot.details.manga.title,
                     WorkNsfwBusinessService.effective(it),
+                    coverUrl(it),
+                    safeLink(it.snapshot.details.manga.reference.url),
                 )
             }
     }
@@ -258,9 +268,7 @@ class MihonImportService(
 
                     kind == MihonImportKind.SERVER && sourceId != null && mangaId != null -> {
                         sources.libraryMembership(sourceId, mangaId)?.let(::target)
-                            ?: sources.selectedManga(sourceId, mangaId)?.let {
-                                MihonTarget(sourceId, mangaId, null, it.title, it.reference.json)
-                            }
+                            ?: sources.selectedManga(sourceId, mangaId)?.let(::target)
                             ?: throw MihonFailure(MihonFailure.TARGET_NOT_FOUND)
                     }
 
@@ -268,7 +276,11 @@ class MihonImportService(
                         throw MihonFailure(MihonFailure.TARGET_NOT_FOUND)
                     }
                 }
-            store.saveWorks(session.id, listOf(work.copy(state = MihonWorkState.MATCHED, reason = null, target = target, manual = true)))
+            val chapters = if (work.target?.sameWork(target) == true) work.chapters else work.chapters.map { it.copy(chapterId = null) }
+            store.saveWorks(
+                session.id,
+                listOf(work.copy(state = MihonWorkState.MATCHED, reason = null, target = target, manual = true, chapters = chapters)),
+            )
             view(touch(session))
         }
 
@@ -344,7 +356,7 @@ class MihonImportService(
             installer.install(offer.offerId, offer.catalogRevision, "mihon-${session.id}-${offer.sourceId}")
         }
 
-    /** Converts again the works still pending for want of a source or a conversion (after an installation). */
+    /** Reanalyzes pending works, including after a source installation. */
     fun resolveAgain(
         owner: String,
         kind: MihonImportKind,
@@ -352,11 +364,10 @@ class MihonImportService(
     ): MihonImportView =
         locked(id) {
             val session = reviewing(owner, kind, id)
+            val upstreamIds = session.sources.mapTo(mutableSetOf()) { it.upstreamId }
             val retry =
                 store.works(session.id).filter {
-                    it.state == MihonWorkState.PENDING && !it.manual &&
-                        it.reason in
-                        setOf(MihonPendingReason.NO_SOURCE, MihonPendingReason.CONVERSION_FAILED, MihonPendingReason.AMBIGUOUS_SOURCE)
+                    it.state == MihonWorkState.PENDING && !it.manual && it.upstreamSource in upstreamIds
                 }
             store.saveWorks(session.id, retry.map { it.copy(reason = null) })
             val next = save(session.copy(state = MihonImportState.CONVERTING))
@@ -434,6 +445,7 @@ class MihonImportService(
         locked(id) {
             val session = reviewing(owner, kind, id)
             if (store.works(session.id).any { it.state == MihonWorkState.PENDING }) throw MihonFailure(MihonFailure.UNRESOLVED_WORKS)
+            consolidate(session.id)
             val next = save(session.copy(state = MihonImportState.APPLYING))
             schedule(next.id)
             view(next)
@@ -557,7 +569,9 @@ class MihonImportService(
                                         work.key.toString(),
                                         work.upstreamUrl,
                                         work.title,
-                                        work.chapters.map { UpstreamChapterInput(it.url, it.name, number(it.backupNumber)) },
+                                        work.chapters.filter { it.belongsToUpstreamWork }.map {
+                                            UpstreamChapterInput(it.url, it.name, number(it.backupNumber))
+                                        },
                                     )
                                 },
                                 operationId,
@@ -570,11 +584,148 @@ class MihonImportService(
                 record(session.id, batch.map { matched(session, descriptor.id, it, converted[it.key.toString()]) })
             }
         }
+        matchExactTitles(session, installed)
         locked(session.id) {
             session = reload(session)
-            if (session.state == MihonImportState.CONVERTING) save(session.copy(state = MihonImportState.REVIEW))
+            if (session.state == MihonImportState.CONVERTING) {
+                consolidate(session.id)
+                val upstreamIds = store.works(session.id).mapTo(mutableSetOf()) { it.upstreamSource }
+                save(session.copy(state = MihonImportState.REVIEW, sources = session.sources.filter { it.upstreamId in upstreamIds }))
+            }
         }
     }
+
+    /** Tries each unresolved title within its source, leaving destination changes in the ordinary review. */
+    private fun matchExactTitles(
+        session: MihonImportSession,
+        installed: List<SourceDescriptor>,
+    ) {
+        val sourcesByName = installed.groupBy { it.name.trim() }
+        val localIds =
+            session.sources
+                .mapNotNull { resolution ->
+                    val sourceId =
+                        when (resolution.state) {
+                            MihonSourceState.MATCHED -> resolution.sourceId
+                            MihonSourceState.MISSING -> sourcesByName[resolution.name.trim()]?.singleOrNull()?.id
+                            MihonSourceState.AMBIGUOUS -> null
+                        }
+                    sourceId?.let { resolution.upstreamId to it }
+                }.toMap()
+        val unresolved =
+            store
+                .works(session.id)
+                .filter { it.state == MihonWorkState.PENDING && !it.manual && it.title.isNotBlank() }
+                .mapNotNull { work -> localIds[work.upstreamSource]?.let { sourceId -> (sourceId to titleKey(work.title)) to work } }
+                .groupBy({ it.first }, { it.second })
+        if (unresolved.isEmpty()) return
+
+        val libraryTitles =
+            sources.library().filter { it.binding != null }.groupBy {
+                it.canonicalSourceId to titleKey(it.snapshot.details.manga.title)
+            }
+        for ((key, works) in unresolved) {
+            val existing = libraryTitles[key].orEmpty()
+            val destination =
+                if (existing.isNotEmpty() || session.kind == MihonImportKind.PERSONAL) {
+                    existing.singleOrNull()?.let(::target)
+                } else {
+                    if (store.session(session.id)?.state != MihonImportState.CONVERTING) return
+                    searchExactTitle(key.first, key.second)
+                } ?: continue
+            record(
+                session.id,
+                works.map { work ->
+                    work.copy(
+                        state = MihonWorkState.MATCHED,
+                        reason = null,
+                        target = destination,
+                        chapters = work.chapters.map { it.copy(chapterId = null, sourceNumber = null) },
+                    )
+                },
+            )
+        }
+    }
+
+    private fun searchExactTitle(
+        sourceId: String,
+        title: String,
+    ): MihonTarget? =
+        try {
+            val found =
+                sources
+                    .search(sourceId, 1, title, emptyMap())
+                    .items
+                    .filter { it.reference.sourceId == sourceId && titleKey(it.title) == title }
+                    .distinctBy { it.reference.id }
+                    .singleOrNull()
+            // Save the same reference a manual selection would. Admission checks its details after confirmation.
+            found?.let { manga ->
+                sources.libraryMembership(sourceId, manga.reference.id)?.let(::target) ?: target(manga)
+            }
+        } catch (_: SourceFailure) {
+            null
+        }
+
+    private fun consolidate(sessionId: String) {
+        val works = store.works(sessionId)
+        for (entries in works.filter { it.group != null }.groupBy { it.group }.values) {
+            if (entries.size == 1) continue
+            val available = entries.filter { it.target != null }
+            val inLibrary = available.filter { it.target?.libraryId != null }
+            val candidates = inLibrary.ifEmpty { available }
+            val chosen =
+                candidates.firstOrNull()?.takeIf { first ->
+                    candidates.all { checkNotNull(it.target).sameWork(checkNotNull(first.target)) }
+                }
+            merge(sessionId, chosen ?: entries.first(), entries, chosen?.target)
+        }
+        val matched = store.works(sessionId).filter { it.state == MihonWorkState.MATCHED }
+        for (entries in matched.groupBy { checkNotNull(it.target).let { target -> target.sourceId to target.mangaId } }.values) {
+            val first = entries.first()
+            if (entries.size > 1) merge(sessionId, first, entries, first.target)
+        }
+    }
+
+    private fun merge(
+        sessionId: String,
+        primary: MihonImportWork,
+        entries: List<MihonImportWork>,
+        target: MihonTarget?,
+    ) {
+        val ordered = listOf(primary) + entries.filter { it.key != primary.key }
+        val merged =
+            primary.copy(
+                group = null,
+                state = if (target != null) MihonWorkState.MATCHED else MihonWorkState.PENDING,
+                reason = if (target != null) null else primary.reason ?: MihonPendingReason.NOT_RECOGNIZED,
+                target = target,
+                categories = ordered.flatMap { it.categories }.distinct(),
+                chapters =
+                    ordered
+                        .flatMap { work ->
+                            val sameUpstream = work.upstreamSource == primary.upstreamSource && work.upstreamUrl == primary.upstreamUrl
+                            val sameTarget = target != null && work.target?.sameWork(target) == true
+                            work.chapters.map { chapter ->
+                                chapter.copy(
+                                    chapterId = chapter.chapterId.takeIf { sameTarget },
+                                    belongsToUpstreamWork = sameUpstream && chapter.belongsToUpstreamWork,
+                                )
+                            }
+                        }.distinct(),
+                links = ordered.flatMap { it.links }.distinctBy { it.provider },
+            )
+        store.mergeWorks(sessionId, merged, ordered.drop(1).map { it.key })
+    }
+
+    private fun MihonTarget.sameWork(other: MihonTarget): Boolean =
+        if (libraryId != null &&
+            other.libraryId != null
+        ) {
+            libraryId == other.libraryId
+        } else {
+            sourceId == other.sourceId && mangaId == other.mangaId
+        }
 
     /** The work after conversion: matched to its destination, or pending with the reason. */
     private fun matched(
@@ -584,10 +735,12 @@ class MihonImportService(
         candidate: LocalWorkCandidate?,
     ): MihonImportWork {
         val mangaId = candidate?.mangaId ?: return work.copy(reason = MihonPendingReason.NOT_RECOGNIZED)
+        var convertedIndex = 0
         val chapters =
-            work.chapters.mapIndexed { index, chapter ->
+            work.chapters.map { chapter ->
+                if (!chapter.belongsToUpstreamWork) return@map chapter
                 val converted =
-                    candidate.chapters.getOrNull(index)?.takeIf { it.url == chapter.url }
+                    candidate.chapters.getOrNull(convertedIndex++)?.takeIf { it.url == chapter.url }
                         ?: candidate.chapters.firstOrNull { it.url == chapter.url }
                 chapter.copy(chapterId = converted?.chapterId, sourceNumber = converted?.number)
             }
@@ -707,12 +860,14 @@ class MihonImportService(
             }.maxByOrNull(HistoryRecord::readAt)
             ?.let { history.merge(owner, it) }
         var applied = 0
-        for ((index, chapter) in matches) {
-            val backup = work.chapters[index]
+        val byChapter = matches.entries.groupBy({ it.value }, { work.chapters[it.key] })
+        for ((chapter, backups) in byChapter) {
+            val read = backups.any { it.read }
+            val lastPage = backups.maxOf { it.lastPageRead }
             val identity = ReadingProgressBusinessService.identity(chapter)
             repeat(2) {
                 val current = progress.chapter(owner, identity)
-                val change = MihonImportBusinessService.progressChange(current, backup.read, backup.lastPageRead) ?: return@repeat
+                val change = MihonImportBusinessService.progressChange(current, read, lastPage) ?: return@repeat
                 val saved = progress.save(owner, identity, change, current?.revision ?: 0)
                 if (!saved.conflict) {
                     if (saved.changed) applied++
@@ -828,6 +983,10 @@ class MihonImportService(
     private fun target(entry: LibraryEntry) =
         MihonTarget(entry.identity.sourceId, entry.identity.mangaId, entry.libraryId, entry.snapshot.details.manga.title)
 
+    private fun target(manga: Manga) = MihonTarget(manga.reference.sourceId, manga.reference.id, null, manga.title, manga.reference.json)
+
+    private fun titleKey(title: String): String = Normalizer.normalize(title.trim().replace(TITLE_WHITESPACE, " "), Normalizer.Form.NFC)
+
     private fun record(
         sessionId: String,
         works: List<MihonImportWork>,
@@ -903,6 +1062,7 @@ class MihonImportService(
     ): T = synchronized(locks.computeIfAbsent(key) { Any() }) { block() }
 
     private companion object {
+        val TITLE_WHITESPACE = Regex("[\\s\\p{Z}]+")
         const val BATCH = 500
         const val MAX_RESULTS = 30
         const val PERSONAL_DATA = "personalData"

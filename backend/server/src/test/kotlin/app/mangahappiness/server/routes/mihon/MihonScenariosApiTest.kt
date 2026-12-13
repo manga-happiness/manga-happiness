@@ -6,6 +6,7 @@ import app.mangahappiness.application.models.MihonChapter
 import app.mangahappiness.application.models.MihonSource
 import app.mangahappiness.application.models.MihonTracking
 import app.mangahappiness.application.models.MihonWork
+import app.mangahappiness.application.models.MihonWorkIdentity
 import app.mangahappiness.application.models.TrackerWork
 import app.mangahappiness.application.repositories.LibraryRepository
 import app.mangahappiness.application.stores.MihonImportStore
@@ -243,13 +244,14 @@ class MihonScenariosApiTest {
         app: TestServer,
         sourceId: String,
         mangaId: String,
+        title: String = "Work $mangaId",
     ): String =
         app
             .get(LibraryRepository::class.java)
             .add(
                 CatalogSnapshot(
                     MangaDetails(
-                        Manga(SourceReference(sourceId, mangaId, """{"id":"$mangaId"}"""), "Work $mangaId"),
+                        Manga(SourceReference(sourceId, mangaId, """{"id":"$mangaId"}"""), title),
                         listOf(Chapter(SourceReference(sourceId, "$mangaId-1", """{"id":"$mangaId-1"}"""), mangaId, "Capítulo 1", "1")),
                     ),
                     1,
@@ -330,6 +332,156 @@ class MihonScenariosApiTest {
         source: Long = UPSTREAM,
         categories: List<Long> = emptyList(),
     ) = MihonWork(source = source, url = url, title = "Backup", chapters = chapters.toList(), categories = categories, tracking = tracking)
+
+    @Test
+    fun `server review falls back to the exact title in the same source and lets the curator replace it`() {
+        app().use { app ->
+            install(app, "test.kotlin", UPSTREAM)
+            val (_, curator) = reader(app, "exact-title", "curator")
+            val file =
+                backup(
+                    listOf(
+                        work("/old/1", source = LEGACY).copy(title = "Wire round trip"),
+                        work("/old/2", source = LEGACY).copy(title = "Wire Round Trip"),
+                        work("/different/1", source = PLAIN).copy(title = "Wire round trip"),
+                    ),
+                    sources = listOf(MihonSource(LEGACY, "Kotlin consumer fixture"), MihonSource(PLAIN, "Another source")),
+                )
+            val sessionId = upload(app, "/mihon/server", file, curator).tree().path("id").asString()
+            val path = "/mihon/server/$sessionId"
+            val review = waitFor(app, path, "REVIEW", curator)
+            val exact = review.work(0)
+            assertEquals("MATCHED", exact.path("state").asString(), review.toString())
+            assertEquals("9007199254740993", exact.path("target").path("mangaId").asString())
+            assertFalse(exact.path("manual").asBoolean())
+            assertEquals("PENDING", review.work(1).path("state").asString())
+            assertEquals("PENDING", review.work(2).path("state").asString())
+            assertTrue(app.get<LibraryRepository>().library().isEmpty())
+
+            val replacement = libraryWork(app, "different.source", "replacement")
+            val chosen = call(app, "$path/works/0/target", "POST", """{"libraryId":"$replacement"}""", curator).tree().work(0)
+            assertTrue(chosen.path("manual").asBoolean())
+            assertEquals(replacement, chosen.path("target").path("libraryId").asString())
+        }
+    }
+
+    @Test
+    fun `a title found by search is ready even when the source does not recognize the backup work ID`() {
+        app().use { app ->
+            install(app, "test.kotlin", UPSTREAM)
+            Files.writeString(control, """{"chapterCount":3,"missingMangaIds":["9007199254740993"]}""")
+            val (_, curator) = reader(app, "unrecognized-work", "curator")
+            val file = backup(listOf(work("/legacy-format/path").copy(title = "  Wire\u00a0 round trip  ")))
+            val sessionId = upload(app, "/mihon/server", file, curator).tree().path("id").asString()
+            val review = waitFor(app, "/mihon/server/$sessionId", "REVIEW", curator)
+            val exact = review.work(0)
+            assertEquals(
+                "MATCHED",
+                review
+                    .path("sources")
+                    .single()
+                    .path("state")
+                    .asString(),
+            )
+            assertEquals("MATCHED", exact.path("state").asString(), review.toString())
+            assertEquals("9007199254740993", exact.path("target").path("mangaId").asString())
+            assertTrue(app.get<LibraryRepository>().library().isEmpty())
+        }
+    }
+
+    @Test
+    fun `personal title fallback stays in the server catalog and leaves duplicate titles pending`() {
+        app().use { app ->
+            install(app, "plain.source", PLAIN, null)
+            val entry = libraryWork(app, "plain.source", "exact", "Exact match")
+            libraryWork(app, "plain.source", "duplicate-1", "Duplicate")
+            libraryWork(app, "plain.source", "duplicate-2", "Duplicate")
+            libraryWork(app, "different.source", "wrong-source", "Other library work")
+            val (_, cookie) = reader(app, "exact-personal")
+            val file =
+                backup(
+                    listOf(
+                        work("/old/exact", source = LEGACY).copy(title = "Exact match"),
+                        work("/old/duplicate", source = LEGACY).copy(title = "Duplicate"),
+                        work("/old/other", source = LEGACY).copy(title = "Other library work"),
+                    ),
+                    sources = listOf(MihonSource(LEGACY, "plain.source")),
+                )
+            val sessionId = upload(app, "/mihon/personal", file, cookie).tree().path("id").asString()
+            val review = waitFor(app, "/mihon/personal/$sessionId", "REVIEW", cookie)
+            assertEquals("MATCHED", review.work(0).path("state").asString(), review.toString())
+            assertEquals(
+                entry,
+                review
+                    .work(0)
+                    .path("target")
+                    .path("libraryId")
+                    .asString(),
+            )
+            assertEquals("PENDING", review.work(1).path("state").asString())
+            assertEquals("PENDING", review.work(2).path("state").asString())
+        }
+    }
+
+    @Test
+    fun `migrated and merged entries share a review and preserve progress from other sources`() {
+        app().use { app ->
+            install(app, "test.kotlin", UPSTREAM)
+            val libraryId = catalogWork(app)
+            val (owner, cookie) = reader(app, "migrated")
+            val catalogResult = call(app, "/mihon/personal/catalog?query=Wire", cookie = cookie).tree().single()
+            assertEquals("https://fixture.invalid/manga", catalogResult.path("url").asString())
+            val coverUrl = catalogResult.path("coverUrl").asString()
+            assertTrue(coverUrl.startsWith("/api/library/entries/$libraryId/cover"), coverUrl)
+            assertEquals(200, call(app, coverUrl.removePrefix("/api"), cookie = cookie).statusCode())
+            val tracker = MihonTracking(2, 77, 0, "", "Pick Me Up", 0f)
+            val currentUrl = "/manga/9007199254740993"
+            val dateAdded = 1_700_000_000_123L
+            val file =
+                backup(
+                    listOf(
+                        work(currentUrl, tracking = listOf(tracker)).copy(title = "Me Escolha", dateAdded = dateAdded),
+                        work(
+                            "/pick-me-up",
+                            MihonChapter("/old/1", "Chapter 1", read = true, chapterNumber = 1f),
+                            source = LEGACY,
+                        ).copy(title = "Pick Me Up", favorite = false, dateAdded = dateAdded),
+                        work("/tracked-alias", tracking = listOf(tracker), source = PLAIN).copy(title = "Choose Me"),
+                        work("/merged", MihonChapter("/merged/2", "Chapter 2", read = true, chapterNumber = 2f), source = 6969L)
+                            .copy(mergedWorks = listOf(MihonWorkIdentity(UPSTREAM, currentUrl))),
+                        work("/unrelated", source = PLAIN).copy(title = "Pick Me Up"),
+                    ),
+                )
+            val sessionId = upload(app, "/mihon/personal", file, cookie).tree().path("id").asString()
+            val path = "/mihon/personal/$sessionId"
+            val review = waitFor(app, path, "REVIEW", cookie)
+            val rows = review.path("works").toList()
+            assertEquals(2, rows.size, review.toString())
+            assertEquals(
+                libraryId,
+                rows
+                    .single { it.path("state").asString() == "MATCHED" }
+                    .path("target")
+                    .path("libraryId")
+                    .asString(),
+            )
+            assertTrue(review.path("sources").none { it.path("upstreamId").asString() == "6969" })
+            val unrelated = rows.single { it.path("state").asString() == "PENDING" }.path("key").asInt()
+            assertEquals(200, call(app, "$path/works/$unrelated/skip", "POST", """{"skipped":true}""", cookie).statusCode())
+            assertEquals(200, call(app, "$path/confirm", "POST", cookie = cookie).statusCode())
+            waitFor(app, path, "REPORTED", cookie)
+            val catalog = checkNotNull(app.get<LibraryRepository>().entryById(libraryId))
+            val progress = app.get<ReadingProgressStore>()
+            val imported = catalog.chapters.map { it.chapter }.filter { it.number in setOf("1", "2") }
+            assertEquals(2, imported.size)
+            for (chapter in imported) {
+                assertTrue(
+                    progress.chapter(owner, ChapterIdentity(chapter.reference.sourceId, chapter.mangaId, chapter.reference.id))?.read ==
+                        true,
+                )
+            }
+        }
+    }
 
     @Test
     fun `ambiguous sources wait for a manual destination, chapters match by number and existing progress and links are kept`() {

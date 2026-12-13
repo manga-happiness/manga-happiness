@@ -594,6 +594,7 @@ export const definitions: Record<string, Schema> = {
   }),
   Submit: submit(),
   Cancel: message('cancel', { op: id }),
+  CancelIntervention: message('cancel-intervention', { interventionId: id }),
   Pause: message('pause', { op: id }),
   Resume: message('resume', { op: id }),
   Request: request(),
@@ -749,6 +750,13 @@ const levelOneZero = {
  */
 export const messages = {
   [CONTRACT_LEVELS[0]]: levelOneZero,
+  [CONTRACT_LEVELS[1]]: {
+    ...levelOneZero,
+    runner: {
+      ...levelOneZero.runner,
+      down: { ...levelOneZero.runner.down, 'cancel-intervention': 'CancelIntervention' },
+    },
+  },
 } as const satisfies Record<string, Record<'runner' | 'solver', Record<'up' | 'down', Record<string, string>>>>;
 
 export const schemas = Object.fromEntries(

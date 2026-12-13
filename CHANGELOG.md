@@ -4,6 +4,11 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ## [Unreleased]
 
+### Fixed
+
+- Mihon imports group migrated and merged works by backup identities and combine their progress. Manual work selection shows covers and links to the source site when available.
+- Mihon review selects an exact title match from the original source's search results when the backup identity cannot be resolved. Pending entries can be analyzed again before confirmation, and the manual picker opens with the original source when it can identify it.
+
 ### Changed
 
 - Source requests leave with the TLS and HTTP/2 handshake of the browser their User-Agent names, through the native impit client the image provides, so sites that refuse clients that are not browsers answer without a verification. The runner does not start without that client.
@@ -12,5 +17,6 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Added
 
+- Curators and administrators can stop an active verification and clear finished verifications from the list.
 - Every verification says why it ended. A new ending, "the site blocks the server", ends a verification at once when the browser sees the site without a challenge while the server's requests stay refused; the source then opens no verification for 20 minutes.
 - First public version: manga discovery through the sources you install, a shared server library, a browser reader, downloads to folders or CBZ, accounts with roles, reading progress, trackers, webhooks, chapter import, the reading API, the OPDS catalog, backups and the `ghcr.io/manga-happiness/manga-happiness` image.

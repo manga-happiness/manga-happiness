@@ -40,4 +40,12 @@ export class RuntimeApi {
   access(interventionId: string) {
     return request(this.http.post<InterventionAccess>(`api/interventions/${segment(interventionId)}/access`, {}));
   }
+
+  cancelIntervention(id: string) {
+    return request(this.http.post<void>(`api/interventions/${segment(id)}/cancel`, {}));
+  }
+
+  clearInterventionHistory() {
+    return request(this.http.delete<void>('api/interventions/history'));
+  }
 }

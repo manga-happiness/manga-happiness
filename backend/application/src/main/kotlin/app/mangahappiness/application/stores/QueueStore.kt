@@ -111,5 +111,7 @@ interface QueueStore {
 
     fun saveIntervention(intervention: Intervention)
 
-    fun interventions(): List<Intervention>
+    fun interventions(includeDismissed: Boolean = true): List<Intervention>
+
+    fun dismissFinishedInterventions()
 }

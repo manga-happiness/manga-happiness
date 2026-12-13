@@ -48,6 +48,13 @@ interface MihonImportStore {
         works: List<MihonImportWork>,
     )
 
+    /** Consolidates equivalent entries during conversion, preserving one review row. */
+    fun mergeWorks(
+        sessionId: String,
+        work: MihonImportWork,
+        mergedKeys: List<Int>,
+    )
+
     fun delete(sessionId: String)
 
     fun credentials(sessionId: String): List<MihonCredential>

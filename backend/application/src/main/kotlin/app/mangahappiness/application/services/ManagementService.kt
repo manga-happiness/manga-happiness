@@ -397,8 +397,12 @@ class ManagementService(
                 )
             },
             queue.sessions().map(::SessionView),
-            queue.interventions().map(::intervention),
+            queue.interventions(includeDismissed = false).map(::intervention),
         )
+    }
+
+    fun clearInterventionHistory() {
+        queue.dismissFinishedInterventions()
     }
 
     fun refreshRuntime(): ManagementSnapshot {
@@ -612,12 +616,6 @@ class ManagementService(
         return "/api/$scope/${segment(value.reference.sourceId)}/${segment(value.reference.id)}/cover"
     }
 
-    private fun safeLink(value: String?): String? =
-        runCatching {
-            val uri = URI(value ?: return null)
-            if (uri.scheme in setOf("https", "http") && uri.host != null && uri.userInfo == null) uri.toASCIIString() else null
-        }.getOrNull()
-
     private fun intervention(value: Intervention): InterventionView =
         InterventionView(
             value.id,
@@ -631,6 +629,12 @@ class ManagementService(
             value.endReason,
         )
 }
+
+internal fun safeLink(value: String?): String? =
+    runCatching {
+        val uri = URI(value ?: return null)
+        if (uri.scheme in setOf("https", "http") && uri.host != null && uri.userInfo == null) uri.toASCIIString() else null
+    }.getOrNull()
 
 private fun identity(chapter: Chapter) = ChapterIdentity(chapter.reference.sourceId, chapter.mangaId, chapter.reference.id)
 

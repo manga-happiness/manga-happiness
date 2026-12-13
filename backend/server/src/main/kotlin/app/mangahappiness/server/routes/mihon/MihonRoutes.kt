@@ -352,9 +352,12 @@ private data class MihonCatalogResponse(
     val mangaId: String,
     val title: String,
     val nsfw: Boolean,
+    val coverUrl: String?,
+    val url: String?,
 ) {
     companion object {
-        fun of(work: MihonCatalogWork) = MihonCatalogResponse(work.libraryId, work.sourceId, work.mangaId, work.title, work.nsfw)
+        fun of(work: MihonCatalogWork) =
+            MihonCatalogResponse(work.libraryId, work.sourceId, work.mangaId, work.title, work.nsfw, work.coverUrl, work.url)
     }
 }
 

@@ -17,7 +17,7 @@ class RunnerContractCoverageTest {
     fun `the client sends only message types the contract declares`() {
         for (level in contract.levels) {
             val declared = contract.types(level, ProcessRole.RUNNER, ProcessDirection.DOWN)
-            val undeclared = RunnerConnection.SENT_TYPES - declared
+            val undeclared = RunnerConnection.sentTypes(level) - declared
             assertTrue(undeclared.isEmpty(), "Level $level does not declare the outgoing message types $undeclared")
         }
     }

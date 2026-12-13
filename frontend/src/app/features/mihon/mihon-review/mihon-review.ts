@@ -28,8 +28,8 @@ export class MihonReview {
   private readonly pickingState = signal<number | null>(null);
   protected readonly picking = this.pickingState.asReadonly();
   protected readonly filters: readonly ReviewFilter[] = ['all', 'pending', 'matched', 'skipped'];
-  protected readonly sourceNames = computed(
-    () => new Map((this.imports.session()?.sources ?? []).map((source) => [source.upstreamId, source.name || source.upstreamId])),
+  protected readonly sourcesByUpstreamId = computed(
+    () => new Map((this.imports.session()?.sources ?? []).map((source) => [source.upstreamId, source])),
   );
   protected readonly works = computed(() => {
     const works = this.imports.session()?.works ?? [];

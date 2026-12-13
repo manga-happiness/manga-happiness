@@ -17,6 +17,7 @@ internal object MihonImportWorksTable : Table("mihon_import_works") {
     val manual = integer("manual")
     val personal = text("personal")
     val result = text("result").nullable()
+    val reviewGroup = integer("review_group").nullable()
 
     override val primaryKey = PrimaryKey(id)
 

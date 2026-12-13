@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Field numbers of the Mihon backup format (Backup, BackupManga, BackupChapter, BackupCategory,
-// BackupTracking, BackupHistory, BackupSource, BackupPreference) taken from the Apache-2.0
+// BackupTracking, BackupHistory, BackupSource, BackupPreference and Komikku's
+// BackupMergedMangaReference) taken from the Apache-2.0
 // backup models of Mihon (https://github.com/mihonapp/mihon) and Komikku
 // (https://github.com/komikku-app/komikku, local reference 617c8788d5, notices pinned at
 // 290267dd4c99f5b46812240fb0e4bc6b3ee8c562); Copyright the Mihon and Komikku contributors.
@@ -19,6 +20,7 @@ import app.mangahappiness.application.models.MihonSource
 import app.mangahappiness.application.models.MihonTrackerTokens
 import app.mangahappiness.application.models.MihonTracking
 import app.mangahappiness.application.models.MihonWork
+import app.mangahappiness.application.models.MihonWorkIdentity
 import app.mangahappiness.application.models.TrackerCredentials
 import app.mangahappiness.infrastructure.mihon.ProtoReader.Companion.WIRE_FIXED32
 import app.mangahappiness.infrastructure.mihon.ProtoReader.Companion.WIRE_LENGTH
@@ -123,6 +125,18 @@ class TachibkCodec(
             message(104) {
                 string(1, history.url)
                 long(2, history.lastRead)
+            }
+        }
+        work.mergedWorks.forEach { member ->
+            message(600) {
+                bool(1, false)
+                bool(2, true)
+                int(3, 0)
+                int(4, 0)
+                bool(5, false)
+                string(6, work.url)
+                string(7, member.url)
+                long(8, member.source)
             }
         }
     }
@@ -261,6 +275,7 @@ class TachibkCodec(
             val categories = mutableListOf<Long>()
             val tracking = mutableListOf<MihonTracking>()
             val history = mutableListOf<MihonHistory>()
+            val mergedWorks = mutableListOf<MihonWorkIdentity>()
             var customized = false
 
             while (reader.hasMore()) {
@@ -332,6 +347,10 @@ class TachibkCodec(
                         if (expect(reader, wire, WIRE_LENGTH).string().isNotBlank()) count(MihonBackup.NOTES)
                     }
 
+                    600 -> {
+                        mergedWork(expect(reader, wire, WIRE_LENGTH).message())?.let(mergedWorks::add)
+                    }
+
                     602 -> {
                         if (expect(reader, wire, WIRE_VARINT).varint() != 0L) customized = true
                     }
@@ -366,7 +385,22 @@ class TachibkCodec(
                 categories = categories,
                 tracking = tracking,
                 history = history,
+                mergedWorks = mergedWorks,
             )
+        }
+
+        private fun mergedWork(reader: ProtoReader): MihonWorkIdentity? {
+            var url: String? = null
+            var source: Long? = null
+            while (reader.hasMore()) {
+                val (field, wire) = reader.tag()
+                when (field) {
+                    7 -> url = expect(reader, wire, WIRE_LENGTH).string()
+                    8 -> source = expect(reader, wire, WIRE_VARINT).varint()
+                    else -> reader.skip(wire)
+                }
+            }
+            return MihonWorkIdentity(source ?: return null, url?.takeIf { it.isNotBlank() } ?: return null)
         }
 
         private fun chapter(reader: ProtoReader): MihonChapter {

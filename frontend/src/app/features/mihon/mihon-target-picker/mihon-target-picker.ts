@@ -3,7 +3,7 @@ import { ChapterStatusFilter } from '../../../shared/ui/chapter-status-filter/ch
 import { withoutNsfw } from '../../../core/library/nsfw-filter.js';
 import { NsfwPreference } from '../../../core/library/nsfw-preference.js';
 import { NsfwToggle } from '../../../shared/ui/nsfw-toggle/nsfw-toggle.js';
-import { LucideLoaderCircle } from '@lucide/angular';
+import { LucideExternalLink, LucideLoaderCircle } from '@lucide/angular';
 import { Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -12,7 +12,9 @@ import { errorMessage } from '../../../core/api/api-errors.js';
 import { CatalogApi } from '../../../core/api/catalog-api.js';
 import type { Source } from '../../../core/api/catalog.models.js';
 import { MihonApi } from '../../../core/api/mihon-api.js';
-import type { MihonKind, MihonTargetChoice } from '../../../core/api/mihon.models.js';
+import type { MihonKind, MihonSource, MihonTargetChoice } from '../../../core/api/mihon.models.js';
+import { MangaCover } from '../../../shared/ui/manga-cover/manga-cover.js';
+import { initialMihonSource } from '../data-access/mihon-source-selection.js';
 
 let nextPicker = 0;
 
@@ -22,6 +24,8 @@ interface Candidate {
   detail: string;
   choice: MihonTargetChoice;
   nsfw: boolean;
+  coverUrl: string | null;
+  url: string | null;
 }
 
 /**
@@ -31,7 +35,7 @@ interface Candidate {
  */
 @Component({
   selector: 'app-mihon-target-picker',
-  imports: [LucideLoaderCircle, FormsModule, TranslatePipe, ButtonModule, ChapterStatusFilter, NsfwToggle],
+  imports: [LucideExternalLink, LucideLoaderCircle, FormsModule, TranslatePipe, ButtonModule, ChapterStatusFilter, NsfwToggle, MangaCover],
   templateUrl: './mihon-target-picker.html',
   styleUrl: './mihon-target-picker.scss',
 })
@@ -40,6 +44,7 @@ export class MihonTargetPicker {
   private readonly catalog = inject(CatalogApi);
   readonly kind = input.required<MihonKind>();
   readonly title = input('');
+  readonly originalSource = input<MihonSource>();
   readonly chosen = output<MihonTargetChoice>();
   readonly cancelled = output<void>();
   protected readonly id = `mihon-picker-${++nextPicker}`;
@@ -73,7 +78,7 @@ export class MihonTargetPicker {
           .sources()
           .then((sources) => {
             this.sourcesState.set(sources);
-            this.source = sources[0]?.id ?? '';
+            this.source = initialMihonSource(sources, this.originalSource());
           })
           .catch((error: unknown) => this.errorState.set(errorMessage(error)));
       }
@@ -83,7 +88,7 @@ export class MihonTargetPicker {
   protected async search() {
     const text = this.query.trim();
 
-    if (!text) return;
+    if (!text || (this.kind() === 'server' && !this.source)) return;
     const token = ++this.token;
 
     this.controller?.abort();
@@ -100,6 +105,8 @@ export class MihonTargetPicker {
               detail: work.sourceId,
               choice: { libraryId: work.libraryId },
               nsfw: work.nsfw === true,
+              coverUrl: work.coverUrl,
+              url: work.url,
             }))
           : (await this.catalog.search(this.source, text, 1, {}, false, this.controller.signal)).items.map((manga) => ({
               key: `${manga.sourceId}:${manga.id}`,
@@ -107,6 +114,8 @@ export class MihonTargetPicker {
               detail: manga.sourceId,
               choice: manga.libraryId ? { libraryId: manga.libraryId } : { sourceId: manga.sourceId, mangaId: manga.id },
               nsfw: manga.nsfw === true,
+              coverUrl: manga.coverUrl,
+              url: manga.url,
             }));
 
       if (token === this.token) this.resultsState.set(found);

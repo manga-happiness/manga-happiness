@@ -258,6 +258,7 @@ object RoutePolicy {
             // Finished jobs leave the history; downloaded chapters stay.
             "/api/downloads/{id}",
             "/api/downloads/history",
+            "/api/interventions/history",
         )
         rule(
             RouteAccess.CURATOR,
@@ -271,6 +272,7 @@ object RoutePolicy {
             "/api/downloads",
             "/api/downloads/{id}/{action}",
             "/api/interventions/{id}/access",
+            "/api/interventions/{id}/cancel",
             "/api/categories",
             "/api/automation/checks/run",
         )

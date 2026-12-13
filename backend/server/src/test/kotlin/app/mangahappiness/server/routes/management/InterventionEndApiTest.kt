@@ -50,6 +50,25 @@ class InterventionEndApiTest {
             assertEquals("SERVER_BLOCKED", interventions.getValue("ended").path("endReason").asString())
             assertEquals("CANCELLED", interventions.getValue("ended").path("state").asString())
             assertTrue(interventions.getValue("open").path("endReason").isNull, response.body())
+
+            val cleared =
+                http.send(
+                    HttpRequest
+                        .newBuilder(URI(app.base + "/api/interventions/history"))
+                        .timeout(Duration.ofSeconds(30))
+                        .header("Cookie", TestSessions.cookie(app))
+                        .header("Origin", app.base)
+                        .DELETE()
+                        .build(),
+                    HttpResponse.BodyHandlers.ofString(),
+                )
+            assertEquals(204, cleared.statusCode(), cleared.body())
+            // A later runner refresh may publish the same terminal intervention again.
+            queue.saveIntervention(
+                Intervention("ended", "session-a", "toon", "CANCELLED", "CHALLENGE", emptyList(), 5, 40, endReason = "SERVER_BLOCKED"),
+            )
+            assertEquals(listOf("open"), queue.interventions(includeDismissed = false).map { it.id })
+            assertEquals("SERVER_BLOCKED", queue.interventions().first { it.id == "ended" }.endReason)
         }
     }
 }

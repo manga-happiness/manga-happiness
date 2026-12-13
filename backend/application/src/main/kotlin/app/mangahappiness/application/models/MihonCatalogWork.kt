@@ -8,4 +8,6 @@ data class MihonCatalogWork(
     val title: String,
     /** Whether the work is NSFW, so the review can hide it among the suggestions. */
     val nsfw: Boolean = false,
+    val coverUrl: String? = null,
+    val url: String? = null,
 )

@@ -18,6 +18,7 @@ data class MihonImportWork(
     val chapters: List<MihonWorkChapter> = emptyList(),
     val links: List<MihonWorkLink> = emptyList(),
     val result: MihonWorkResult? = null,
+    val group: Int? = null,
 ) {
     init {
         require(key >= 0 && upstreamSource.isNotBlank() && upstreamUrl.isNotBlank())

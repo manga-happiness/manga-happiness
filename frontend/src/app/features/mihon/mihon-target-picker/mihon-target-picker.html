@@ -23,7 +23,12 @@
         [placeholder]="'mihon.picker.placeholder' | translate"
       />
     </div>
-    <p-button type="submit" [label]="'mihon.picker.search' | translate" [loading]="searching()" [disabled]="searching() || !query.trim()">
+    <p-button
+      type="submit"
+      [label]="'mihon.picker.search' | translate"
+      [loading]="searching()"
+      [disabled]="searching() || !query.trim() || (kind() === 'server' && !source)"
+    >
       <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
     </p-button>
     <button type="button" class="text-button" (click)="cancelled.emit()">{{ 'mihon.cancel' | translate }}</button>
@@ -43,10 +48,21 @@
     <ul class="m-0 list-none p-0 mt-3 grid gap-2" [attr.aria-label]="'mihon.picker.results' | translate">
       @for (item of shown(); track item.key) {
         <li class="flex flex-wrap items-center justify-between gap-2">
-          <span>
-            {{ item.title }}
-            <span class="muted text-sm"> · {{ item.detail }}</span>
-          </span>
+          <div class="flex min-w-0 flex-1 items-center gap-3">
+            <span class="relative block aspect-[2/3] w-12 shrink-0 overflow-hidden rounded">
+              <app-manga-cover [url]="item.coverUrl" [title]="item.title" />
+            </span>
+            <div class="min-w-0 break-words">
+              <div>{{ item.title }}</div>
+              <div class="muted text-sm">{{ item.detail }}</div>
+              @if (item.url) {
+                <a class="inline-flex items-center gap-1 inline-link text-sm" [href]="item.url" target="_blank" rel="noopener noreferrer">
+                  <svg lucideExternalLink class="size-4 shrink-0" aria-hidden="true"></svg>
+                  {{ 'catalog.openExternal' | translate }}
+                </a>
+              }
+            </div>
+          </div>
           <button
             type="button"
             class="button"

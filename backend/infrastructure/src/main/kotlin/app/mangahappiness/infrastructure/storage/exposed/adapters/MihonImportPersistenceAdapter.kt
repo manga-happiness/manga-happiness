@@ -167,6 +167,25 @@ internal class MihonImportPersistenceAdapter(
             Unit
         }
 
+    override fun mergeWorks(
+        sessionId: String,
+        work: MihonImportWork,
+        mergedKeys: List<Int>,
+    ) {
+        db.write {
+            val changed =
+                MihonImportWorksTable.update({
+                    (MihonImportWorksTable.sessionId eq sessionId) and (MihonImportWorksTable.position eq work.key)
+                }) { writeWork(it, work) }
+            check(changed == 1) { "Mihon import work is missing" }
+            mergedKeys.chunked(500).forEach { keys ->
+                MihonImportWorksTable.deleteWhere {
+                    (MihonImportWorksTable.sessionId eq sessionId) and (MihonImportWorksTable.position inList keys)
+                }
+            }
+        }
+    }
+
     override fun credentials(sessionId: String): List<MihonCredential> =
         db.read {
             MihonImportCredentialsTable
@@ -276,11 +295,13 @@ internal class MihonImportPersistenceAdapter(
                             it.chapterId,
                             it.sourceNumber,
                             it.lastRead,
+                            it.belongsToUpstreamWork,
                         )
                     },
                     work.links.map { LinkRecord(it.provider, it.remoteId, it.remoteUrl, it.remoteTitle, it.state.name) },
                 ),
             )
+        statement[MihonImportWorksTable.reviewGroup] = work.group
         statement[MihonImportWorksTable.result] =
             work.result?.let {
                 json.encodeToString(
@@ -339,10 +360,21 @@ internal class MihonImportPersistenceAdapter(
                     MihonTarget(target.sourceId, target.mangaId, target.libraryId, target.title, target.reference)
                 },
             manual = row[MihonImportWorksTable.manual] == 1,
+            group = row[MihonImportWorksTable.reviewGroup],
             categories = personal.categories,
             chapters =
                 personal.chapters.map {
-                    MihonWorkChapter(it.url, it.name, it.backupNumber, it.read, it.lastPageRead, it.chapterId, it.sourceNumber, it.lastRead)
+                    MihonWorkChapter(
+                        it.url,
+                        it.name,
+                        it.backupNumber,
+                        it.read,
+                        it.lastPageRead,
+                        it.chapterId,
+                        it.sourceNumber,
+                        it.lastRead,
+                        it.belongsToUpstreamWork,
+                    )
                 },
             links =
                 personal.links.map {
@@ -397,6 +429,7 @@ internal class MihonImportPersistenceAdapter(
         val chapterId: String? = null,
         val sourceNumber: String? = null,
         val lastRead: Long? = null,
+        val belongsToUpstreamWork: Boolean = true,
     )
 
     @Serializable

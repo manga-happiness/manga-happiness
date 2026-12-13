@@ -81,6 +81,15 @@ fun Route.managementRoutes() {
         val id = call.pathParameter("id")
         call.respondJson(BrowserAccessBody.of(call.blocking { components.sources.browserAccess.issue(id) }))
     }
+    post("/api/interventions/{id}/cancel") {
+        val id = call.pathParameter("id")
+        call.blocking { sources.cancelIntervention(id) }
+        call.respondNoContent()
+    }
+    delete("/api/interventions/history") {
+        call.blocking { management.clearInterventionHistory() }
+        call.respondNoContent()
+    }
     get("/api/sources") {
         // The search screen opens with this list: a stopped runner starts while the user types.
         call.respondJson(
