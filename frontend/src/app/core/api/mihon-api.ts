@@ -55,8 +55,10 @@ export class MihonApi {
     return request(this.http.post<void>(`${base(kind)}/${segment(id)}/discard`, {}));
   }
 
-  catalog(query: string, signal?: AbortSignal) {
-    return request(this.http.get<MihonCatalogWork[]>(`${base('personal')}/catalog`, { params: { query } }), signal);
+  catalog(query: string, source: string, signal?: AbortSignal) {
+    const params = source ? { query, source } : { query };
+
+    return request(this.http.get<MihonCatalogWork[]>(`${base('personal')}/catalog`, { params }), signal);
   }
 
   validateCredential(id: string, provider: string) {

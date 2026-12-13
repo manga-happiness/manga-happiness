@@ -102,7 +102,8 @@ fun Route.mihonRoutes() {
         sessions(MihonImportKind.PERSONAL)
         get("/catalog") {
             val query = call.query("query").orEmpty()
-            call.respondFresh(call.blocking { imports.catalog(query) }.map(MihonCatalogResponse::of))
+            val source = call.query("source")?.takeIf { it.isNotBlank() }
+            call.respondFresh(call.blocking { imports.catalog(query, source) }.map(MihonCatalogResponse::of))
         }
         post("/{sessionId}/works/{key}/links/{provider}/skip") {
             val user = call.user()

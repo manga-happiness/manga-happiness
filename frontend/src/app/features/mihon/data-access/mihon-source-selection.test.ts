@@ -21,4 +21,21 @@ describe('initialMihonSource', () => {
     expect(initialMihonSource([...available, duplicateName], { sourceId: null, name: toon.name })).toBe(yomu.id);
     expect(initialMihonSource([], undefined)).toBe('');
   });
+
+  it('prefers the original in a personal review and otherwise searches the whole server library', () => {
+    expect(initialMihonSource(available, { sourceId: toon.id, name: 'Manga Livre' }, true)).toBe(toon.id);
+    expect(initialMihonSource(available, { sourceId: null, name: toon.name }, true)).toBe(toon.id);
+    expect(initialMihonSource(available, { sourceId: null, name: 'Missing' }, true)).toBe('');
+    expect(initialMihonSource(available, undefined, true)).toBe('');
+  });
+
+  it('only considers the sources that claim an ambiguous upstream ID in a personal review', () => {
+    const unrelated = { id: 'pt.unrelated', name: toon.name };
+    const availableWithUnrelated = [...available, unrelated];
+
+    expect(initialMihonSource(availableWithUnrelated, { sourceId: null, name: toon.name, candidates: [yomu.id, toon.id] }, true)).toBe(
+      toon.id,
+    );
+    expect(initialMihonSource(availableWithUnrelated, { sourceId: null, name: toon.name, candidates: [yomu.id] }, true)).toBe('');
+  });
 });

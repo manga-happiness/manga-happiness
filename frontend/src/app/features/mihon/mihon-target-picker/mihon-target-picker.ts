@@ -52,6 +52,8 @@ export class MihonTargetPicker {
   protected source = '';
   private readonly sourcesState = signal<readonly Source[]>([]);
   protected readonly sources = this.sourcesState.asReadonly();
+  private readonly loadingSourcesState = signal(true);
+  protected readonly loadingSources = this.loadingSourcesState.asReadonly();
   private readonly resultsState = signal<readonly Candidate[] | null>(null);
   protected readonly results = this.resultsState.asReadonly();
   protected readonly statuses = inject(ChapterStatusResults).list(
@@ -69,26 +71,33 @@ export class MihonTargetPicker {
   private controller: AbortController | undefined;
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.controller?.abort());
+    const destroy = inject(DestroyRef);
+
+    destroy.onDestroy(() => this.controller?.abort());
     queueMicrotask(() => {
+      if (destroy.destroyed) return;
       this.query = this.title();
 
-      if (this.kind() === 'server') {
-        void this.catalog
-          .sources()
-          .then((sources) => {
-            this.sourcesState.set(sources);
-            this.source = initialMihonSource(sources, this.originalSource());
-          })
-          .catch((error: unknown) => this.errorState.set(errorMessage(error)));
-      }
+      void this.catalog
+        .sources()
+        .then((sources) => {
+          if (destroy.destroyed) return;
+          this.sourcesState.set(sources);
+          this.source = initialMihonSource(sources, this.originalSource(), this.kind() === 'personal');
+        })
+        .catch((error: unknown) => {
+          if (!destroy.destroyed) this.errorState.set(errorMessage(error));
+        })
+        .finally(() => {
+          if (!destroy.destroyed) this.loadingSourcesState.set(false);
+        });
     });
   }
 
   protected async search() {
     const text = this.query.trim();
 
-    if (!text || (this.kind() === 'server' && !this.source)) return;
+    if (this.loadingSources() || !text || (this.kind() === 'server' && !this.source)) return;
     const token = ++this.token;
 
     this.controller?.abort();
@@ -99,7 +108,7 @@ export class MihonTargetPicker {
     try {
       const found: Candidate[] =
         this.kind() === 'personal'
-          ? (await this.mihon.catalog(text, this.controller.signal)).map((work) => ({
+          ? (await this.mihon.catalog(text, this.source, this.controller.signal)).map((work) => ({
               key: work.libraryId,
               title: work.title,
               detail: work.sourceId,

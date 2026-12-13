@@ -375,10 +375,25 @@ try {
   await page.getByRole('button', { name: 'Analisar backup', exact: true }).click();
   await page.getByRole('heading', { name: 'Revisão das obras', exact: true }).waitFor({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Escolher a obra de destino de Fora do catálogo', exact: true }).click();
+  const sourceFilter = page.getByLabel('Fonte', { exact: true });
+
+  await sourceFilter.locator(`option[value="${WORK.sourceId}"]`).waitFor({ state: 'attached' });
+  assert.equal(await sourceFilter.inputValue(), WORK.sourceId, 'the personal picker starts at the original source');
   await page.getByLabel('Buscar na Biblioteca do servidor').fill('Wire');
+  const scopedSearch = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+
+    return url.pathname === '/api/mihon/personal/catalog' && url.searchParams.get('source') === WORK.sourceId;
+  });
+
   await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+  assert.equal((await scopedSearch).status(), 200);
   const use = (title) => page.getByRole('button', { name: `Usar ${title} como destino`, exact: true });
 
+  await page.getByText('1 item(ns) ocultado(s) pelo filtro NSFW').waitFor();
+  assert.equal(await use('Wire regular').count(), 0, 'works from other sources are excluded');
+  await sourceFilter.selectOption('');
+  await page.getByRole('button', { name: 'Buscar', exact: true }).click();
   await use('Wire regular').waitFor();
   assert.equal(await use('Wire round trip').count(), 0, 'the NSFW suggestion is hidden');
   await page.getByText('1 item(ns) ocultado(s) pelo filtro NSFW').waitFor();
