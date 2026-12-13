@@ -598,7 +598,7 @@ export class StandaloneRecovery {
       await this.transition(entry, 'WAITING_FOR_HUMAN');
 
       if (!entry.waiters.values().next().value?.browserRequest) {
-        await browser.page.goto(entry.url, signal);
+        await this.openPage(browser, entry.url, signal);
       }
 
       for (;;) {
@@ -656,6 +656,41 @@ export class StandaloneRecovery {
         await browser?.close();
       } finally {
         releaseBrowser?.();
+      }
+    }
+  }
+
+  /**
+   * Shows the person the address where the challenge appeared. A source's API address often fails to open as a page
+   * (an error status or a download), so the site's root page opens instead; the person can still browse from either,
+   * and a failed navigation never ends the intervention.
+   */
+  private async openPage(browser: RuntimeBrowser, url: string, signal: AbortSignal): Promise<void> {
+    try {
+      await browser.page.goto(url, signal);
+
+      return;
+    } catch (error) {
+      signal.throwIfAborted();
+
+      if (error instanceof SourceError && error.code === 'BROWSER_LOST') {
+        throw error;
+      }
+    }
+
+    const root = `${new URL(url).origin}/`;
+
+    if (root === url) {
+      return;
+    }
+
+    try {
+      await browser.page.goto(root, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+
+      if (error instanceof SourceError && error.code === 'BROWSER_LOST') {
+        throw error;
       }
     }
   }

@@ -45,7 +45,6 @@ const DECISION_TIMEOUT_MS = 5000;
 export class SolverHost {
   private readonly decoder = new FrameDecoder();
   private readonly deliveries: DeliveryFiles;
-  private readonly sessions = new SessionManager(new InMemorySessionStore());
   private level?: ContractLevel;
   private settings?: SolverSettings;
   private browsers = new Map<string, OpenBrowser>();
@@ -168,9 +167,14 @@ export class SolverHost {
     return { userAgent: await chromiumUserAgent(), origin: 'browser' };
   }
 
+  /**
+   * A fresh session per request, with the identity and cookies the runner sends now: the runner's session may
+   * have adopted another User-Agent (a FlareSolverr solution's) since an earlier request of the same source, and
+   * reusing that session would refuse the new identity.
+   */
   private async session(sourceId: string, solverIdentity: SolverIdentity, seed?: string): Promise<RuntimeSession> {
     const identity = runtimeIdentity(solverIdentity);
-    const session = await this.sessions.open(
+    const session = await new SessionManager(new InMemorySessionStore()).open(
       { sourceId, accountId: 'solver', networkKey: networkKeyForProxy(identity.proxy) },
       { identity },
     );

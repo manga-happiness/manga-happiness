@@ -219,6 +219,62 @@ describe('solver process', () => {
     }
   }, 60000);
 
+  it('opens a browser with the identity the runner sends after a resolution with another User-Agent', async () => {
+    // FlareSolverr answers with its own User-Agent; the runner session adopts it before it asks for a browser.
+    const flareSolverr = createServer((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ status: 'ok', solution: { userAgent: 'FlareSolverrTest/3 Chrome/150.0.0.0', cookies: [] } }));
+    });
+
+    await new Promise<void>((done) => flareSolverr.listen(0, '127.0.0.1', done));
+    const seen: Record<string, unknown>[] = [];
+    const answer = (rid: number) => seen.find((header) => header.rid === rid) as { t: string; error?: { code: string } } | undefined;
+    const solver = processOf(
+      'solver',
+      dist('composition/solver/main.js'),
+      await mkdtemp(join(tmpdir(), 'solver-identity-runtime-')),
+      (header) => seen.push(header),
+    );
+    const source = { sourceId: 'test.identity', url: server.base + '/page' };
+
+    try {
+      await expect.poll(() => seen[0], { timeout: 10000 }).toMatchObject({ t: 'hello', role: 'solver' });
+      solver.send({
+        t: 'welcome',
+        level: '1.0',
+        settings: { flareSolverrUrl: `http://127.0.0.1:${(flareSolverr.address() as AddressInfo).port}`, flareSolverrTimeoutMs: 5000 },
+      });
+      solver.send({
+        t: 'request',
+        rid: 1,
+        of: 'solve',
+        ...source,
+        identity: { userAgent: 'Image/159', policy: 'allow-joint-update' },
+        timeoutMs: 5000,
+      });
+      await expect.poll(() => answer(1), { timeout: 15000 }).toMatchObject({ t: 'reply' });
+      solver.send({
+        t: 'request',
+        rid: 2,
+        of: 'open-browser',
+        browser: 'b1',
+        ...source,
+        sessionId: 's1',
+        sessionGeneration: 2,
+        interventionId: 'i1',
+        identity: { userAgent: 'FlareSolverrTest/3 Chrome/150.0.0.0', policy: 'allow-joint-update' },
+        human: false,
+        timeoutMs: 30000,
+      });
+      await expect.poll(() => answer(2), { timeout: 30000 }).toBeDefined();
+      expect(answer(2)).toMatchObject({ t: 'reply' });
+    } finally {
+      solver.child.kill();
+      flareSolverr.closeAllConnections();
+      await new Promise<void>((done) => flareSolverr.close(() => done()));
+    }
+  }, 60000);
+
   it('drives a local page and hands cookies over only as a delivery file', async () => {
     const runtime = await mkdtemp(join(tmpdir(), 'solver-runtime-'));
     const seen: Record<string, unknown>[] = [];

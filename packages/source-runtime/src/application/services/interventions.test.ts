@@ -189,6 +189,49 @@ describe('correlated shared interventions', () => {
     expect(JSON.stringify(recovery.snapshot())).not.toMatch(/cookies|userAgent|cdpEndpoint|chrome\.exe/i);
   });
 
+  it('keeps the intervention when its address fails to open as a page and opens the site root instead', async () => {
+    const session = await sessionFor(new SessionManager(new InMemorySessionStore()), 'test.api');
+    const visited: string[] = [];
+    const browser = new (class extends ControlledBrowsers {
+      override async open(opened: RuntimeSession): Promise<RuntimeBrowser> {
+        const handle = await super.open(opened);
+
+        handle.page.goto = async (url: string) => {
+          visited.push(url);
+
+          // An API address answers an error status to a navigation (net::ERR_HTTP_RESPONSE_CODE_FAILURE).
+          if (url !== 'https://source.test/') {
+            throw new SourceError('INTERVENTION_REQUIRED', 'Solver bridge failed', { reason: 'INTERNAL_ERROR' });
+          }
+        };
+
+        return handle;
+      }
+    })();
+    const recovery = new StandaloneRecovery(browser, undefined, { pollIntervalMs: 5, timeoutMs: 1000 });
+    let ready = false;
+    const pending = recovery.recover(
+      session,
+      blocked,
+      async () => {
+        if (!ready) {
+          throw blocked;
+        }
+
+        return 'listed';
+      },
+      { operationId: 'search' },
+    );
+
+    await expect.poll(() => visited).toEqual(['https://source.test/api', 'https://source.test/']);
+    expect(recovery.snapshot()[0]?.state).toMatch(/^(WAITING_FOR_HUMAN|VALIDATING)$/);
+    expect(recovery.snapshot()[0]?.browserAvailable).toBe(true);
+    ready = true;
+    expect(await pending).toBe('listed');
+    expect(recovery.snapshot()[0]?.state).toBe('RESOLVED');
+    await recovery.close();
+  });
+
   it('reports an operation as waiting for a person only during the human phase', async () => {
     const session = await sessionFor(new SessionManager(new InMemorySessionStore()), 'test.human');
     const browser = new ControlledBrowsers();
