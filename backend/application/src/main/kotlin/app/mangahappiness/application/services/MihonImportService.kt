@@ -121,7 +121,9 @@ class MihonImportService(
             }
             val time = now()
             val names = backup.sources.associate { it.sourceId to it.name }
-            val groups = groupMihonBackup(backup.works).filter { kind == MihonImportKind.PERSONAL || it.any { work -> work.favorite } }
+            // Backups may also contain reading history outside the library. Keep retired entries
+            // only when the backup ties them to a favorite so their progress can be carried over.
+            val groups = groupMihonBackup(backup.works).filter { members -> members.any { it.favorite } }
             val groupedWorks = groups.flatMapIndexed { group, members -> members.map { group to it } }
             val session =
                 MihonImportSession(
@@ -218,16 +220,19 @@ class MihonImportService(
         store.delete(session.id)
     }
 
-    /** Server catalog works whose title contains [query], the only destinations of a personal review. */
-    fun catalog(query: String): List<MihonCatalogWork> {
-        val text = query.trim().lowercase()
+    /** Searches the server library, optionally within one source, without calling the source. */
+    fun catalog(
+        query: String,
+        sourceId: String? = null,
+    ): List<MihonCatalogWork> {
+        val text = titleKey(query)
         if (text.isEmpty()) return emptyList()
         return sources
             .library()
+            .asSequence()
+            .filter { sourceId == null || it.binding?.sourceId == sourceId }
             .filter {
-                it.snapshot.details.manga.title
-                    .lowercase()
-                    .contains(text)
+                titleKey(it.snapshot.details.manga.title).contains(text, ignoreCase = true)
             }.take(MAX_RESULTS)
             .map {
                 MihonCatalogWork(
@@ -239,7 +244,7 @@ class MihonImportService(
                     coverUrl(it),
                     safeLink(it.snapshot.details.manga.reference.url),
                 )
-            }
+            }.toList()
     }
 
     /**
@@ -606,9 +611,25 @@ class MihonImportService(
                 .mapNotNull { resolution ->
                     val sourceId =
                         when (resolution.state) {
-                            MihonSourceState.MATCHED -> resolution.sourceId
-                            MihonSourceState.MISSING -> sourcesByName[resolution.name.trim()]?.singleOrNull()?.id
-                            MihonSourceState.AMBIGUOUS -> null
+                            MihonSourceState.MATCHED -> {
+                                resolution.sourceId
+                            }
+
+                            MihonSourceState.MISSING -> {
+                                sourcesByName[resolution.name.trim()]?.singleOrNull()?.id
+                            }
+
+                            MihonSourceState.AMBIGUOUS -> {
+                                // In a personal review the name can narrow an ambiguous ID to one
+                                // source for a catalog lookup, without running identity conversion.
+                                if (session.kind == MihonImportKind.PERSONAL) {
+                                    sourcesByName[resolution.name.trim()]
+                                        ?.singleOrNull { it.id in resolution.candidates }
+                                        ?.id
+                                } else {
+                                    null
+                                }
+                            }
                         }
                     sourceId?.let { resolution.upstreamId to it }
                 }.toMap()
@@ -620,18 +641,33 @@ class MihonImportService(
                 .groupBy({ it.first }, { it.second })
         if (unresolved.isEmpty()) return
 
-        val libraryTitles =
-            sources.library().filter { it.binding != null }.groupBy {
-                it.canonicalSourceId to titleKey(it.snapshot.details.manga.title)
-            }
+        val boundLibrary = sources.library().filter { it.binding != null }
+        val librarySourceIds = boundLibrary.mapTo(mutableSetOf()) { it.canonicalSourceId }
+        val libraryTitles = boundLibrary.groupBy { it.canonicalSourceId to titleKey(it.snapshot.details.manga.title) }
+        val failedSearches = mutableSetOf<String>()
+        val personalReview = session.kind == MihonImportKind.PERSONAL
         for ((key, works) in unresolved) {
+            val (sourceId, title) = key
             val existing = libraryTitles[key].orEmpty()
             val destination =
-                if (existing.isNotEmpty() || session.kind == MihonImportKind.PERSONAL) {
-                    existing.singleOrNull()?.let(::target)
-                } else {
-                    if (store.session(session.id)?.state != MihonImportState.CONVERTING) return
-                    searchExactTitle(key.first, key.second)
+                when {
+                    existing.isNotEmpty() -> {
+                        existing.singleOrNull()?.let(::target)
+                    }
+
+                    personalReview && (sourceId !in librarySourceIds || sourceId in failedSearches) -> {
+                        null
+                    }
+
+                    else -> {
+                        if (store.session(session.id)?.state != MihonImportState.CONVERTING) return
+                        try {
+                            searchExactTitle(sourceId, title, catalogOnly = personalReview)
+                        } catch (failure: SourceFailure) {
+                            if (failure.code != "INVALID_ARGUMENT") failedSearches += sourceId
+                            null
+                        }
+                    }
                 } ?: continue
             record(
                 session.id,
@@ -650,22 +686,21 @@ class MihonImportService(
     private fun searchExactTitle(
         sourceId: String,
         title: String,
-    ): MihonTarget? =
-        try {
-            val found =
-                sources
-                    .search(sourceId, 1, title, emptyMap())
-                    .items
-                    .filter { it.reference.sourceId == sourceId && titleKey(it.title) == title }
-                    .distinctBy { it.reference.id }
-                    .singleOrNull()
-            // Save the same reference a manual selection would. Admission checks its details after confirmation.
-            found?.let { manga ->
-                sources.libraryMembership(sourceId, manga.reference.id)?.let(::target) ?: target(manga)
-            }
-        } catch (_: SourceFailure) {
-            null
+        catalogOnly: Boolean,
+    ): MihonTarget? {
+        val found =
+            sources
+                .search(sourceId, 1, title, emptyMap())
+                .items
+                .filter { it.reference.sourceId == sourceId && titleKey(it.title) == title }
+                .distinctBy { it.reference.id }
+                .singleOrNull()
+        // Personal imports cannot admit works. For server imports, admission checks the
+        // search reference's details only after confirmation.
+        return found?.let { manga ->
+            sources.libraryMembership(sourceId, manga.reference.id)?.let(::target) ?: manga.takeUnless { catalogOnly }?.let(::target)
         }
+    }
 
     private fun consolidate(sessionId: String) {
         val works = store.works(sessionId)

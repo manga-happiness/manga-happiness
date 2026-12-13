@@ -424,6 +424,85 @@ class MihonScenariosApiTest {
     }
 
     @Test
+    fun `personal review retries a title on the original source but only matches works in the server library`() {
+        app().use { app ->
+            install(app, "test.kotlin", UPSTREAM)
+            libraryWork(app, "test.kotlin", "other")
+            val (owner, cookie) = reader(app, "renamed-catalog-title")
+            val file = backup(listOf(work("/old/unknown-id").copy(title = "Wire round trip")))
+            val sessionId = upload(app, "/mihon/personal", file, cookie).tree().path("id").asString()
+            val path = "/mihon/personal/$sessionId"
+            val original = waitFor(app, path, "REVIEW", cookie).work(0)
+            assertEquals("PENDING", original.path("state").asString())
+            assertEquals(1, app.get<LibraryRepository>().library().size)
+
+            val entry = libraryWork(app, "test.kotlin", "9007199254740993", "Local title after rename")
+            assertEquals(200, call(app, "$path/resolve", "POST", cookie = cookie).statusCode())
+            val retried = waitFor(app, path, "REVIEW", cookie).work(0)
+            assertEquals("MATCHED", retried.path("state").asString(), retried.toString())
+            assertEquals(entry, retried.path("target").path("libraryId").asString())
+            assertEquals("Local title after rename", retried.path("target").path("title").asString())
+            assertTrue(app.get<PersonalLibraryStore>().memberships(owner).isEmpty())
+        }
+    }
+
+    @Test
+    fun `a personal review uses the original source name to narrow an ambiguous ID`() {
+        app().use { app ->
+            install(app, "plain.source", PLAIN, null)
+            install(app, "twin.source", PLAIN, null)
+            install(app, "different.source", UPSTREAM, null)
+            val original = libraryWork(app, "plain.source", "exact", "Exact match")
+            val twin = libraryWork(app, "twin.source", "exact", "Exact match")
+            libraryWork(app, "different.source", "exact", "Exact match")
+            val (owner, cookie) = reader(app, "same-upstream-id")
+            val file =
+                backup(
+                    listOf(work("/old/exact", source = PLAIN).copy(title = "Exact match")),
+                    sources = listOf(MihonSource(PLAIN, "plain.source")),
+                )
+            val sessionId = upload(app, "/mihon/personal", file, cookie).tree().path("id").asString()
+            val review = waitFor(app, "/mihon/personal/$sessionId", "REVIEW", cookie)
+            val match = review.work(0)
+            assertEquals("MATCHED", match.path("state").asString(), review.toString())
+            assertEquals(original, match.path("target").path("libraryId").asString())
+            assertFalse(match.path("manual").asBoolean())
+            assertTrue(app.get<PersonalLibraryStore>().memberships(owner).isEmpty())
+
+            val query = "/mihon/personal/catalog?query=EXACT%20MATCH"
+            assertEquals(3, call(app, query, cookie = cookie).tree().toList().size)
+            val chosenSource = call(app, "$query&source=twin.source", cookie = cookie).tree().single()
+            assertEquals(twin, chosenSource.path("libraryId").asString())
+            assertTrue(call(app, "$query&source=unknown.source", cookie = cookie).tree().toList().isEmpty())
+        }
+    }
+
+    @Test
+    fun `a personal backup with 35 favorites does not inflate the review with retired works and reading history`() {
+        app().use { app ->
+            val (_, cookie) = reader(app, "favorite-count")
+            val favorites =
+                (1..35).map { index ->
+                    work("/current/$index").copy(title = "Current title $index", dateAdded = index.toLong())
+                }
+            val retired =
+                (1..35).map { index ->
+                    work("/retired/$index", source = LEGACY).copy(
+                        title = "Former title $index",
+                        favorite = false,
+                        dateAdded = index.toLong(),
+                    )
+                }
+            val history = (1..40).map { work("/history/$it", source = PLAIN).copy(title = "History $it", favorite = false) }
+            val file = backup(favorites + retired + history)
+            val sessionId = upload(app, "/mihon/personal", file, cookie).tree().path("id").asString()
+            val review = waitFor(app, "/mihon/personal/$sessionId", "REVIEW", cookie)
+            assertEquals(favorites.map { it.title }.toSet(), review.path("works").map { it.path("title").asString() }.toSet())
+            assertEquals(35, review.path("works").toList().size)
+        }
+    }
+
+    @Test
     fun `migrated and merged entries share a review and preserve progress from other sources`() {
         app().use { app ->
             install(app, "test.kotlin", UPSTREAM)

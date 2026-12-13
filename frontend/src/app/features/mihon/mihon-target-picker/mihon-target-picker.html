@@ -1,15 +1,16 @@
 <div class="picker-panel" role="group" [attr.aria-label]="'mihon.picker.label' | translate: { title: title() }">
   <form class="flex flex-wrap items-end gap-2" (ngSubmit)="search()">
-    @if (kind() === 'server') {
-      <div class="grid gap-1 text-sm">
-        <label [for]="id + '-source'">{{ 'mihon.picker.source' | translate }}</label>
-        <select name="source" [id]="id + '-source'" [(ngModel)]="source">
-          @for (item of sources(); track item.id) {
-            <option [value]="item.id">{{ item.name }}</option>
-          }
-        </select>
-      </div>
-    }
+    <div class="grid gap-1 text-sm">
+      <label [for]="id + '-source'">{{ 'mihon.picker.source' | translate }}</label>
+      <select name="source" [id]="id + '-source'" [(ngModel)]="source" [disabled]="loadingSources()">
+        @if (kind() === 'personal') {
+          <option value="">{{ 'search.allSources' | translate }}</option>
+        }
+        @for (item of sources(); track item.id) {
+          <option [value]="item.id">{{ item.name }}</option>
+        }
+      </select>
+    </div>
     <div class="grid min-w-48 flex-1 gap-1 text-sm">
       <label [for]="id + '-query'">{{
         (kind() === 'server' ? 'mihon.picker.querySource' : 'mihon.picker.queryCatalog') | translate
@@ -27,7 +28,7 @@
       type="submit"
       [label]="'mihon.picker.search' | translate"
       [loading]="searching()"
-      [disabled]="searching() || !query.trim() || (kind() === 'server' && !source)"
+      [disabled]="loadingSources() || searching() || !query.trim() || (kind() === 'server' && !source)"
     >
       <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
     </p-button>
