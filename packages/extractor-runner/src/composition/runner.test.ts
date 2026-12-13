@@ -301,7 +301,11 @@ describe('runner over the worker pool', () => {
       await runner.submit(image('transformed', 'transformed'));
       await expect.poll(() => operation('transformed')?.operation.state).toBe('STREAMED');
       expect(Buffer.concat(images.get('transformed')!).byteLength).toBe(IMAGE_BYTES);
-      expect(runner.diagnostics().bodyChunksToWorkers - relayed, 'chunks of a transformed image through the worker').toBeGreaterThan(10);
+      // Every chunk of a transformed image goes through the worker. The HTTP client reads at most about 400 KiB at a
+      // time, so the image arrives in no fewer than IMAGE_BYTES / 512 KiB chunks, well above a relayed image's.
+      expect(runner.diagnostics().bodyChunksToWorkers - relayed, 'chunks of a transformed image through the worker').toBeGreaterThanOrEqual(
+        IMAGE_BYTES / (512 * 1024),
+      );
     } finally {
       await runner.close();
     }
