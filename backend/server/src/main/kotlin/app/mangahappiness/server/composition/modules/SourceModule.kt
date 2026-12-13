@@ -182,7 +182,8 @@ class SourceModule(
      */
     val browserUserAgent: BrowserUserAgentService =
         BrowserUserAgentService(
-            FileBrowserUserAgentStore(runtimeDirectory.resolve("browser-user-agent.json")),
+            // The backend's own data folder: the runtime volume belongs to the runner and the backend may only traverse it.
+            FileBrowserUserAgentStore(dataDirectory.toAbsolutePath().resolve("browser-user-agent.json")),
             probe = solver,
             fallback = {
                 RunnerReleaseManifests.engines(releaseConfiguration.engines)?.let { BrowserUserAgentBusinessService.chrome(it.chromium) }

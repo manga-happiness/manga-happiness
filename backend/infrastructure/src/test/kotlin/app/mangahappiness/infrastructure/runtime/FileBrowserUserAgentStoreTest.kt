@@ -14,7 +14,7 @@ class FileBrowserUserAgentStoreTest {
     @TempDir lateinit var directory: Path
 
     @Test
-    fun `keeps the shared User-Agent in the runtime volume across instances`() {
+    fun `keeps the shared User-Agent in its file across instances`() {
         val file = directory.resolve("runtime").resolve("browser-user-agent.json")
         val value = BrowserUserAgent("FlareSolverr/3 Chrome/150.0.0.0", BrowserUserAgentOrigin.FLARESOLVERR, 42)
 

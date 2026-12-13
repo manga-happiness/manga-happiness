@@ -214,7 +214,8 @@ add APK execution, Suwayomi, or automatic source updates.
   FlareSolverr's own, from its `GET /` (it ignores any other and its cookies only
   work with it), or without a reachable FlareSolverr the challenge browser's
   Chromium. Only a solver process asks (`user-agent`); Kotlin keeps the last one
-  in the runtime volume, never business SQLite or backups, falls back to the
+  in its own `data/` folder (the runtime volume belongs to the runner), never
+  business SQLite or backups, falls back to the
   image's Chromium, and sends it in `RunnerSettings`, without which the runner
   refuses source operations. A FlareSolverr solution with another User-Agent
   updates it. Sessions follow it (`allow-joint-update`) unless an administrator

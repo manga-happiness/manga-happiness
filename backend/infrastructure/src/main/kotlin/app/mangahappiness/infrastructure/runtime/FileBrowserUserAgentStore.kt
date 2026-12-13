@@ -18,9 +18,9 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 
 /**
- * The shared User-Agent as last observed, in [file] of the runtime volume: next to the source sessions whose
- * identity (and challenge cookies) depend on it, so both go together, and never in business SQLite or backups. A
- * link, an unreadable file or an unknown shape reads as absent.
+ * The shared User-Agent as last observed, in [file] of the backend's own data folder (the runtime volume belongs to
+ * the runner, which the backend may only traverse), never in business SQLite or backups. A link, an unreadable file
+ * or an unknown shape reads as absent.
  */
 class FileBrowserUserAgentStore(
     private val file: Path,
