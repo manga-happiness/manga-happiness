@@ -245,7 +245,7 @@
   "shell.text10": "Server settings",
   "shell.text11": "Server settings",
   "shell.text12": "One page at a time.",
-  "shell.text13": "MANGA HAPPINESS · v1.0",
+  "shell.buildVersion": "MANGA HAPPINESS · {{version}}",
   "shell.text14": "YOUR COLLECTION, AT YOUR PACE",
   "shell.text15": "Made for discovering and downloading. You choose the next chapter.",
   "shell.mobileSearch": "Search",

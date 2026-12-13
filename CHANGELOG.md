@@ -12,6 +12,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Changed
 
+- The sidebar footer shows the release tag or short commit ID of the running build, and displays `dev` when neither is available.
 - Source requests leave with the TLS and HTTP/2 handshake of the browser their User-Agent names, through the native impit client the image provides, so sites that refuse clients that are not browsers answer without a verification. The runner does not start without that client.
 - Sources can declare what a request is for (a page, a fetch or an image); the server then sends the fetch metadata a browser sends for it. Covers and chapter images fetched through the SDK helpers go as image loads, which sites that refuse other image requests accept.
 - FlareSolverr is optional and off in the example `compose.yaml`, which no longer waits for it. If you download the new `compose.yaml` and want to keep FlareSolverr, set `COMPOSE_PROFILES=flaresolverr` in `.env`.

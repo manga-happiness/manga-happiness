@@ -245,7 +245,7 @@
   "shell.text10": "Configurações do servidor",
   "shell.text11": "Configurações do servidor",
   "shell.text12": "Uma página de cada vez.",
-  "shell.text13": "MANGA HAPPINESS · v1.0",
+  "shell.buildVersion": "MANGA HAPPINESS · {{version}}",
   "shell.text14": "SUA COLEÇÃO, NO SEU RITMO",
   "shell.text15": "Feito para descobrir e baixar. Você escolhe o próximo capítulo.",
   "shell.mobileSearch": "Buscar",

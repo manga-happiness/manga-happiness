@@ -30,6 +30,8 @@ jobs:
         include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"platform":"linux/amd64","arch":"amd64","runner":"ubuntu-latest"}]' || '[{"platform":"linux/amd64","arch":"amd64","runner":"ubuntu-latest"},{"platform":"linux/arm64","arch":"arm64","runner":"ubuntu-24.04-arm"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    env:
+      MANGA_BUILD_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
     permissions:
       contents: read
       packages: write
@@ -67,6 +69,7 @@ jobs:
         with:
           context: .
           file: infra/backend.Dockerfile
+          build-args: MANGA_BUILD_VERSION=${{ env.MANGA_BUILD_VERSION }}
           platforms: ${{ matrix.platform }}
           load: true
           tags: manga-happiness:check
@@ -92,6 +95,7 @@ jobs:
         with:
           context: .
           file: infra/backend.Dockerfile
+          build-args: MANGA_BUILD_VERSION=${{ env.MANGA_BUILD_VERSION }}
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
