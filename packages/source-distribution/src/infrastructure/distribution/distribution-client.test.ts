@@ -418,10 +418,9 @@ describe('distribution HTTP separate from manga sessions', () => {
     );
   });
 
-  it('distinguishes incompatible/invalid indexes, timeout and bounded redirects from empty catalogs', async () => {
+  it('distinguishes incompatible/invalid indexes and bounded redirects from empty catalogs', async () => {
     const client = new DistributionClient({
       allowLocalHttp: true,
-      timeoutMs: 100,
       maxRedirects: 1,
     });
 
@@ -431,7 +430,6 @@ describe('distribution HTTP separate from manga sessions', () => {
     await expect(client.index(base + '/incompatible')).rejects.toMatchObject({
       code: 'INCOMPATIBLE_SOURCE_CONTRACT',
     });
-    await expect(client.index(base + '/slow')).rejects.toMatchObject({ code: 'CANCELLED' });
     await expect(client.index(base + '/loop')).rejects.toMatchObject({ code: 'HTTP_ERROR' });
     await expect(client.index(base + '/credentials')).rejects.toMatchObject({
       code: 'INVALID_ARGUMENT',
@@ -439,6 +437,12 @@ describe('distribution HTTP separate from manga sessions', () => {
     await expect(new DistributionClient({ allowLocalHttp: true, maxIndexBytes: 2 }).index(base + '/valid')).rejects.toMatchObject({
       code: 'INVALID_RESPONSE',
     });
+  });
+
+  it('times out when the repository never responds', async () => {
+    const client = new DistributionClient({ allowLocalHttp: true, timeoutMs: 100 });
+
+    await expect(client.index(base + '/slow')).rejects.toMatchObject({ code: 'CANCELLED' });
   });
 
   it('requires production HTTPS and rejects credentials before any request', async () => {

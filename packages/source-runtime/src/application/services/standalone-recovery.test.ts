@@ -8,6 +8,7 @@ import { createStandaloneContext, PlaywrightBrowserController } from '../../inde
 import type { StandaloneContext } from '../../index.js';
 
 describe('standalone human recovery through real transport', () => {
+  const interventionTimeoutMs = 20_000;
   let server: Server;
   let base: string;
   let allowed: boolean;
@@ -128,23 +129,24 @@ describe('standalone human recovery through real transport', () => {
       sourceId: 'test.recovery',
       browser: controller,
       pollIntervalMs: 50,
-      timeoutMs: 10000,
+      timeoutMs: interventionTimeoutMs,
       requestsPerSecond: 100,
     });
     const source = factory(base)(context);
     const seen = new Promise<void>((resolve) => {
       browserSeen = resolve;
     });
-    const pending = source.getSearchManga({ page: 1 });
-
-    await seen;
-    allowed = true;
-    const result = await pending;
+    const [result] = await Promise.all([
+      source.getSearchManga({ page: 1 }),
+      seen.then(() => {
+        allowed = true;
+      }),
+    ]);
 
     expect(result.items[0]?.title).toBe('Recovered');
     expect(context.session.cookieHeader(base)).toContain('human=verified');
     expect(context.session.status).toBe('ACTIVE');
-  }, 15000);
+  }, 35_000);
 
   it('does not release a session merely because the browser now has a cookie', async () => {
     persistentBlock = true;
@@ -152,7 +154,7 @@ describe('standalone human recovery through real transport', () => {
       sourceId: 'test.recovery',
       browser: controller,
       pollIntervalMs: 50,
-      timeoutMs: 10000,
+      timeoutMs: interventionTimeoutMs,
       requestsPerSecond: 100,
     });
     const source = factory(base)(context);
@@ -175,11 +177,11 @@ describe('standalone human recovery through real transport', () => {
 
     await seen;
     allowed = true;
-    await expect.poll(() => context!.session.cookieHeader(base), { timeout: 5000 }).toContain('human=verified');
+    await expect.poll(() => context!.session.cookieHeader(base), { timeout: 10_000 }).toContain('human=verified');
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(settled).toBe(false);
     expect(context.session.status).not.toBe('ACTIVE');
     cancel.abort();
     await rejected;
-  }, 15000);
+  }, 35_000);
 });

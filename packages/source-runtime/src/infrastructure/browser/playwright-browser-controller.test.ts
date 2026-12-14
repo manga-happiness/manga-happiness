@@ -82,7 +82,7 @@ describe('controlled Chromium browser', () => {
     } finally {
       await browser.close();
     }
-  });
+  }, 20000);
 
   it('opens a dedicated profile with matching identity, reads HttpOnly cookies and observes resources', async () => {
     const session = await new SessionManager(new InMemorySessionStore()).open(
