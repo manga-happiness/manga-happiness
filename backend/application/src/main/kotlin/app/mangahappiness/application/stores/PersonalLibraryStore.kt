@@ -9,6 +9,11 @@ interface PersonalLibraryStore {
 
     fun candidates(owner: String): List<LibraryCandidate>
 
+    fun latestReleases(
+        owner: String,
+        libraryIds: List<String>,
+    ): Map<String, java.time.Instant>
+
     fun eligibleWorks(owner: String): List<LibraryCandidate>
 
     fun hasServerWorks(): Boolean

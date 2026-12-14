@@ -129,14 +129,15 @@ class DesktopAndEventsTest {
             try {
                 assertEquals("snapshot", adminEvents.next())
                 assertEquals("source-management", adminEvents.next())
+                // Wait for both streams to take their initial library revision before changing it.
+                assertEquals("chapter-status", adminEvents.next())
+                assertEquals("chapter-status", readerEvents.next())
                 server.components.library.changes
                     .changed()
-                // A library change also changes every user's chapter statuses, announced with it; the
-                // stream may announce the initial statuses too, so those notices are skipped here.
-                assertEquals("library", adminEvents.next(skip = setOf("chapter-status", "reading-history", "updates")))
-                assertEquals("library", readerEvents.next(skip = setOf("chapter-status", "reading-history", "updates")))
-                assertTrue("chapter-status" in adminEvents.seen, "admin saw ${adminEvents.seen}")
-                assertTrue("chapter-status" in readerEvents.seen, "reader saw ${readerEvents.seen}")
+                for (events in listOf(adminEvents, readerEvents)) {
+                    assertEquals("chapter-status", events.next(skip = setOf("reading-history", "updates")))
+                    assertEquals("library", events.next())
+                }
                 assertFalse(readerEvents.seen.any { it == "snapshot" || it == "source-management" }, "reader saw ${readerEvents.seen}")
             } finally {
                 adminEvents.close()

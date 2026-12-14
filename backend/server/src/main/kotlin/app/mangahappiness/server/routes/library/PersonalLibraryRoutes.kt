@@ -4,7 +4,9 @@ import app.mangahappiness.application.models.EligibleLibraryPage
 import app.mangahappiness.application.models.EligibleLibraryWork
 import app.mangahappiness.application.models.LibraryPage
 import app.mangahappiness.application.models.PersonalLibraryMembership
+import app.mangahappiness.application.models.PersonalLibrarySort
 import app.mangahappiness.application.models.PersonalLibraryWork
+import app.mangahappiness.server.http.InvalidRequest
 import app.mangahappiness.server.http.blocking
 import app.mangahappiness.server.http.chapterStatusFilter
 import app.mangahappiness.server.http.components
@@ -37,7 +39,7 @@ fun Route.personalLibraryRoutes() {
     get("/api/me/library") {
         val owner = call.owner()
         val parameters = call.request.queryParameters
-        if (listOf("q", "categories", "personalCategories", "page", "size", "statuses", "hideNsfw").none(parameters::contains)) {
+        if (listOf("q", "categories", "personalCategories", "page", "size", "statuses", "hideNsfw", "sort").none(parameters::contains)) {
             return@get call.respondFresh(call.blocking { library.works(owner) }.map(PersonalLibraryWorkBody::of))
         }
         val query = call.query("q") ?: ""
@@ -47,7 +49,10 @@ fun Route.personalLibraryRoutes() {
         val size = call.queryInt("size", 24)
         val status = call.chapterStatusFilter()
         val hideNsfw = call.queryBoolean("hideNsfw", false)
-        val result = call.blocking { library.worksPage(owner, query, categories, personalCategories, page, size, status, hideNsfw) }
+        val sort =
+            call.query("sort")?.let { value -> PersonalLibrarySort.entries.find { it.parameter == value } ?: throw InvalidRequest() }
+                ?: PersonalLibrarySort.LATEST_RELEASE
+        val result = call.blocking { library.worksPage(owner, query, categories, personalCategories, page, size, status, hideNsfw, sort) }
         call.respondFresh(PersonalLibraryPageBody.of(result))
     }
     get("/api/me/library/eligible") {

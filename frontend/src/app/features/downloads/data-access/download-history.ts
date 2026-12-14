@@ -46,7 +46,7 @@ export function pageInRange(page: number, size: number, total: number): number {
 }
 
 /**
- * The download history the server paginates, newest admission first. The page in view is loaded
+ * The server-ordered download queue and history. The page in view is loaded
  * again whenever the queue changes (each SSE snapshot carries a new cursor) or its criteria change;
  * an answer older than the latest request is dropped. Actions report their failure as a translation key.
  */
@@ -77,7 +77,7 @@ export class DownloadHistory {
   readonly statuses = this.statusState.asReadonly();
   readonly hideNsfw = computed(() => this.nsfwState() ?? true);
   readonly pending = this.loadingState.asReadonly();
-  /** The job being changed, or `history` while the history is cleared. */
+  /** The job being changed, or the current bulk operation. */
   readonly busy = this.busyState.asReadonly();
   /** Translation key of the last failure. */
   readonly error = this.errorState.asReadonly();
@@ -190,6 +190,12 @@ export class DownloadHistory {
   async action(job: Job, action: JobAction) {
     await this.run(job.id, async () => {
       await this.api.action(job.id, action);
+    });
+  }
+
+  async actionAll(action: 'pause' | 'resume' | 'cancel') {
+    await this.run('queue', async () => {
+      await this.api.actionAll(action);
     });
   }
 

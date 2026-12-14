@@ -18,6 +18,7 @@ import app.mangahappiness.domain.models.download.DownloadJob
 import app.mangahappiness.domain.models.download.DownloadPage
 import app.mangahappiness.domain.models.download.JobStatus
 import app.mangahappiness.domain.models.download.PageStatus
+import app.mangahappiness.domain.models.download.QueueSnapshot
 import app.mangahappiness.domain.models.source.SourcePage
 import app.mangahappiness.domain.services.DownloadBusinessService
 import app.mangahappiness.domain.services.DownloadRetryBusinessService
@@ -54,6 +55,20 @@ class DownloadCoordinator(
     }
 
     private val admission = DownloadAdmissionService(queue, settings, owner, now)
+
+    @Volatile private var blockedSources = emptySet<String>()
+
+    fun presentationOrder(snapshot: QueueSnapshot): List<DownloadJob> = admission.presentationOrder(snapshot, blockedSources)
+
+    @Synchronized
+    fun bulkAction(
+        downloads: DownloadService,
+        action: String,
+    ): Int {
+        if (action == "resume") reconcileUserActions()
+        return downloads.changeAll(action)
+    }
+
     private val transfers = mutableMapOf<String, Transfer>()
     private var closed = false
     private var recovered = false
@@ -157,6 +172,7 @@ class DownloadCoordinator(
                         (it.status == "BROWSER_LOST" && it.sourceId in lostWithRetry)
                 }.map { it.sourceId }
                 .toSet() + queue.jobs().filter { it.status == JobStatus.WAITING_FOR_HUMAN }.map { it.sourceId } + unavailable
+        blockedSources = blocked
         val batch = admission.admit(blocked)
         for (job in batch.chapters.filter { it.status == JobStatus.FETCHING_PAGES }) {
             try {

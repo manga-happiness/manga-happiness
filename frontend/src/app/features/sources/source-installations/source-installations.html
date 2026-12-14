@@ -4,6 +4,13 @@
 @if (availability.managementError()) {
   <p class="notice error" role="alert">{{ availability.managementError() | translate }}</p>
 }
+@for (result of batchResults(); track $index) {
+  @if (result.error; as reason) {
+    <p class="notice error" role="alert">{{ result.source }} · {{ reason | translate }}</p>
+  } @else {
+    <p class="notice" role="status">{{ 'sourceManager.updateRequested' | translate: { source: result.source } }}</p>
+  }
+}
 @if (availability.managementReady() && !availability.installations().length) {
   <p class="notice">{{ 'sourceManager.noInstallations' | translate }}</p>
 }
@@ -89,9 +96,14 @@
   <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
     <h2 id="installations-heading">{{ 'sourceManager.installed' | translate }}</h2>
     @if (admin()) {
-      <button type="button" class="button primary" [disabled]="busy()" (click)="openInstallDialog(installDialog)">
-        {{ 'sourceManager.openCatalog' | translate }}
-      </button>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" class="button subtle" [disabled]="busy() || !updateCandidates().length" (click)="updateAll()">
+          {{ 'sourceManager.updateAll' | translate }}
+        </button>
+        <button type="button" class="button primary" [disabled]="busy()" (click)="openInstallDialog(installDialog)">
+          {{ 'sourceManager.openCatalog' | translate }}
+        </button>
+      </div>
     }
   </div>
   <div class="source-grid grid gap-5">

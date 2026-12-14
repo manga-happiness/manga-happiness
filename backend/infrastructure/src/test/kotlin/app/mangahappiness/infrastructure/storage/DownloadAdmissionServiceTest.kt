@@ -51,6 +51,45 @@ class DownloadAdmissionServiceTest {
     }
 
     @Test
+    fun `presentation predicts the next admission without advancing source rotation`() {
+        val repository =
+            BusinessRepositories(
+                PersistenceFixture(directory.resolve("projection.sqlite")).also { db ->
+                    listOf("a", "b", "c", "d").forEach { db.installFixtureSource(it) }
+                },
+            )
+        repository.saveSettings(DownloadSettings(maxSources = 1))
+        val a = prepare(repository, "a", "one")
+        val b = prepare(repository, "b", "one")
+        val c = prepare(repository, "c", "one")
+        val d = prepare(repository, "d", "one")
+        val admission = DownloadAdmissionService(repository, repository, "process", now = { 100 })
+        assertEquals(
+            a.id,
+            admission
+                .admit(setOf("b", "c", "d"))
+                .chapters
+                .single()
+                .id,
+        )
+        assertTrue(repository.updateJob(d.copy(nextAttemptAt = 1000)))
+        val a2 = prepare(repository, "a", "two")
+        val order = admission.presentationOrder(repository.snapshot(), setOf("c")).map { it.id }
+        assertEquals(listOf(a.id, b.id, a2.id), order.take(3))
+        assertEquals(setOf(c.id, d.id), order.drop(3).toSet())
+        assertEquals(JobStatus.QUEUED, repository.job(b.id)?.status)
+        DownloadService(repository, repository, repository).cancel(a.id)
+        assertEquals(
+            b.id,
+            admission
+                .admit(setOf("c"))
+                .chapters
+                .single()
+                .id,
+        )
+    }
+
+    @Test
     fun `two sources share four durable page slots and reductions preserve active transfers`() {
         val database =
             PersistenceFixture(directory.resolve("queue.sqlite")).also { db ->

@@ -31,8 +31,7 @@ import { MangaCover } from '../../../shared/ui/manga-cover/manga-cover.js';
 import { DownloadHistory, HISTORY_PAGE_SIZES, canRedo, originChoice } from '../data-access/download-history.js';
 
 /**
- * The download queue and its history, paginated by the server, newest admission first, so a request
- * just made is on the first page. Unfinished jobs move live; finished ones can be downloaded again or
+ * The download queue and its history, paginated in server order. Unfinished jobs move live; finished ones can be downloaded again or
  * removed from the history, which never touches the downloaded chapters.
  */
 @Component({
@@ -70,6 +69,8 @@ export class DownloadsPage {
   protected readonly label = statusLabel;
   protected readonly origins = JOB_ORIGINS;
   protected readonly pageSizes = [...HISTORY_PAGE_SIZES];
+  protected readonly unfinished = computed(() => this.runtime.snapshot().jobs.length);
+  protected readonly canPauseAll = computed(() => this.runtime.snapshot().jobs.some((job) => job.status !== 'PAUSED'));
 
   /** Every job of the queue and its history, whatever the filter. */
   protected readonly queueSize = computed(() => {
@@ -142,6 +143,25 @@ export class DownloadsPage {
 
   protected action(job: Job, action: JobAction) {
     return this.history.action(job, action);
+  }
+
+  protected toggleAll() {
+    return this.history.actionAll(this.canPauseAll() ? 'pause' : 'resume');
+  }
+
+  protected async stopAll() {
+    const accepted = await this.confirmation.ask(
+      {
+        header: 'downloads.stopAll',
+        message: 'downloads.stopAllConsequence',
+        accept: 'downloads.stopAll',
+        reject: 'downloads.keepDownloading',
+        destructive: true,
+      },
+      this.destroyRef,
+    );
+
+    if (accepted) await this.history.actionAll('cancel');
   }
 
   /** Removes a finished job from the history at once: its downloaded chapter stays, so nothing is lost. */

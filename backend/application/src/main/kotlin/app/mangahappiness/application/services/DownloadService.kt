@@ -103,6 +103,27 @@ class DownloadService(
 
     fun cancel(id: String): DownloadJob = change(id, JobStatus.CANCELLED)
 
+    fun changeAll(action: String): Int {
+        val target =
+            when (action) {
+                "pause" -> JobStatus.PAUSED
+                "resume" -> JobStatus.QUEUED
+                "cancel" -> JobStatus.CANCELLED
+                else -> throw QueueFailure("UNKNOWN_ACTION")
+            }
+        val changed = queue.changeUnfinished(target, now())
+        if (target == JobStatus.QUEUED) {
+            for (source in changed.map { it.sourceId }.distinct()) {
+                try {
+                    retrySource(source)
+                } catch (_: app.mangahappiness.application.SourceFailure) {
+                    // The durable job stays queued if its source cannot be reached yet.
+                }
+            }
+        }
+        return changed.size
+    }
+
     fun retry(id: String): DownloadJob {
         val job = job(id)
         if (job.status != JobStatus.FAILED) throw QueueFailure("INVALID_STATE")

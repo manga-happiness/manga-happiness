@@ -7,6 +7,7 @@ import app.mangahappiness.domain.models.download.DownloadJob
 import app.mangahappiness.domain.models.download.DownloadPage
 import app.mangahappiness.domain.models.download.JobStatus
 import app.mangahappiness.domain.models.download.PageStatus
+import app.mangahappiness.domain.models.download.QueueSnapshot
 import app.mangahappiness.domain.services.DownloadAdmissionBusinessService
 import app.mangahappiness.domain.services.DownloadBusinessService
 import java.util.UUID
@@ -20,7 +21,13 @@ class DownloadAdmissionService(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val leaseMillis: Long = 120_000,
 ) {
-    private var lastSource: String? = null
+    @Volatile private var lastSource: String? = null
+
+    fun presentationOrder(
+        snapshot: QueueSnapshot,
+        blockedSources: Set<String>,
+    ): List<DownloadJob> =
+        DownloadAdmissionBusinessService.presentationOrder(snapshot, settings.settings(), blockedSources, lastSource, now())
 
     @Synchronized
     fun admit(blockedSources: Set<String> = emptySet()): Admissions {
