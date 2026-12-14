@@ -58,21 +58,15 @@ adaptations are not represented as exclusively MIT.
 ## Distribution
 
 Every distribution must contain `LICENSE`, this file, and the entire `LICENSES/`
-directory. Run `node scripts/package-notices.mjs <distribution-directory>` as a
-packaging step; the script fails if a required notice is missing. Backend and
-container packaging must invoke/include this same bundle.
-
-The packaging script also copies license/NOTICE files for every external
-production npm entry in the root lockfile, including nested versions, into
-`third-party/npm/` and records names/versions/SPDX terms in `npm-inventory.json`.
-It fails if an installed version differs or license text is absent. The container
-images carry this bundle under `/app/distribution/`; JVM dependencies retain their
-original embedded license/NOTICE files inside their JARs in the backend `lib/`
-directory.
+directory. These files are maintained in the repository and copied into `/app/`
+in the application image and `META-INF/` in the backend JAR. Review them when
+bundled dependencies or their versions change. JVM dependencies retain their
+original embedded license and NOTICE files inside their JARs in `lib/`.
 
 ## TypeScript, UI and browser libraries
 
-The production npm inventory currently contains 39 entries on Linux. Principal components:
+Principal components. See the browser attributions below and the runner's
+`DEPENDENCY_NOTICES.txt` for the terms of dependencies bundled in the runner.
 
 | Components                        | Version       | Terms                                                        |
 | --------------------------------- | ------------- | ------------------------------------------------------------ |
@@ -81,7 +75,7 @@ The production npm inventory currently contains 39 entries on Linux. Principal c
 | Lucide for Angular                | 1.79.0        | ISC with Feather portions under MIT                          |
 | Tailwind CSS (build-time output)  | 4.3.5         | MIT; generated utilities ship in the Angular stylesheet      |
 | RxJS                              | 7.8.2         | Apache-2.0                                                   |
-| Panzoom (`@panzoom/panzoom`)      | 4.6.2         | MIT, Timmy Willison; license retained in the npm inventory   |
+| Panzoom (`@panzoom/panzoom`)      | 4.6.2         | MIT, Timmy Willison                                          |
 | noVNC                             | 1.7.0         | MPL-2.0 core; bundled portions have their own retained terms |
 | Playwright / Playwright Core      | 1.65.1        | Apache-2.0, Microsoft and Puppeteer notices retained         |
 | ws                                | 8.23.0        | MIT                                                          |
@@ -90,16 +84,74 @@ The production npm inventory currently contains 39 entries on Linux. Principal c
 | impit (and its platform binary)   | 0.14.10       | Apache-2.0, Apify; see the impit section below               |
 | parse5                            | 8.1.1         | MIT                                                          |
 | entities                          | 9.0.0         | BSD-2-Clause                                                 |
-| ultrahtml                         | 1.7.0         | MIT, Nate Moore; license retained in the npm inventory       |
+| ultrahtml                         | 1.7.0         | MIT, Nate Moore                                              |
 | Ajv                               | 8.20.0        | MIT                                                          |
 | Zod                               | 4.6.7         | MIT                                                          |
 | tslib                             | 2.8.1 / 2.9.1 | 0BSD                                                         |
 
-noVNC is unmodified. Its complete installed npm source, AUTHORS, nested license
-texts and vendor source are included in `third-party/novnc-source/`. The Angular
-application also serves that same source at `/third-party/novnc/`. This preserves
-MPL corresponding-source access without relicensing noVNC as MIT. Individual
-vendor/file notices remain in their source files.
+The Angular application serves the unmodified noVNC npm source, `AUTHORS`, nested
+license texts and vendor source at `third-party/novnc/`, relative to the
+application's base path. This preserves MPL corresponding-source access.
+
+### Browser bundle attributions
+
+The MIT permission notice below applies to the following components:
+
+- Angular Common, Core, Forms, Platform Browser and Router 22.3.0: Copyright (c)
+  2010-2026 Google LLC. <https://angular.dev/license>
+- Angular CDK 22.3.0: Copyright (c) 2026 Google LLC.
+- Optimus UI and its Motion, Styled, Styles, Themes and Utils packages 2.0.2:
+  Copyright (c) 2026 OpenNG; Copyright (c) 2016-2026 PrimeTek (as per the PrimeNG
+  community version license).
+- `@ngx-translate/core` 18.1.0: Copyright (c) 2018 Olivier Combe; Copyright (c)
+  2024 Andreas Löw / CodeAndWeb GmbH.
+- `broadcast-channel` 7.4.0: Copyright (c) 2018 Daniel Meyer.
+- `oblivious-set` 2.0.0: Copyright (c) 2020 Daniel Meyer.
+- Panzoom 4.6.2: Copyright 2016-2019 Timmy Willison.
+- Tailwind CSS 4.3.5: Copyright (c) Tailwind Labs, Inc.
+
+```text
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+`LICENSES/Lucide-ISC.txt` includes the terms for Lucide and the icons derived
+from Feather. The Apache-2.0 text in `LICENSES/Keiyoushi-Apache-2.0.txt` also
+applies to RxJS 7.8.2 (Copyright (c) 2015-2018 Google, Inc., Netflix, Inc.,
+Microsoft Corp. and contributors) and `unload` 2.4.1 (Copyright 2015-2016 Netflix,
+Inc., Microsoft Corp. and contributors).
+
+`tslib` 2.8.1 and 2.9.1 use the following 0BSD terms:
+
+```text
+Copyright (c) Microsoft Corporation.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+```
 
 ## JVM libraries
 
@@ -133,11 +185,10 @@ license. Dependency-specific notices embedded in JARs remain intact.
 
 Logback Classic/Core 1.6.6 is used under its EPL-2.0 option. Its exact upstream
 dual-license notice and the EPL text are in `LICENSES/Logback-NOTICE.txt` and
-`LICENSES/EPL-2.0.txt`. It is unmodified. The checkout keeps the corresponding
-source JARs from Maven Central in `third-party/jvm-sources/`. Packaging verifies
-their pinned SHA-256 hashes and copies them into the distribution at that path.
-When upgrading Logback, replace both archives and update their versions and
-hashes in `scripts/package-notices.mjs`. [Logback repository](https://github.com/qos-ch/logback)
+`LICENSES/EPL-2.0.txt`. The libraries are unmodified. Their corresponding source
+is available under EPL-2.0 from the [Logback 1.6.6 source tree](https://github.com/qos-ch/logback/tree/a9ee8019ee183e076ff5477957dbf90c4b04dd92)
+(upstream tag `v_1.6.6`). Use the repository's **Code → Download ZIP** action or
+check out that revision; the sources are in `logback-classic/` and `logback-core/`.
 
 ## Container platform
 
@@ -163,8 +214,8 @@ the Ubuntu glibc source package version in the image build log.
 The bundled runner (and every published runner release) is an esbuild bundle of
 this repository's packages and their production npm dependencies. Its
 `runner/DEPENDENCY_NOTICES.txt` lists each bundled package with its version,
-license and license/notice texts, and is copied to the distribution bundle as
-`third-party/runner-DEPENDENCY_NOTICES.txt`. Source packages that bundle npm
+license and license/notice texts, and is available in the application image at
+`/opt/manga/runner/DEPENDENCY_NOTICES.txt`. Source packages that bundle npm
 dependencies carry the same kind of file, `DEPENDENCY_NOTICES.txt`, generated by
 the publication tool.
 
@@ -191,8 +242,8 @@ license. The project supplies Docker build recipes for local installations.
 Redistributors of platform binaries must also provide the corresponding sources
 or applicable source offer under those packages' terms; retain the captured source
 package/version inventory and obtain sources from the Debian or Ubuntu
-repositories matching the build. These platform source archives are not represented as bundled
-by the application notice script.
+repositories matching the build. The application image does not include these
+platform source archives.
 
 ## impit
 
@@ -200,8 +251,8 @@ The source runtime sends source traffic through impit 0.14.10
 (<https://github.com/apify/impit/tree/js-0.14.10>), a native Node.js addon under the
 Apache License 2.0. Copyright 2018 Apify Technologies s.r.o. The npm packages do not
 ship the license text, so its upstream `LICENSE.md` of that release is included in
-`LICENSES/Impit-Apache-2.0.txt`, copied for `impit` and its platform package by the
-packaging script and placed as `LICENSE.md` in both package folders of the images. It is unmodified. Its binary statically links Rust crates published
+`LICENSES/Impit-Apache-2.0.txt` and placed as `LICENSE.md` in both package folders
+of the images. It is unmodified. Its binary statically links Rust crates published
 under MIT, Apache-2.0, ISC and BSD-style terms (among them reqwest, hyper, h2 and
 rustls, the last three as Apify forks), as distributed by the impit project. The
 images copy `impit` and the binary package of their architecture (`impit-linux-x64-gnu` or

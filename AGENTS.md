@@ -731,7 +731,7 @@ Configure these tools before functional implementation.
 request, in parallel independent jobs that share `.github/actions/setup-project`
 (Node, pinned npm, npm cache, `npm ci`, optional Playwright Chromium):
 `static` (secret scan with a pinned gitleaks, toolchains, ESLint, Prettier,
-architecture, localization, contracts, package notices, `verify:style -- --check-only`),
+architecture, localization, contracts, `verify:style -- --check-only`),
 `node` (Linux: every workspace
 with `build:workspaces`/`test:workspaces`; Windows: `build:packages`/
 `test:packages`; both run `runner-release:test`), `gradle` (Linux:
@@ -946,6 +946,9 @@ Original code is MIT. Preserve Apache-2.0 terms, copyright, modification notices
 and applicable upstream NOTICE files for adaptations. Pin Keiyoushi reference
 `ef952a64df831c33c29c276d9c283b4cd7633ce1` and Komikku reference
 `290267dd4c99f5b46812240fb0e4bc6b3ee8c562`; never relabel adapted code as solely MIT.
-Include third-party terms and notices in distributed artifacts and
-`THIRD_PARTY_NOTICES.md`. Never copy GPL code; Kavita is a behavior reference only.
+Maintain the application's `THIRD_PARTY_NOTICES.md` and supporting `LICENSES/`
+texts in Git and copy them into distributed artifacts. Update them when bundled
+dependencies change. Record pinned upstream locations for corresponding source
+available separately; do not download or check in source JARs for the notice.
+Never copy GPL code; Kavita is a behavior reference only.
 A published package or contract version never changes its bytes.

@@ -39,7 +39,6 @@
     "build:packages": "npm run build --workspace packages",
     "test:workspaces": "npm run test --workspaces",
     "test:packages": "npm run test --workspace packages",
-    "package:notices": "node scripts/package-notices.mjs .build/distribution",
     "build:contracts": "npm run build --workspace @manga-happiness/extractor-sdk --workspace @manga-happiness/source-runtime --workspace @manga-happiness/extractor-testkit",
     "package:contracts": "npm run build:contracts && node scripts/package-contracts.mjs",
     "contracts:check": "npm run build:contracts && node scripts/verify-contract-packages.mjs",

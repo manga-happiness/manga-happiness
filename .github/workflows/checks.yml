@@ -54,8 +54,6 @@ jobs:
         run: npm run contracts:check
       - name: Contract package release decisions
         run: npm run contract-release:test
-      - name: Package notices
-        run: npm run package:notices
       - name: Prove ESLint and Prettier checks reject violations
         run: npm run verify:style -- --check-only
       - name: Ensure checks did not rewrite tracked files
