@@ -101,6 +101,7 @@ test('translates both splitter paths literally on Windows and POSIX', () => {
     [posix, '/m/downloads'],
   ]) {
     const args = [flavor.join(directory, 'staging', 'page.png'), flavor.join(directory, 'staging', 'parts [1]'), '30000'];
+
     assert.deepEqual(dockerArguments('manga-vips-split', args, { directory, flavor }), [
       'exec',
       '-i',
