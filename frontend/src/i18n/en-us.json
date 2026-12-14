@@ -782,6 +782,7 @@
   "catalog.downloadNext": "Next chapter",
   "catalog.downloadNextCount": "Next {{count}} chapters",
   "catalog.downloadUnread": "Unread",
+  "catalog.downloadAll": "All",
   "catalog.downloadChapter": "Download chapter",
   "catalog.downloadChapterNamed": "Download {{name}}",
   "catalog.downloading": "Downloading",
