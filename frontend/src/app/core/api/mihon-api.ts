@@ -53,6 +53,7 @@ export class MihonApi {
 
   discard(kind: MihonKind, id: string, analysisOnly = false) {
     const options = analysisOnly ? { params: { analysisOnly: 'true' } } : {};
+
     return request(this.http.post<void>(`${base(kind)}/${segment(id)}/discard`, {}, options));
   }
 

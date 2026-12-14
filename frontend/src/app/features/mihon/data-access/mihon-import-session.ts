@@ -141,6 +141,7 @@ export class MihonImportSession {
     } catch (error) {
       if (token === this.operation && !this.destroyed) {
         this.errorState.set(errorMessage(error));
+
         if (analysisOnly) {
           try {
             const latest = await this.api.current(this.kindValue);
@@ -149,6 +150,7 @@ export class MihonImportSession {
           } catch {
             // Keep the cancellation error. Polling can recover a transient failure.
           }
+
           if (token === this.operation) this.schedule();
         }
       }

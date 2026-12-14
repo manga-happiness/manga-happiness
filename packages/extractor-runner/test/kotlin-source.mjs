@@ -96,13 +96,16 @@ export const createSource = defineSource(manifest, (context) => ({
 
       if (input.works.some((work) => holdIdentityUrls.includes(work.url))) {
         await count('identitiesHeld');
+
         try {
           await delay(120_000, undefined, { signal: options?.signal });
         } catch (error) {
           if (options?.signal?.aborted) await count('identitiesCancelled');
+
           throw error;
         }
       }
+
       const result = await identity.toLocal(input, options);
 
       return {

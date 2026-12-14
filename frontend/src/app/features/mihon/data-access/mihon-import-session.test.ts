@@ -93,6 +93,7 @@ it.each(['personal', 'server'] as const)('cancels a %s analysis and ignores a la
     await vi.advanceTimersByTimeAsync(1000);
     expect(read).toHaveBeenCalledWith(kind, 'session-1');
     const pending = imports.discard(true);
+
     expect(discard).toHaveBeenCalledWith(kind, 'session-1', true);
     expect(imports.busy()).toBe(true);
 
