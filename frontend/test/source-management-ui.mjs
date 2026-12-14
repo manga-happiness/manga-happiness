@@ -51,6 +51,7 @@ let backend;
 let distributionLogs = '';
 const diagnostics = () => [distributionLogs, ...backends.map((instance) => instance.logs)].join('\n');
 const control = path.join(owned, 'control.json');
+const imageGate = path.join(owned, 'hold-images');
 const publish = (version = '1.0.0', extra = {}) =>
   writeFile(
     control,
@@ -72,7 +73,12 @@ const api = async (route, method = 'GET', body, expected = 200) => {
   });
   const text = await response.text();
 
-  assert.equal(response.status, expected, `${route}: ${text}`);
+  if (Array.isArray(expected)) {
+    assert.ok(expected.includes(response.status), `${route}: ${response.status} ${text}`);
+  } else {
+    assert.equal(response.status, expected, `${route}: ${text}`);
+  }
+
   assert.ok(!text.includes('source-session-secret') && !text.includes(repositoryToken) && !text.includes(authorizationValue));
 
   return text ? JSON.parse(text) : null;
@@ -91,6 +97,28 @@ const until = async (test, label, timeout = 30_000) => {
   }
 
   throw new Error(`Timed out: ${label}\n${diagnostics()}`);
+};
+const submitPaused = async (body) => {
+  await writeFile(imageGate, '');
+
+  try {
+    const jobs = await api('/downloads', 'POST', body);
+    const route = '/downloads/' + jobs[0].id;
+
+    await until(async () => {
+      const result = await api(route + '/pause', 'POST', undefined, [200, 409]);
+
+      if (result.code === 'STALE_JOB') return false;
+
+      assert.equal(result.status, 'PAUSED', JSON.stringify(result));
+
+      return true;
+    }, 'pause newly admitted download');
+
+    return jobs;
+  } finally {
+    await rm(imageGate, { force: true });
+  }
 };
 const operation = (id, phase = 'SUCCEEDED') =>
   until(
@@ -125,6 +153,7 @@ try {
   const distribution = launch(process.execPath, ['packages/extractor-runner/test/kotlin-packages-fixture.mjs'], {
     MANGA_PACKAGE_CONTROL: control,
     MANGA_PACKAGE_IMAGES: 'true',
+    MANGA_PACKAGE_IMAGE_GATE: imageGate,
     MANGA_REPOSITORY_TEST_TOKEN: repositoryToken,
     MANGA_REPOSITORY_TEST_HEADER: 'x-api-key',
     MANGA_REPOSITORY_TEST_BASIC_AUTH: authorizationValue,
@@ -548,8 +577,7 @@ try {
   await deleteChapter.focus();
   await deleteTooltip.waitFor();
   await deleteChapter.blur();
-  // Pause immediately after durable admission, before the source scheduler runs again.
-  const pausedJobs = await api('/downloads', 'POST', {
+  const pausedJobs = await submitPaused({
     sourceId: 'test.package',
     mangaId: saved.manga.id,
     chapterIds: [selected[1]],
@@ -557,7 +585,6 @@ try {
     expectedBindingRevision: saved.manga.bindingRevision,
   });
 
-  await api('/downloads/' + pausedJobs[0].id + '/pause', 'POST');
   await publish('1.1.0');
   await api('/source-repositories/' + repository.id + '/refresh', 'POST');
   const updateOffer = (await api('/source-catalog')).find(
@@ -708,15 +735,13 @@ try {
   await page.getByRole('heading', { name: refreshed.manga.title, exact: true }).waitFor();
   await page.getByText(pt['catalog.refreshingChapters'], { exact: true }).waitFor({ state: 'hidden' });
   assert.equal((await api('/library/resolve?source=test.package&id=' + id)).chaptersNeedRefresh, false);
-  const unfinished = await api('/downloads', 'POST', {
+  const unfinished = await submitPaused({
     sourceId: 'test.package',
     mangaId: saved.manga.id,
     chapterIds: [refreshed.chapters[2].id],
     libraryId: id,
     expectedBindingRevision: saved.manga.bindingRevision,
   });
-
-  await api('/downloads/' + unfinished[0].id + '/pause', 'POST');
 
   for (const terminal of (await api('/source-operations')).filter((operation) =>
     ['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(operation.phase),
