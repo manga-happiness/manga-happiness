@@ -5,7 +5,7 @@ import java.nio.file.InvalidPathException
 import java.nio.file.Path
 
 /**
- * How the backend runs the libvips tools: `vips` and `vipsheader` from the `PATH` (the image's
+ * How the backend runs the libvips tools from the `PATH` (the image's
  * libvips), or, in development only, after the [prefix] read from [ENVIRONMENT_VARIABLE] (such as
  * `node scripts/dev-vips.mjs`, which runs them in a Docker container). The prefix is never exposed by
  * the API, the interface or the database, and [toString] never prints it.
@@ -19,7 +19,7 @@ class VipsCommand(
         require(this.prefix.all { it.isNotEmpty() && '\u0000' !in it }) { "$ENVIRONMENT_VARIABLE has an invalid argument" }
     }
 
-    /** The command line that runs [tool] (`vips` or `vipsheader`), before its arguments. */
+    /** The command line that runs [tool], before its arguments. */
     fun tool(tool: String): List<String> {
         require(tool in TOOLS) { "Unknown libvips tool" }
         return prefix + tool
@@ -31,7 +31,8 @@ class VipsCommand(
         /** The only environment variable that may change the command; development only. */
         const val ENVIRONMENT_VARIABLE = "MANGA_VIPS_COMMAND"
 
-        private val TOOLS = setOf("vips", "vipsheader")
+        const val SPLITTER = "manga-vips-split"
+        private val TOOLS = setOf("vips", "vipsheader", SPLITTER)
         private val WHITESPACE = Regex("""\s+""")
 
         /** The tools of the `PATH`, without a prefix. */

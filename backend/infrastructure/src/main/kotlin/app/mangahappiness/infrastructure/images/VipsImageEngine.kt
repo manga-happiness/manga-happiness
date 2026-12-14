@@ -3,7 +3,9 @@ package app.mangahappiness.infrastructure.images
 import app.mangahappiness.application.ImageEngineFailure
 import app.mangahappiness.application.models.ImageProbe
 import app.mangahappiness.application.models.ImageRegion
+import app.mangahappiness.application.models.ImageSplitPart
 import app.mangahappiness.application.ports.ImageEngine
+import app.mangahappiness.application.ports.ImageSplitSession
 import app.mangahappiness.domain.models.image.ImageEncoding
 import app.mangahappiness.domain.models.image.ImageFormat
 import app.mangahappiness.infrastructure.storage.ImageHeaders
@@ -20,9 +22,9 @@ import java.time.Duration
 import java.util.concurrent.TimeUnit
 
 /**
- * The libvips [ImageEngine]: every call is one `vips` or `vipsheader` subprocess with concurrency 1,
- * absolute paths, a deadline and cancellation by polling. Success is decided only by the exit code:
- * libvips writes warnings to stderr even when it succeeds. Both outputs are drained so the process
+ * The libvips [ImageEngine]: a subprocess per probe, render or split session, with absolute paths,
+ * a deadline and cancellation. The one-shot commands are checked by exit code because libvips
+ * writes warnings to stderr even when it succeeds. Both outputs are drained so the process
  * never blocks on a full pipe, and only a bounded, sanitized excerpt of stderr reaches the debug log.
  * [downloadDirectory] holds the temporary folder of [verify] (the development command maps only it).
  */
@@ -33,6 +35,33 @@ class VipsImageEngine(
     private val copyTimeout: Duration = Duration.ofMinutes(5),
     private val probeTimeout: Duration = Duration.ofSeconds(30),
 ) : ImageEngine {
+    override fun openSplit(
+        source: Path,
+        staging: Path,
+        cancelled: () -> Boolean,
+    ): ImageSplitSession {
+        if (cancelled() || Thread.currentThread().isInterrupted) throw ImageEngineFailure(ImageEngineFailure.CANCELLED)
+        val head = Files.newInputStream(source).use { it.readNBytes(HEAD_BYTES) }
+        val format =
+            ImageHeaders.detect(head)?.let(ImageFormat::ofExtension) ?: throw ImageEngineFailure(ImageEngineFailure.UNSUPPORTED_FORMAT)
+        val budget = probeTimeout.toMillis().coerceIn(1, Int.MAX_VALUE.toLong()).toString()
+        val arguments = listOf(source.toAbsolutePath().toString(), staging.toAbsolutePath().toString(), budget)
+        val process =
+            try {
+                ProcessBuilder(command.tool(VipsCommand.SPLITTER) + arguments).start()
+            } catch (_: IOException) {
+                throw ImageEngineFailure(ImageEngineFailure.UNAVAILABLE)
+            }
+        val session = VipsSplitSession(process, cancelled, cropTimeout, probeTimeout)
+        try {
+            session.inspect(format)
+            return session
+        } catch (failure: Throwable) {
+            session.close()
+            throw failure
+        }
+    }
+
     override fun probe(file: Path): ImageProbe {
         val head = Files.newInputStream(file).use { it.readNBytes(HEAD_BYTES) }
         val format =
@@ -121,6 +150,20 @@ class VipsImageEngine(
             step("write", ImageFormat.PNG.name) {
                 write(inputs.getValue(ImageFormat.JPEG), folder.resolve("write.png"), ImageEncoding.Png)
             }
+            step("split", ImageFormat.PNG.name) {
+                val source = folder.resolve("split.png")
+                val staging = Files.createDirectory(folder.resolve("split"))
+                val pixel = inputs.getValue(ImageFormat.PNG).toString()
+                run("vips", listOf("--vips-concurrency=1", "replicate", pixel, source.toString(), "1", "2"), cropTimeout, { false }, 0)
+                val parts = List(2) { ImageSplitPart(1, ImageEncoding.Jpeg(CHECK_QUALITY)) }
+                openSplit(source, staging) { false }.use { session ->
+                    if (session.probe.width != 1 || session.probe.height != 2 || session.probe.animated || session.write(parts) != null) {
+                        throw ImageEngineFailure(ImageEngineFailure.INVALID_ANSWER)
+                    }
+                    parts.forEachIndexed { index, part -> checkPixel(staging.resolve(part.stagingName(index)), ImageFormat.JPEG) }
+                    session.finish()
+                }
+            }
             logger.info("libvips check passed ({})", version.lineSequence().first())
         } finally {
             deleteTree(folder)
@@ -148,8 +191,15 @@ class VipsImageEngine(
         encoding: ImageEncoding,
     ) {
         render(source, destination, null, encoding) { false }
+        checkPixel(destination, checkNotNull(encoding.format))
+    }
+
+    private fun checkPixel(
+        destination: Path,
+        format: ImageFormat,
+    ) {
         val head = Files.newInputStream(destination).use { it.readNBytes(ImageHeaders.HEADER_LIMIT) }
-        if (ImageHeaders.detect(head) != encoding.format?.extension || ImageHeaders.dimensions(head) != (1 to 1)) {
+        if (ImageHeaders.detect(head) != format.extension || ImageHeaders.dimensions(head) != (1 to 1)) {
             throw ImageEngineFailure(ImageEngineFailure.INVALID_ANSWER)
         }
     }

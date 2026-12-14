@@ -95,6 +95,24 @@ test('builds the docker exec command and accepts only libvips tools', () => {
   assert.throws(() => dockerArguments(undefined, [], { directory: '/m/downloads', flavor: posix }), /Unknown tool \(none\)/);
 });
 
+test('translates both splitter paths literally on Windows and POSIX', () => {
+  for (const [flavor, directory] of [
+    [windows, 'C:\\m\\downloads'],
+    [posix, '/m/downloads'],
+  ]) {
+    const args = [flavor.join(directory, 'staging', 'page.png'), flavor.join(directory, 'staging', 'parts [1]'), '30000'];
+    assert.deepEqual(dockerArguments('manga-vips-split', args, { directory, flavor }), [
+      'exec',
+      '-i',
+      container,
+      'manga-vips-split',
+      '/downloads/staging/page.png',
+      '/downloads/staging/parts [1]',
+      '30000',
+    ]);
+  }
+});
+
 async function stub(context) {
   const directory = await mkdtemp(path.join(await realpath(tmpdir()), 'dev-vips-'));
   const script = path.join(directory, 'docker.mjs');

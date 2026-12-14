@@ -1,5 +1,6 @@
 package app.mangahappiness.application.ports
 
+import app.mangahappiness.application.ImageEngineFailure
 import app.mangahappiness.application.models.ImageProbe
 import app.mangahappiness.application.models.ImageRegion
 import app.mangahappiness.domain.models.image.ImageEncoding
@@ -13,6 +14,13 @@ import java.nio.file.Path
 interface ImageEngine {
     /** Format (from the file's header), dimensions and page count of [file]. */
     fun probe(file: Path): ImageProbe
+
+    /** Inspects [source] and starts a cancellable session writing only within [staging]. */
+    fun openSplit(
+        source: Path,
+        staging: Path,
+        cancelled: () -> Boolean,
+    ): ImageSplitSession = throw ImageEngineFailure(ImageEngineFailure.UNAVAILABLE)
 
     /**
      * Writes [source], or only its [region] when given, to [destination] with [encoding] (never
