@@ -3,7 +3,9 @@ package app.mangahappiness.infrastructure.storage
 import app.mangahappiness.application.ImageEngineFailure
 import app.mangahappiness.application.models.ImageProbe
 import app.mangahappiness.application.models.ImageRegion
+import app.mangahappiness.application.models.ImageSplitPart
 import app.mangahappiness.application.ports.ImageEngine
+import app.mangahappiness.application.ports.ImageSplitSession
 import app.mangahappiness.application.services.ImageEncodingWriter
 import app.mangahappiness.domain.models.image.ImageEncoding
 import app.mangahappiness.domain.models.image.ImageFormat
@@ -19,8 +21,11 @@ import java.util.Collections
  */
 internal class FakeImageEngine(
     private val pages: (Path) -> Int = { 1 },
+    private val afterRender: (call: Int, destination: Path) -> Unit = { _, _ -> },
     private val beforeRender: (call: Int, destination: Path) -> Unit = { _, _ -> },
 ) : ImageEngine {
+    val splitSessions = mutableListOf<Path>()
+
     /** The regions rendered so far, in order. */
     val renders: MutableList<ImageRegion?> = Collections.synchronizedList(mutableListOf())
 
@@ -29,6 +34,37 @@ internal class FakeImageEngine(
 
     /** The files probed so far, in order. */
     val probes: MutableList<Path> = Collections.synchronizedList(mutableListOf())
+
+    override fun openSplit(
+        source: Path,
+        staging: Path,
+        cancelled: () -> Boolean,
+    ): ImageSplitSession {
+        splitSessions.add(source)
+        val metadata = probe(source)
+        return object : ImageSplitSession {
+            override val probe = metadata
+
+            override fun write(parts: List<ImageSplitPart>): Int? {
+                var top = 0
+                for ((index, part) in parts.withIndex()) {
+                    val region = ImageRegion(0, top, metadata.width, part.height)
+                    try {
+                        render(source, staging.resolve(part.stagingName(index)), region, part.encoding, cancelled)
+                    } catch (failure: ImageEngineFailure) {
+                        if (failure.code != ImageEngineFailure.FAILED) throw failure
+                        return index
+                    }
+                    top += part.height
+                }
+                return null
+            }
+
+            override fun finish() = Unit
+
+            override fun close() = Unit
+        }
+    }
 
     override fun probe(file: Path): ImageProbe {
         probes.add(file)
@@ -62,6 +98,7 @@ internal class FakeImageEngine(
                 ImageEncoding.Keep -> error("the engine never renders Keep")
             }
         Files.write(destination, image)
+        afterRender(renders.size, destination)
     }
 }
 

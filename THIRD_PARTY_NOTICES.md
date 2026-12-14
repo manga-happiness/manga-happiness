@@ -133,9 +133,11 @@ license. Dependency-specific notices embedded in JARs remain intact.
 
 Logback Classic/Core 1.6.6 is used under its EPL-2.0 option. Its exact upstream
 dual-license notice and the EPL text are in `LICENSES/Logback-NOTICE.txt` and
-`LICENSES/EPL-2.0.txt`. It is unmodified. Packaging includes both corresponding
-source JARs from Maven Central, checks their pinned SHA-256 hashes, and records
-them under `third-party/jvm-sources/`. Upstream: <https://github.com/qos-ch/logback>.
+`LICENSES/EPL-2.0.txt`. It is unmodified. The checkout keeps the corresponding
+source JARs from Maven Central in `third-party/jvm-sources/`. Packaging verifies
+their pinned SHA-256 hashes and copies them into the distribution at that path.
+When upgrading Logback, replace both archives and update their versions and
+hashes in `scripts/package-notices.mjs`. [Logback repository](https://github.com/qos-ch/logback)
 
 ## Container platform
 

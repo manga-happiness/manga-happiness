@@ -44,7 +44,11 @@ Open <http://localhost:4200>; the Angular proxy sends `/api` to the backend on p
 
 ## libvips
 
-libvips is the only image transformer and is required: before serving requests the backend runs `vips --version` and converts small JPEG, PNG, GIF, WebP and AVIF images to JPEG, WebP and PNG, and it does not start if any of them fails. The image installs pinned `libvips-tools` and `libheif-plugin-aomdec`. On Linux, install them on the host and leave `MANGA_VIPS_COMMAND` empty. On Windows, use the `vips` container of `docker-compose-dev.yml` with `MANGA_VIPS_COMMAND=node scripts/dev-vips.mjs`, as `dev.env` does: the script runs `vips` and `vipsheader` in the container and translates the paths under the downloads folder.
+The backend uses libvips for all image transformations. Before serving requests it checks `vips --version`, converts small JPEG, PNG, GIF, WebP and AVIF images, and verifies a split with `manga-vips-split`. The application image installs pinned `libvips-tools` and `libheif-plugin-aomdec` and builds the splitter against the matching `libvips-dev` package.
+
+For a backend running on the host, use the `vips` container with `MANGA_VIPS_COMMAND=node scripts/dev-vips.mjs`, as in `dev.env`. Rebuild it with `docker compose -f docker-compose-dev.yml up -d --build vips`. The script runs the libvips tools in the container and translates paths under the downloads folder.
+
+For native Linux development, install `libvips-tools`, the matching `libvips-dev`, `libheif-plugin-aomdec`, a C compiler, and `pkg-config`. Build the splitter with `sh infra/vips/build-splitter.sh /tmp/manga-vips-split`, then install it on your `PATH`, for example with `sudo install /tmp/manga-vips-split /usr/local/bin/manga-vips-split`. Leave `MANGA_VIPS_COMMAND` empty to use the host tools.
 
 ## Checks
 

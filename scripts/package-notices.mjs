@@ -120,34 +120,13 @@ await mkdir(sourcesDirectory, { recursive: true });
 
 for (const entry of sourceArchives) {
   const name = `${entry.artifact}-${entry.version}-sources.jar`;
-  const target = resolve(sourcesDirectory, name);
-  let bytes;
+  const bytes = await readFile(resolve(root, 'third-party/jvm-sources', name));
 
-  try {
-    bytes = await readFile(target);
-  } catch (error) {
-    if (error.code !== 'ENOENT') {
-      throw error;
-    }
+  if (bytes.length > 2 * 1024 * 1024 || createHash('sha256').update(bytes).digest('hex') !== entry.sha256) {
+    throw new Error(`Corresponding JVM source archive checksum differs for ${name}`);
   }
 
-  if (!bytes || createHash('sha256').update(bytes).digest('hex') !== entry.sha256) {
-    const response = await fetch(`https://repo.maven.apache.org/maven2/ch/qos/logback/${entry.artifact}/${entry.version}/${name}`, {
-      signal: AbortSignal.timeout(30000),
-    });
-
-    if (!response.ok) {
-      throw new Error('Corresponding JVM source archive is unavailable');
-    }
-
-    bytes = Buffer.from(await response.arrayBuffer());
-
-    if (bytes.length > 2 * 1024 * 1024 || createHash('sha256').update(bytes).digest('hex') !== entry.sha256) {
-      throw new Error('Corresponding JVM source archive checksum differs');
-    }
-
-    await writeFile(target, bytes);
-  }
+  await writeFile(resolve(sourcesDirectory, name), bytes);
 }
 
 await writeFile(resolve(sourcesDirectory, 'inventory.json'), JSON.stringify(sourceArchives, null, 2));

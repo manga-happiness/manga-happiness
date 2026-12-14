@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 // and its arguments; paths under the host download directory become paths under `/downloads`.
 export const container = 'manga-happiness-dev-vips';
 export const containerDirectory = '/downloads';
-export const tools = ['vips', 'vipsheader'];
+export const tools = ['vips', 'vipsheader', 'manga-vips-split'];
 
 /** The path module whose rules match the host that produced the arguments. */
 export function hostPath(platform = process.platform) {
@@ -30,8 +30,8 @@ function splitOptions(argument) {
  * The argument as the container sees it. Relative arguments (numbers, options, names) stay as they
  * are; an absolute path outside the download directory throws.
  */
-export function translateArgument(argument, directory, flavor = hostPath()) {
-  const [file, options] = splitOptions(argument);
+export function translateArgument(argument, directory, flavor = hostPath(), acceptsOptions = true) {
+  const [file, options] = acceptsOptions ? splitOptions(argument) : [argument, ''];
 
   if (!flavor.isAbsolute(file)) {
     return argument;
@@ -56,7 +56,7 @@ export function dockerArguments(tool, argumentsOfTool, { directory, flavor = hos
     throw new Error(`Unknown tool ${tool ?? '(none)'}; expected one of ${tools.join(', ')}`);
   }
 
-  const translated = argumentsOfTool.map((argument) => translateArgument(argument, directory, flavor));
+  const translated = argumentsOfTool.map((argument) => translateArgument(argument, directory, flavor, tool !== 'manga-vips-split'));
 
   return ['exec', '-i', ...(user ? ['-u', user] : []), container, tool, ...translated];
 }

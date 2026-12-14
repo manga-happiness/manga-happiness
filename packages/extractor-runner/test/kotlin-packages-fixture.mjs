@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 
 const png = await readFile(new URL('./fixtures/tall.png', import.meta.url));
@@ -103,6 +104,11 @@ const distribution = createServer(async (request, response) => {
 
         return;
       }
+
+      // A test can hold transfers until an admitted job is paused. Cancellation closes the request.
+      const gate = process.env.MANGA_PACKAGE_IMAGE_GATE;
+
+      if (gate && existsSync(gate)) return;
 
       response.setHeader('content-type', 'image/png');
       response.end(png);

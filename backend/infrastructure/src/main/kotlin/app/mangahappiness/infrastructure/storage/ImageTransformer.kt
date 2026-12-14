@@ -2,17 +2,18 @@ package app.mangahappiness.infrastructure.storage
 
 import app.mangahappiness.application.FileFailure
 import app.mangahappiness.application.ImageEngineFailure
-import app.mangahappiness.application.models.ImageRegion
+import app.mangahappiness.application.models.ImageSplitPart
 import app.mangahappiness.application.ports.ImageEngine
+import app.mangahappiness.application.ports.ImageSplitSession
 import app.mangahappiness.domain.models.download.OutputOptions
 import app.mangahappiness.domain.models.image.ImageEncoding
 import app.mangahappiness.domain.models.image.ImageFormat
 import app.mangahappiness.domain.models.image.ImageGeometry
-import app.mangahappiness.domain.models.image.SplitPlan
 import app.mangahappiness.domain.services.ImageEncodingBusinessService
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 
 /**
@@ -62,109 +63,101 @@ class ImageTransformer(
             return TransformedPage(listOf(original), warning, whole = warning == null)
         }
         if (!options.splitTallImages) return preserve()
-        val plan: SplitPlan
-        val format: ImageFormat
-        try {
+        val promoted = mutableListOf<Path>()
+        return try {
             val head = Files.newInputStream(source).use { it.readNBytes(ImageHeaders.HEADER_LIMIT) }
-            format = ImageHeaders.detect(head)?.let(ImageFormat::ofExtension) ?: return preserve("UNSUPPORTED_IMAGE_FORMAT")
+            val format = ImageHeaders.detect(head)?.let(ImageFormat::ofExtension) ?: return preserve("UNSUPPORTED_IMAGE_FORMAT")
             val target = options.splitTargetHeightPx
             // A page the header already shows to be short enough stays whole without starting the engine.
             val header = ImageHeaders.dimensions(head)
             if (header != null && !ImageGeometry.plan(header.first, header.second, target).split) return preserve()
             checkCancellation(cancelled)
-            val probe = engine.probe(source)
-            // libvips reads an APNG as one frame: its animation control chunk tells it apart.
-            if (probe.animated || (format == ImageFormat.PNG && PngAnimation.declared(source))) return preserve()
-            plan = ImageGeometry.plan(probe.width, probe.height, target)
+            val staging = Files.createTempDirectory(destination, ".split-")
+            try {
+                var warning: String? = null
+                val parts =
+                    engine.openSplit(source, staging, cancelled).use { session ->
+                        val probe = session.probe
+                        val animated = probe.animated || (format == ImageFormat.PNG && PngAnimation.declared(source))
+                        val plan = ImageGeometry.plan(probe.width, probe.height, target, animated = animated)
+                        if (!plan.split || plan.parts > PART_LIMIT) {
+                            session.finish()
+                            return preserve(if (plan.parts > PART_LIMIT) "IMAGE_PROCESSING_LIMIT" else null)
+                        }
+                        val wanted =
+                            List(plan.parts) { index ->
+                                val height = plan.slice(index).height
+                                val encoding = ImageEncodingBusinessService.partEncoding(format, options.imageTarget, plan.width, height)
+                                ImageSplitPart(height, encoding)
+                            }
+                        val failed = write(session, staging, wanted, plan.width, cancelled)
+                        val accepted =
+                            if (failed == null) {
+                                wanted
+                            } else {
+                                if (wanted[failed].encoding is ImageEncoding.Jpeg) throw ImageEngineFailure(ImageEngineFailure.FAILED)
+                                wanted.forEachIndexed { index, part -> Files.deleteIfExists(staging.resolve(part.stagingName(index))) }
+                                val jpeg = ImageEncodingBusinessService.jpegFallback(options.imageTarget.encoding)
+                                val recovery = wanted.map { it.copy(encoding = jpeg) }
+                                if (write(session, staging, recovery, plan.width, cancelled) != null) {
+                                    throw ImageEngineFailure(ImageEngineFailure.FAILED)
+                                }
+                                warning = JPEG_FALLBACK
+                                recovery
+                            }
+                        session.finish()
+                        accepted
+                    }
+                for ((index, part) in parts.withIndex()) {
+                    checkCancellation(cancelled)
+                    val extension = checkNotNull(part.encoding.format).extension
+                    val file = destination.resolve("${prefix}__${"%06d".format(index + 1)}.$extension")
+                    Files.move(staging.resolve(part.stagingName(index)), file)
+                    promoted.add(file)
+                }
+                TransformedPage(promoted, warning, split = true)
+            } finally {
+                Files.list(staging).use { files -> files.forEach(Files::deleteIfExists) }
+                Files.deleteIfExists(staging)
+            }
         } catch (failure: Exception) {
-            return fallback(failure, ::preserve)
-        }
-        if (!plan.split) return preserve()
-        if (plan.parts > PART_LIMIT) return preserve("IMAGE_PROCESSING_LIMIT")
-        val target = options.imageTarget
-        val first = Cut(source, destination, prefix, plan, cancelled)
-        try {
-            first.write { width, height -> ImageEncodingBusinessService.partEncoding(format, target, width, height) }
-            return TransformedPage(first.written, split = true)
-        } catch (failure: Exception) {
-            first.discard()
+            promoted.forEach(Files::deleteIfExists)
             if (failure.cancellation()) throw failure
-            val failed = first.failedEncoding
-            // Only a part that failed in another format than JPEG gets a second chance, as JPEG.
-            if (failed == null || failed is ImageEncoding.Jpeg) return fallback(failure, ::preserve)
-            debug("Image split in {} failed; its parts are written as JPEG ({})", failed, failure)
-        }
-        val jpeg = Cut(source, destination, prefix, plan, cancelled)
-        try {
-            val fallback = ImageEncodingBusinessService.jpegFallback(target.encoding)
-            jpeg.write { _, _ -> fallback }
-            return TransformedPage(jpeg.written, JPEG_FALLBACK, split = true)
-        } catch (failure: Exception) {
-            jpeg.discard()
-            return fallback(failure, ::preserve)
+            if (failure is ImageEngineFailure && failure.code == ImageEngineFailure.CANCELLED) throw FileFailure("CANCELLED")
+            debug(failure)
+            preserve(PROCESSING_FALLBACK)
         }
     }
 
-    /** Keeps the original page whole with [PROCESSING_FALLBACK] after [failure], unless it is a cancellation. */
-    private fun fallback(
-        failure: Exception,
-        preserve: (String?) -> TransformedPage,
-    ): TransformedPage {
-        if (failure.cancellation()) throw failure
-        debug("Image transformation kept the original ({})", null, failure)
-        return preserve(PROCESSING_FALLBACK)
-    }
-
-    /** The parts of one attempt to cut a page, each in the encoding chosen for its size. */
-    private inner class Cut(
-        private val source: Path,
-        private val destination: Path,
-        private val prefix: String,
-        private val plan: SplitPlan,
-        private val cancelled: () -> Boolean,
-    ) {
-        val written = mutableListOf<Path>()
-
-        /** The encoding of the part that failed, when a part failed. */
-        var failedEncoding: ImageEncoding? = null
-            private set
-
-        fun write(encodingOf: (width: Int, height: Int) -> ImageEncoding) {
-            for (index in 0 until plan.parts) {
-                checkCancellation(cancelled)
-                val slice = plan.slice(index)
-                val encoding = encodingOf(plan.width, slice.height)
-                val format = checkNotNull(encoding.format)
-                val part = destination.resolve("${prefix}__${"%06d".format(index + 1)}.${format.extension}")
-                written.add(part)
-                failedEncoding = encoding
+    private fun write(
+        session: ImageSplitSession,
+        staging: Path,
+        parts: List<ImageSplitPart>,
+        width: Int,
+        cancelled: () -> Boolean,
+    ): Int? {
+        session.write(parts)?.let { return it }
+        for ((index, part) in parts.withIndex()) {
+            checkCancellation(cancelled)
+            val file = staging.resolve(part.stagingName(index))
+            if (!Files.isRegularFile(file, NOFOLLOW_LINKS)) return index
+            val head =
                 try {
-                    engine.render(source, part, ImageRegion(0, slice.top, plan.width, slice.height), encoding, cancelled)
-                } catch (failure: ImageEngineFailure) {
-                    if (failure.code == ImageEngineFailure.CANCELLED) throw FileFailure("CANCELLED")
-                    throw failure
+                    Files.newInputStream(file).use { it.readNBytes(ImageHeaders.HEADER_LIMIT) }
+                } catch (_: IOException) {
+                    return index
                 }
-                val partHead = Files.newInputStream(part).use { it.readNBytes(ImageHeaders.HEADER_LIMIT) }
-                if (ImageHeaders.detect(partHead) != format.extension ||
-                    ImageHeaders.dimensions(partHead) != (plan.width to slice.height)
-                ) {
-                    throw IOException("Invalid part")
-                }
-                failedEncoding = null
+            if (ImageHeaders.detect(head) != part.encoding.format?.extension || ImageHeaders.dimensions(head) != (width to part.height)) {
+                return index
             }
         }
-
-        fun discard() = written.forEach(Files::deleteIfExists)
+        return null
     }
 
-    private fun debug(
-        message: String,
-        encoding: ImageEncoding?,
-        failure: Exception,
-    ) {
+    private fun debug(failure: Exception) {
         if (!imageProcessingLog.isDebugEnabled) return
         val reason = (failure as? ImageEngineFailure)?.code ?: failure.javaClass.name
-        if (encoding == null) imageProcessingLog.debug(message, reason) else imageProcessingLog.debug(message, encoding.format, reason)
+        imageProcessingLog.debug("Image transformation kept the original ({})", reason)
     }
 
     companion object {

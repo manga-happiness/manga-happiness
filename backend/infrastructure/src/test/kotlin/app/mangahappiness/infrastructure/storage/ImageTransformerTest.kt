@@ -3,7 +3,6 @@ package app.mangahappiness.infrastructure.storage
 import app.mangahappiness.application.FileFailure
 import app.mangahappiness.application.ImageEngineFailure
 import app.mangahappiness.application.models.ImageRegion
-import app.mangahappiness.application.ports.ImageEngine
 import app.mangahappiness.domain.models.download.OutputOptions
 import app.mangahappiness.domain.models.image.ImageEncoding
 import app.mangahappiness.domain.models.image.ImageFormat
@@ -29,6 +28,8 @@ class ImageTransformerTest {
         val engine = FakeImageEngine()
         val transformed = ImageTransformer(engine).transform(original, directory.resolve("parts"), 0, options) { false }
         assertNull(transformed.warning)
+        assertEquals(listOf(original), engine.splitSessions)
+        Files.list(directory.resolve("parts")).use { assertEquals(3, it.count()) }
         assertEquals(
             listOf(ImageRegion(0, 0, 1000, 4000), ImageRegion(0, 4000, 1000, 4000), ImageRegion(0, 8000, 1000, 4000)),
             engine.renders,
@@ -147,19 +148,7 @@ class ImageTransformerTest {
         assertArrayEquals(Files.readAllBytes(original), Files.readAllBytes(unavailable.files.single()))
 
         // A part whose header does not match its region is refused.
-        val fake = FakeImageEngine()
-        val wrong =
-            object : ImageEngine by fake {
-                override fun render(
-                    source: Path,
-                    destination: Path,
-                    region: ImageRegion?,
-                    encoding: ImageEncoding,
-                    cancelled: () -> Boolean,
-                ) {
-                    Files.write(destination, TestImages.jpegHeader(region!!.width, region.height - 1))
-                }
-            }
+        val wrong = FakeImageEngine(afterRender = { _, destination -> Files.write(destination, TestImages.jpegHeader(10, 1)) })
         val checked = ImageTransformer(wrong).transform(original, directory.resolve("wrong"), 0, settings) { false }
         assertEquals("IMAGE_PROCESSING_FALLBACK", checked.warning)
         Files.list(directory.resolve("wrong")).use { assertEquals(1, it.count()) }
@@ -328,6 +317,7 @@ class ImageTransformerTest {
         assertEquals(ImageTransformer.JPEG_FALLBACK, result.warning)
         assertEquals("IMAGE_CONVERSION_JPEG_FALLBACK", result.warning)
         assertTrue(result.split)
+        assertEquals(listOf(original), engine.splitSessions)
         assertEquals(listOf(ImageEncoding.Webp(90), ImageEncoding.Webp(90)) + List(4) { ImageEncoding.Jpeg(90) }, engine.encodings)
         assertEquals((1..4).map { "000001__%06d.jpg".format(it) }, result.files.map { it.fileName.toString() })
         // The WebP part written before the failure is gone: only the JPEG parts are left.
@@ -341,6 +331,21 @@ class ImageTransformerTest {
                     .toList(),
             )
         }
+        assertTrue(result.files.all { ImageHeaders.detect(Files.readAllBytes(it)) == "jpg" })
+    }
+
+    @Test
+    fun `a wrong WebP part header retries JPEG in the same split session`() {
+        val original = TestImages.write(directory.resolve("source.png"), TestImages.png(10, 61))
+        val engine =
+            FakeImageEngine(afterRender = { call, destination ->
+                if (call == 2) Files.write(destination, TestImages.webpHeader(10, 1))
+            })
+        val settings = options.copy(splitTargetHeightPx = 20, imageEncoding = ImageEncoding.Webp(90))
+        val result = ImageTransformer(engine).transform(original, directory.resolve("parts"), 0, settings) { false }
+        assertEquals(ImageTransformer.JPEG_FALLBACK, result.warning)
+        assertEquals(listOf(original), engine.splitSessions)
+        assertEquals(4, result.files.size)
         assertTrue(result.files.all { ImageHeaders.detect(Files.readAllBytes(it)) == "jpg" })
     }
 

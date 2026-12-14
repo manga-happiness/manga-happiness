@@ -2,9 +2,11 @@ package app.mangahappiness.infrastructure.images
 
 import app.mangahappiness.application.ImageEngineFailure
 import app.mangahappiness.application.models.ImageRegion
+import app.mangahappiness.application.models.ImageSplitPart
 import app.mangahappiness.domain.models.image.ImageEncoding
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -71,6 +73,41 @@ class VipsImageEngineTest {
     }
 
     @Test
+    fun `a missing splitter or invalid reply stops startup`() {
+        for (mode in listOf("split-missing", "split-truncated")) {
+            val downloads = directory.resolve(mode)
+            val failure = assertThrows<IllegalStateException> { fake(mode, downloads).verify() }
+            assertTrue(failure.message!!.contains("cannot split PNG images"), failure.message)
+            assertFalse(Files.exists(downloads.resolve("staging/.libvips-check")))
+        }
+    }
+
+    @Test
+    fun `the noisy splitter inspects the page and writes all parts on the same pipe`() {
+        val source = Path.of(javaClass.getResource("/libvips-check/pixel.png")!!.toURI())
+        val parts = List(2) { ImageSplitPart(1, ImageEncoding.Jpeg(100)) }
+        fake("split-noisy", directory).openSplit(source, directory) { false }.use { session ->
+            assertEquals(2, session.probe.height)
+            assertNull(session.write(parts))
+            session.finish()
+        }
+        assertTrue(parts.withIndex().all { (index, part) -> Files.isRegularFile(directory.resolve(part.stagingName(index))) })
+    }
+
+    @Test
+    fun `splitter inspection has a deadline and can be cancelled`() {
+        val source = Path.of(javaClass.getResource("/libvips-check/pixel.png")!!.toURI())
+        val engine = fake("split-slow", directory, probeTimeout = Duration.ofSeconds(2))
+        val start = System.nanoTime()
+        val cancelled =
+            assertThrows<ImageEngineFailure> {
+                engine.openSplit(source, directory) { System.nanoTime() - start >= Duration.ofMillis(350).toNanos() }
+            }
+        assertEquals(ImageEngineFailure.CANCELLED, cancelled.code)
+        assertEquals(ImageEngineFailure.TIMEOUT, assertThrows<ImageEngineFailure> { engine.openSplit(source, directory) { false } }.code)
+    }
+
+    @Test
     fun `a full output pipe never blocks the engine`() {
         val source = Files.write(directory.resolve("source.png"), byteArrayOf(1))
         val destination = directory.resolve("out.jpg")
@@ -124,6 +161,7 @@ class VipsImageEngineTest {
         mode: String,
         downloads: Path,
         copyTimeout: Duration = Duration.ofMinutes(1),
+        probeTimeout: Duration = Duration.ofSeconds(30),
     ): VipsImageEngine {
         val script = Path.of(javaClass.getResource("/vips/fake-vips.mjs")!!.toURI())
         val pixels = Path.of(javaClass.getResource("/libvips-check/pixel.jpg")!!.toURI()).parent
@@ -131,6 +169,7 @@ class VipsImageEngineTest {
             VipsCommand(listOf("node", script.toString(), mode, pixels.toString())),
             downloads,
             copyTimeout = copyTimeout,
+            probeTimeout = probeTimeout,
         )
     }
 }

@@ -17,8 +17,8 @@ services:
       dockerfile: infra/runner.Dockerfile
     profiles: [build]
 
-  # libvips for a backend on the host: `scripts/dev-vips.mjs` (MANGA_VIPS_COMMAND) runs `vips` and
-  # `vipsheader` here with `docker exec -i`, translating the download directory to `/downloads`.
+  # libvips for a backend on the host: `scripts/dev-vips.mjs` (MANGA_VIPS_COMMAND) runs the image
+  # tools here with `docker exec -i`, translating the download directory to `/downloads`.
   vips:
     image: manga-happiness-vips:dev
     build:

@@ -507,9 +507,9 @@ Files and outputs:
 - Never store image bytes in SQLite. Read image sizes from headers without decoding.
 - Only libvips transforms images (cropping, format conversion); the JVM never
   decodes pixels and has no ImageIO fallback. libvips is mandatory: the backend runs
-  `vips`/`vipsheader` (prefixed by the development-only `MANGA_VIPS_COMMAND`, which runs
+  `vips`, `vipsheader` and `manga-vips-split` (prefixed by the development-only `MANGA_VIPS_COMMAND`, which runs
   them in the `vips` container of `docker-compose-dev.yml`) and refuses to start when it
-  cannot read JPEG, PNG, GIF, WebP and AVIF or write JPEG, WebP and PNG.
+  cannot read JPEG, PNG, GIF, WebP and AVIF, write JPEG, WebP and PNG or verify a split.
 - Delete outputs only of downloaded chapters, at their relative path under
   `library/`, without links and when the manifest names the downloaded chapter
   (`downloadId`); delete the file before the record,
@@ -518,7 +518,9 @@ Files and outputs:
   `output_removals` in the same transaction and deleted outside it, never while a
   downloaded chapter with its id exists. Automatic removal deletes only final files.
 - Call libvips with concurrency 1; on failure remove incomplete crops and keep the
-  original, and kill and wait for the subprocess before cleaning up.
+  original, and kill and wait for the subprocess before cleaning up. A tall page is
+  inspected and decoded once by one `manga-vips-split` subprocess in each processing
+  pass, including any recoverable JPEG fallback for its parts.
 - The format each image is written in is decided only by `ImageEncodingBusinessService`
   (`writeAs`, `partEncoding`, `jpegFallback`) and written only by `ImageEncodingWriter`
   and the split of `ImageTransformer`, for the maintenance, downloads, imports and the

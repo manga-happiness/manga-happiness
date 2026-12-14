@@ -9,6 +9,7 @@
 import { copyFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { createInterface } from 'node:readline';
 import { setInterval } from 'node:timers';
 
 const [mode, pixels, tool, ...rest] = process.argv.slice(2);
@@ -16,9 +17,50 @@ const file = (argument) => argument.replace(/\[[^\]]*\]$/, '');
 
 process.stderr.write('(vips:1): VIPS-WARNING **: heifload: ignoring nclx profile\n');
 
-if (mode === 'noisy') {
+if (mode === 'noisy' || mode === 'split-noisy') {
   process.stderr.write('x'.repeat(1024 * 1024));
-  process.stdout.write('y'.repeat(1024 * 1024));
+
+  if (mode === 'noisy' && tool !== 'manga-vips-split') process.stdout.write('y'.repeat(1024 * 1024));
+}
+
+if (tool === 'manga-vips-split') {
+  if (mode === 'split-missing') process.exit(127);
+  if (mode === 'split-truncated') {
+    process.stdout.write('PAGE 1');
+    process.exit(0);
+  }
+
+  if (mode === 'split-slow') {
+    process.stdin.resume();
+    process.stdin.on('end', () => process.exit(1));
+    setInterval(() => {}, 1000);
+    await new Promise(() => {});
+  }
+
+  process.stdout.write('PAGE 1 2 1\n');
+  const reader = createInterface({ input: process.stdin });
+  let remaining = 0;
+  let part = 0;
+
+  for await (const line of reader) {
+    if (line === 'FINISH') break;
+    if (remaining === 0) {
+      remaining = Number(line.split(' ')[1]);
+      part = 0;
+    } else {
+      const [, extension] = line.split(' ');
+
+      part++;
+      const output = path.join(rest[1], `part-${String(part).padStart(5, '0')}.${extension}`);
+
+      copyFileSync(path.join(pixels, `pixel.${extension}`), output);
+
+      if (--remaining === 0) process.stdout.write('OK\n');
+    }
+  }
+
+  reader.close();
+  process.exit(0);
 }
 
 if (tool === 'vipsheader') {
@@ -35,7 +77,7 @@ if (rest[0] === '--version') {
   process.exit(0);
 }
 
-const operation = rest.find((argument) => argument === 'copy' || argument === 'crop');
+const operation = rest.find((argument) => ['copy', 'crop', 'replicate'].includes(argument));
 const output = file(rest[rest.indexOf(operation) + 2]);
 
 if ((mode === 'no-webp' && output.endsWith('.webp')) || (mode === 'no-png' && output.endsWith('.png'))) {

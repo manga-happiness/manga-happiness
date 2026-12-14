@@ -1,6 +1,8 @@
 package app.mangahappiness.infrastructure.storage
 
+import app.mangahappiness.application.models.ImageSplitPart
 import app.mangahappiness.domain.models.download.OutputOptions
+import app.mangahappiness.domain.models.image.ImageEncoding
 import app.mangahappiness.infrastructure.images.LibvipsTestEnvironment
 import app.mangahappiness.infrastructure.images.VipsImageEngine
 import org.junit.jupiter.api.AfterEach
@@ -87,6 +89,54 @@ class ImageTransformerLibvipsTest {
         Files.list(parts).use { assertEquals(1, it.count(), "no part is left") }
     }
 
+    @Test
+    fun `large pages use a native intermediate and recover to JPEG after a write fails`() {
+        val original = directory.resolve("large.png")
+        libvips.tool("vips", "black", original.toString(), "1000", "24000", "--bands=3")
+        val stage = Files.createDirectory(directory.resolve("large-parts"))
+        val wanted = List(3) { ImageSplitPart(8000, ImageEncoding.Webp(82)) }
+        val blocked = Files.createDirectory(stage.resolve(wanted[1].stagingName(1)))
+        val engine = VipsImageEngine(libvips.command, directory)
+        engine.openSplit(original, stage) { false }.use { session ->
+            assertEquals(1, session.write(wanted))
+            assertEquals(1000 to 8000, dimensions(stage.resolve(wanted[0].stagingName(0))))
+            assertTrue(Files.isRegularFile(stage.resolve("decoded.v")))
+            Files.delete(blocked)
+            Files.delete(original)
+            val jpeg = wanted.map { it.copy(encoding = ImageEncoding.Jpeg(82)) }
+            assertNull(session.write(jpeg))
+            jpeg.forEachIndexed { index, part -> assertEquals(1000 to 8000, dimensions(stage.resolve(part.stagingName(index)))) }
+            session.finish()
+        }
+    }
+
+    @Test
+    fun `split encoders keep transparency in PNG and WebP and use white in JPEG`() {
+        val alpha = resource("transparent.webp")
+        val original = directory.resolve("alpha-page.png")
+        libvips.tool("vips", "replicate", alpha.toString(), original.toString(), "1", "2")
+        val engine = VipsImageEngine(libvips.command, directory)
+        for (encoding in listOf(ImageEncoding.Png, ImageEncoding.Webp(85), ImageEncoding.Jpeg(85))) {
+            val format = checkNotNull(encoding.format)
+            val stage = Files.createDirectory(directory.resolve("alpha-${format.extension}"))
+            engine.openSplit(original, stage) { false }.use { session ->
+                val height = session.probe.height / 2
+                val parts = List(2) { ImageSplitPart(height, encoding) }
+                assertNull(session.write(parts))
+                session.finish()
+                val second = stage.resolve(parts[1].stagingName(1))
+                assertEquals(format.extension, ImageHeaders.detect(Files.readAllBytes(second)))
+                assertEquals(session.probe.width to height, dimensions(second))
+                val transparentPixel = libvips.pixel(second, 0, height - 1)
+                if (encoding is ImageEncoding.Jpeg) {
+                    assertTrue(transparentPixel.size == 3 && transparentPixel.all { it >= 245 }, "$transparentPixel")
+                } else {
+                    assertTrue(transparentPixel.size == 4 && transparentPixel.last() == 0.0, "$transparentPixel")
+                }
+            }
+        }
+    }
+
     /** Three JPEG parts of [width] x [height], red, green and blue from top to bottom. */
     private fun assertParts(
         result: TransformedPage,
@@ -115,6 +165,8 @@ class ImageTransformerLibvipsTest {
 
     private fun resource(name: String): Path =
         directory.resolve(name).also { file -> javaClass.getResourceAsStream("/images/$name")!!.use { Files.copy(it, file) } }
+
+    private fun dimensions(file: Path) = Files.newInputStream(file).use(ImageHeaders::dimensions)
 
     private companion object {
         const val RED = 0xff0000
