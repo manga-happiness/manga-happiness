@@ -13,6 +13,8 @@ import {
 import type { BrowserRequest, BrowserResponseObservation, JsonValue } from '@manga-happiness/extractor-sdk';
 
 describe('source-specific browser capability', () => {
+  const interventionTimeoutMs = 20_000;
+
   it('does not navigate or repeat verification when a source collector rejects its data', async () => {
     const server = createServer((_request, response) => {
       response.end('<canvas></canvas>');
@@ -27,7 +29,7 @@ describe('source-specific browser capability', () => {
     const context = await createStandaloneContext({
       sourceId: 'test.no-repeat',
       browser,
-      timeoutMs: 5000,
+      timeoutMs: interventionTimeoutMs,
       pollIntervalMs: 10,
     });
     let attempts = 0;
@@ -40,7 +42,7 @@ describe('source-specific browser capability', () => {
           operationId: 'invalid-canvas',
           reference: {},
           reason: 'Controlled invalid manifest',
-          timeoutMs: 5000,
+          timeoutMs: interventionTimeoutMs,
           async collect(page, signal) {
             attempts++;
             await page.goto(base, signal);
@@ -56,7 +58,7 @@ describe('source-specific browser capability', () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-  }, 15000);
+  }, 35_000);
   it('retains validated canvas response data and transfers final cookies to the HTTP session', async () => {
     const server = createServer((request, response) => {
       if (request.url === '/access') {
@@ -71,7 +73,7 @@ describe('source-specific browser capability', () => {
       } else {
         response.writeHead(200, { 'content-type': 'text/html' });
         response.end(
-          '<canvas></canvas><script>fetch("/access",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chapterId:"one"})})</script>',
+          '<canvas></canvas><script>fetch("/access",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chapterId:"one"})}).then(response=>response.text())</script>',
         );
       }
     });
@@ -85,7 +87,7 @@ describe('source-specific browser capability', () => {
     const context = await createStandaloneContext({
       sourceId: 'test.canvas',
       browser,
-      timeoutMs: 5000,
+      timeoutMs: interventionTimeoutMs,
     });
 
     try {
@@ -96,7 +98,7 @@ describe('source-specific browser capability', () => {
         origin: base,
         reason: 'Controlled canvas',
         reference,
-        timeoutMs: 5000,
+        timeoutMs: interventionTimeoutMs,
         async collect(page, signal) {
           let observation: BrowserResponseObservation | undefined;
           const stop = page.observeResponses!({ urlPrefix: `${base}/access` }, (response) => {
@@ -142,7 +144,7 @@ describe('source-specific browser capability', () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-  }, 15000);
+  }, 35_000);
 
   it('completes from observed reader data without clearance and retains only the matching operation result', async () => {
     const server = createServer((_request, response) => {
@@ -171,7 +173,7 @@ describe('source-specific browser capability', () => {
         },
       }),
       {
-        timeoutMs: 10000,
+        timeoutMs: interventionTimeoutMs,
         pollIntervalMs: 20,
         clock: {
           now: () => now,
@@ -203,7 +205,7 @@ describe('source-specific browser capability', () => {
       origin: base,
       reason: 'Reader verification required',
       reference: { mangaId: 'one', chapterId: 'chapter-1' },
-      timeoutMs: 10000,
+      timeoutMs: interventionTimeoutMs,
       async collect(page, signal) {
         const observed = new Set<string>();
         const accept = (url: string) => {
@@ -268,5 +270,5 @@ describe('source-specific browser capability', () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-  }, 15000);
+  }, 35_000);
 });

@@ -54,8 +54,6 @@ jobs:
         run: npm run contracts:check
       - name: Contract package release decisions
         run: npm run contract-release:test
-      - name: Package notices
-        run: npm run package:notices
       - name: Prove ESLint and Prettier checks reject violations
         run: npm run verify:style -- --check-only
       - name: Ensure checks did not rewrite tracked files
@@ -92,6 +90,9 @@ jobs:
         run: npm run build:packages
       - name: TypeScript package tests (Windows)
         if: runner.os == 'Windows'
+        # Chromium and child-process test files contend for the small Windows runner.
+        env:
+          VITEST_MAX_WORKERS: '1'
         run: npm run test:packages
       - name: Runner release
         run: npm run runner-release:test
@@ -111,15 +112,11 @@ jobs:
           path: ${{ steps.setup.outputs.playwright-cache-path }}
           key: ${{ steps.setup.outputs.playwright-cache-key }}
 
-  gradle:
-    strategy:
-      fail-fast: false
-      matrix:
-        # Ubuntu 24.04, the base of infra/backend.Dockerfile: the backend tests run against the same
-        # pinned libvips packages as the application image, which ubuntu-latest (26.04) does not offer.
-        os: [ubuntu-24.04, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 45 || 35 }}
+  gradle-linux:
+    name: gradle (ubuntu-24.04)
+    # Match the application image and its pinned libvips packages.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - id: setup
@@ -139,21 +136,22 @@ jobs:
           cache-provider: basic
       # The daemon started here serves the Kotlin style proof below, without a second Gradle startup.
       - name: Kotlin checks and builds (Linux)
-        if: runner.os == 'Linux'
         # The real-libvips tests fail instead of being skipped when libvips is missing.
         env:
           MANGA_REQUIRE_VIPS: 'true'
         run: ./gradlew toolchains ktlintCheck check build
       - name: Prove ktlint checks reject violations (Linux)
-        if: runner.os == 'Linux'
         run: npm run verify:style -- --kotlin --check-only
-      - name: Backend tests (Windows)
-        if: runner.os == 'Windows'
-        # The Gradle daemon holds file locks that prevent the Windows cache archive from being saved.
-        run: .\gradlew.bat --no-daemon test
       - name: Ensure checks did not rewrite tracked files
-        if: runner.os == 'Linux'
         run: git diff --exit-code
+      # The build task already assembles :backend:server:executable. Reuse it in the UI jobs.
+      - name: Keep the executable backend for the UI scripts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-backend
+          path: backend/server/build/executable/
+          if-no-files-found: error
+          retention-days: 1
       # The Gradle console names only the failing assertion; the reports hold its full message.
       - name: Keep backend test reports of a failed run
         if: failure()
@@ -178,15 +176,16 @@ jobs:
           path: ${{ steps.setup.outputs.playwright-cache-path }}
           key: ${{ steps.setup.outputs.playwright-cache-key }}
 
-  # Builds once what the UI scripts start: the TypeScript packages, the Angular production build
-  # and the executable backend jar (without tests: they run in the gradle jobs).
-  ui-build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+  gradle-windows:
+    name: gradle (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - id: setup
         uses: ./.github/actions/setup-project
+        with:
+          chromium: 'true'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -194,12 +193,44 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
+      - name: Backend tests (Windows)
+        # The Gradle daemon holds file locks that prevent the Windows cache archive from being saved.
+        run: .\gradlew.bat --no-daemon test
+      - name: Keep backend test reports of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports-${{ runner.os }}
+          path: |
+            backend/*/build/reports/tests/
+            backend/*/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Save the npm cache
+        if: always() && steps.setup.outputs.npm-cache-key != '' && steps.setup.outputs.npm-cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.setup.outputs.npm-cache-path }}
+          key: ${{ steps.setup.outputs.npm-cache-key }}
+      - name: Save the Playwright browsers
+        if: always() && steps.setup.outputs.playwright-cache-key != '' && steps.setup.outputs.playwright-cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.setup.outputs.playwright-cache-path }}
+          key: ${{ steps.setup.outputs.playwright-cache-key }}
+
+  # Builds the frontend and TypeScript packages for the UI scripts in parallel with Gradle.
+  ui-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - id: setup
+        uses: ./.github/actions/setup-project
       - name: TypeScript package builds
         run: npm run build:packages
       - name: Angular production build
         run: npm run build --workspace @manga-happiness/frontend
-      - name: Executable backend jar
-        run: ./gradlew :backend:server:executable
       - name: Keep the builds for the UI scripts
         uses: actions/upload-artifact@v4
         with:
@@ -207,7 +238,6 @@ jobs:
           path: |
             packages/*/dist/
             frontend/dist/
-            backend/server/build/executable/
           if-no-files-found: error
           retention-days: 1
       - name: Save the npm cache
@@ -217,11 +247,11 @@ jobs:
           path: ${{ steps.setup.outputs.npm-cache-path }}
           key: ${{ steps.setup.outputs.npm-cache-key }}
 
-  # One job per UI script on the builds of ui-build, so a failure names its script, the others
+  # One job per UI script on the frontend and backend artifacts, so a failure names its script, the others
   # still report, and a re-run repeats only the failed script.
   ui:
     name: ui (${{ matrix.name }})
-    needs: ui-build
+    needs: [ui-build, gradle-linux]
     # The pinned libvips packages need Ubuntu 24.04, the base of the application image.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -255,10 +285,15 @@ jobs:
         with:
           distribution: temurin
           java-version: 25.0.2+10.0.LTS
-      - name: Builds of ui-build
+      - name: Download the frontend and TypeScript builds
         uses: actions/download-artifact@v4
         with:
           name: ui-build
+      - name: Download the executable backend
+        uses: actions/download-artifact@v4
+        with:
+          name: ui-backend
+          path: backend/server/build/executable/
       - name: UI script
         run: npm run ${{ matrix.script }} --workspace @manga-happiness/frontend
       - name: Ensure checks did not rewrite tracked files
@@ -274,7 +309,7 @@ jobs:
   # A push to master publishes :edge and a vX.Y.Z tag publishes the version, only after every check
   # above passed. Re-running a failed job also runs this one again.
   image:
-    needs: [static, node, gradle, ui-build, ui]
+    needs: [static, node, gradle-linux, gradle-windows, ui-build, ui]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
     permissions:
       contents: write
@@ -283,7 +318,7 @@ jobs:
     secrets: inherit
 
   packages:
-    needs: [static, node, gradle, ui-build, ui]
+    needs: [static, node, gradle-linux, gradle-windows, ui-build, ui]
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/sdk-v')))
     permissions:
       contents: read

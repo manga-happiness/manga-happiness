@@ -216,28 +216,36 @@ describe('stdio composition', () => {
   });
   it('streams images as bounded chunks and honors pause and resume', async () => {
     const runner = await host();
+    // Loading a source and delivering its first chunk both cross the worker boundary.
+    const streamTimeout = { timeout: 10_000 };
 
-    runner.welcome({ workers: 1, heartbeatMs: 1000, maxChunkBytes: 16 * 1024 });
-    runner.load();
-    await expect.poll(() => runner.find((header) => header.t === 'reply' && header.rid === 1)).toBeDefined();
-    runner.send(image('img', 'held'));
-    await expect.poll(() => server.waiting).toBe(1);
-    await expect.poll(() => runner.payloads.get('img') ?? 0).toBeGreaterThan(0);
-    runner.send({ t: 'pause', op: 'img' });
-    server.release();
-    // A read already in flight when the pause arrives may still deliver one chunk.
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const paused = runner.payloads.get('img')!;
+    try {
+      runner.welcome({ workers: 1, heartbeatMs: 1000, maxChunkBytes: 16 * 1024 });
+      runner.load();
+      await expect.poll(() => runner.find((header) => header.t === 'reply' && header.rid === 1), streamTimeout).toBeDefined();
+      runner.send(image('img', 'held'));
+      await expect.poll(() => server.waiting, streamTimeout).toBe(1);
+      await expect.poll(() => runner.payloads.get('img') ?? 0, streamTimeout).toBeGreaterThan(0);
+      runner.send({ t: 'pause', op: 'img' });
+      server.release();
+      // A read already in flight when the pause arrives may still deliver one chunk.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const paused = runner.payloads.get('img')!;
 
-    expect(paused).toBeLessThan(IMAGE_BYTES);
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(runner.payloads.get('img')).toBe(paused);
-    expect(runner.find((header) => header.t === 'stream-end')).toBeUndefined();
-    runner.send({ t: 'resume', op: 'img' });
-    await expect.poll(() => runner.find((header) => header.t === 'stream-end')).toMatchObject({ op: 'img', bytes: IMAGE_BYTES });
-    expect(runner.headers.filter((header) => header.t === 'chunk').every((header) => (header.n as number) <= 16 * 1024)).toBe(true);
-    runner.input.end();
-  });
+      expect(paused).toBeLessThan(IMAGE_BYTES);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(runner.payloads.get('img')).toBe(paused);
+      expect(runner.find((header) => header.t === 'stream-end')).toBeUndefined();
+      runner.send({ t: 'resume', op: 'img' });
+      await expect
+        .poll(() => runner.find((header) => header.t === 'stream-end'), streamTimeout)
+        .toMatchObject({ op: 'img', bytes: IMAGE_BYTES });
+      expect(runner.headers.filter((header) => header.t === 'chunk').every((header) => (header.n as number) <= 16 * 1024)).toBe(true);
+    } finally {
+      runner.input.end();
+      server.release();
+    }
+  }, 35_000);
 });
 
 describe('runner process', () => {

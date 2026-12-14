@@ -7,9 +7,8 @@ COPY scripts ./scripts
 COPY tsconfig.base.json tsconfig.node.json ./
 COPY LICENSE THIRD_PARTY_NOTICES.md ./
 COPY LICENSES ./LICENSES
-COPY third-party/jvm-sources/ ./third-party/jvm-sources/
 ARG MANGA_BUILD_VERSION
-# The frontend, the notices and the runner bundled in the image (same layout as a runner release).
+# The frontend and the runner bundled in the image (same layout as a runner release).
 # Playwright and impit (with the native package of this architecture, which `npm ci` installed) stay
 # outside the runner bundle; the impit packages ship no license text, so the pinned one goes with them.
 RUN npm install --global npm@12.2.2 && npm ci && npm run build --workspace @manga-happiness/frontend \
@@ -19,7 +18,6 @@ RUN npm install --global npm@12.2.2 && npm ci && npm run build --workspace @mang
        --workspace @manga-happiness/source-packages \
        --workspace @manga-happiness/runtime-protocol \
        --workspace @manga-happiness/extractor-runner \
-    && node scripts/package-notices.mjs /app/distribution \
     && node scripts/runner-release.mjs build --out /app/runner-release \
     && mkdir -p /opt/manga/node_modules \
     && tar -xzf /app/runner-release/runner-*.tar.gz -C /opt/manga \
@@ -49,7 +47,9 @@ COPY backend ./backend
 COPY LICENSE THIRD_PARTY_NOTICES.md ./
 COPY LICENSES ./LICENSES
 COPY --from=frontend /app/frontend/dist/browser ./backend/server/src/main/resources/static
-RUN chmod +x gradlew && ./gradlew --no-daemon :backend:server:executable
+# Keep downloaded artifacts and repository metadata when source or frontend assets change.
+RUN --mount=type=cache,id=manga-gradle-modules,target=/root/.gradle/caches/modules-2,sharing=locked \
+    chmod +x gradlew && ./gradlew --no-daemon :backend:server:executable
 
 FROM node:26.13.0-bookworm-slim AS node
 
@@ -79,10 +79,8 @@ COPY --from=vips-splitter /manga-vips-split /usr/local/bin/manga-vips-split
 RUN chown root:manga /usr/local/bin/manga-runner-launcher && chmod 0750 /usr/local/bin/manga-runner-launcher \
     && setcap cap_setuid,cap_setgid,cap_kill=ep /usr/local/bin/manga-runner-launcher
 COPY --from=build /app/backend/server/build/executable/ ./
-COPY --from=frontend /app/distribution ./distribution
 COPY LICENSE THIRD_PARTY_NOTICES.md ./
 COPY LICENSES ./LICENSES
-COPY --from=frontend /opt/manga/runner/DEPENDENCY_NOTICES.txt ./distribution/third-party/runner-DEPENDENCY_NOTICES.txt
 # The release public key is optional: without it, runner updates stay disabled.
 COPY infra/runner-release/README.md infra/runner-release/public-key.pe[m] /opt/manga/runner-release/
 ENV MANGA_DATA_DIRECTORY=/var/lib/manga-business MANGA_DOWNLOAD_DIRECTORY=/downloads \

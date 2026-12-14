@@ -731,14 +731,16 @@ Configure these tools before functional implementation.
 request, in parallel independent jobs that share `.github/actions/setup-project`
 (Node, pinned npm, npm cache, `npm ci`, optional Playwright Chromium):
 `static` (secret scan with a pinned gitleaks, toolchains, ESLint, Prettier,
-architecture, localization, contracts, package notices, `verify:style -- --check-only`),
+architecture, localization, contracts, `verify:style -- --check-only`),
 `node` (Linux: every workspace
 with `build:workspaces`/`test:workspaces`; Windows: `build:packages`/
-`test:packages`; both run `runner-release:test`), `gradle` (Linux:
-`toolchains ktlintCheck check build`, then `verify:style -- --kotlin --check-only`
-on the same daemon; Windows: `test`), `ui-build` (packages, frontend and the
-`:backend:server:executable` jar without tests, kept as a one-day artifact) and `ui`
-(one job per UI script on those builds, without fail-fast, so a failure names its script
+`test:packages` with one Vitest worker, so Chromium launches do not compete;
+both run `runner-release:test`), `gradle-linux`
+(`toolchains ktlintCheck check build`, then `verify:style -- --kotlin --check-only`
+on the same daemon), `gradle-windows` (`test`), `ui-build` (packages and frontend)
+and `ui` (one job per UI script, using the frontend builds from `ui-build` and the
+`:backend:server:executable` output from `gradle-linux` as one-day artifacts,
+without fail-fast so a failure names its script
 and a re-run repeats only that script), followed by the `image` job described below.
 Windows stays
 on every push, but runs only checks whose result depends on the operating system
@@ -750,9 +752,14 @@ and Prettier, or with `--kotlin` only ktlint. Caches (npm, Playwright browsers,
 Gradle through `setup-gradle` with the basic provider) are keyed by the versions
 that define them and saved with `if: always()`; a newer push cancels the run in
 progress and the backend jobs keep their test reports when they fail.
+`settings.gradle.kts` resolves Maven Central artifacts from Google's mirror first,
+including the Kotlin Gradle plugin and its BOM. The Gradle Plugin Portal still
+supplies plugins not published to Maven Central.
 `.github/workflows/docker-publish.yml` builds the application image on native amd64 and
-arm64 runners and runs `infra/image-checks.sh` on it before publishing. A push reaches it
-only through the `image` job of `checks.yml` (`workflow_call`), which needs every other job
+arm64 runners and runs `infra/image-checks.sh` on it before publishing. It caches Gradle
+downloads per architecture, separately from the image layers, so changes to the backend
+or bundled frontend can reuse Maven artifacts. A push reaches it only through the
+`image` job of `checks.yml` (`workflow_call`), which needs every other job
 of that run, so nothing is published from a commit whose checks failed and re-running a
 failed job publishes afterwards: a push to `master` publishes
 `ghcr.io/manga-happiness/manga-happiness:edge` and `:sha-<short>`, a `vX.Y.Z` tag publishes
@@ -946,6 +953,9 @@ Original code is MIT. Preserve Apache-2.0 terms, copyright, modification notices
 and applicable upstream NOTICE files for adaptations. Pin Keiyoushi reference
 `ef952a64df831c33c29c276d9c283b4cd7633ce1` and Komikku reference
 `290267dd4c99f5b46812240fb0e4bc6b3ee8c562`; never relabel adapted code as solely MIT.
-Include third-party terms and notices in distributed artifacts and
-`THIRD_PARTY_NOTICES.md`. Never copy GPL code; Kavita is a behavior reference only.
+Maintain the application's `THIRD_PARTY_NOTICES.md` and supporting `LICENSES/`
+texts in Git and copy them into distributed artifacts. Update them when bundled
+dependencies change. Record pinned upstream locations for corresponding source
+available separately; do not download or check in source JARs for the notice.
+Never copy GPL code; Kavita is a behavior reference only.
 A published package or contract version never changes its bytes.
