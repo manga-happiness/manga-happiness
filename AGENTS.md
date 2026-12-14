@@ -734,11 +734,12 @@ request, in parallel independent jobs that share `.github/actions/setup-project`
 architecture, localization, contracts, `verify:style -- --check-only`),
 `node` (Linux: every workspace
 with `build:workspaces`/`test:workspaces`; Windows: `build:packages`/
-`test:packages`; both run `runner-release:test`), `gradle` (Linux:
-`toolchains ktlintCheck check build`, then `verify:style -- --kotlin --check-only`
-on the same daemon; Windows: `test`), `ui-build` (packages, frontend and the
-`:backend:server:executable` jar without tests, kept as a one-day artifact) and `ui`
-(one job per UI script on those builds, without fail-fast, so a failure names its script
+`test:packages`; both run `runner-release:test`), `gradle-linux`
+(`toolchains ktlintCheck check build`, then `verify:style -- --kotlin --check-only`
+on the same daemon), `gradle-windows` (`test`), `ui-build` (packages and frontend)
+and `ui` (one job per UI script, using the frontend builds from `ui-build` and the
+`:backend:server:executable` output from `gradle-linux` as one-day artifacts,
+without fail-fast so a failure names its script
 and a re-run repeats only that script), followed by the `image` job described below.
 Windows stays
 on every push, but runs only checks whose result depends on the operating system
