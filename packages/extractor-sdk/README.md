@@ -2,6 +2,10 @@
 
 The public contract of Manga Happiness sources: manifests, the `Source` methods, the injected `SourceContext` and the helpers sources use to read sites. A source depends only on this SDK; the host (the application runner or a standalone tool) supplies it at run time.
 
+## Install
+
+Use `npm install --save-exact @manga-happiness/extractor-sdk@edge`. The `edge` tag identifies pre-releases such as `1.1.0-edge.42`. npm saves the resolved version as an exact pin. If you also use `@manga-happiness/source-runtime` or `@manga-happiness/extractor-testkit`, pin all three to the same exact version.
+
 ## Context
 
 Sources use async public methods and an injected `SourceContext`; production services are optional. `createDefaultContext` provides HTTP, a clock, preferences, session correlation and private acquisition references. Runtime contexts supply their live session ID and generation and keep sole authority over cookies and identity. A source cannot override the User-Agent or Cookie headers.
@@ -50,6 +54,8 @@ Never log request or response headers, cookies, tokens, credentials or signed UR
 ## Manifests and upstream IDs
 
 A manifest declares the source's textual `id`, `name`, `language`, code `version`, `manifestVersion` (the format of the manifest and the execution API together), `entrypoint` and `capabilities`. Adapted sources also declare `upstream` with `repository`, `revision`, `path`, `license` and an optional `sourceId`, and keep the licenses, copyright, modification notices and NOTICE files of the code they adapt inside every package.
+
+Use the optional `minimumSdk` field to declare the earliest host SDK version the source supports. Use a SemVer version without a pre-release suffix. For example, a source built against `1.1.0-edge.42` can declare `"minimumSdk": "1.1.0"`. Keep the value in the repository offer, package declaration and exported manifest. Manga Happiness blocks installation and updates when the active runner's SDK is older.
 
 A Tachiyomi/Mihon source ID changes whenever the extension raises its `versionId` or is renamed, and an older Mihon backup keeps the ID of its time. `acceptedUpstreamSourceIds` lists the other Tachiyomi/Mihon IDs the source accepts: earlier versions, former names or, for an original source, the equivalent extension. Declaring it never makes an original source an adaptation.
 

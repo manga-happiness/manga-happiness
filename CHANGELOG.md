@@ -21,6 +21,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 ### Added
 
 - The chapter download menu can queue all available chapters that are not already downloaded or queued, even after the work has been read.
+- Source authors can install aligned SDK, runtime and testkit packages from npm. Manga Happiness explains when a source installation or update requires a newer SDK and keeps the installed version available.
 - Curators and administrators can stop an active verification and clear finished verifications from the list.
 - Every verification says why it ended. A new ending, "the site blocks the server", ends a verification at once when the browser sees the site without a challenge while the server's requests stay refused; the source then opens no verification for 20 minutes.
 - First public version: manga discovery through the sources you install, a shared server library, a browser reader, downloads to folders or CBZ, accounts with roles, reading progress, trackers, webhooks, chapter import, the reading API, the OPDS catalog, backups and the `ghcr.io/manga-happiness/manga-happiness` image.

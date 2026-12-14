@@ -260,6 +260,12 @@ add APK execution, Suwayomi, or automatic source updates.
   from a runner call per request.
 - Increment `manifestVersion` on any incompatible manifest or SDK API change. Code
   SemVer, index format, archive format and runner protocol version independently.
+  A source may declare `minimumSdk`, a SemVer version without a pre-release
+  suffix. Repository offers, archive declarations and source exports must agree.
+  The backend blocks an installation or update when the active runner's SDK cannot
+  satisfy that minimum and keeps the installed revision. The runner advertises its
+  SDK version in `hello` when requested by the supervisor. Older runners that
+  cannot exchange the new manifest field continue to serve sources without it.
 - Upstream (Tachiyomi/Mihon) identities are converted only by the source's
   optional `upstreamIdentity` function (`toLocal`/`toUpstream`), declared by the
   `upstreamIdentity` capability as `offline` or `online`; Kotlin never interprets
@@ -752,6 +758,17 @@ failed job publishes afterwards: a push to `master` publishes
 notes are the `## [X.Y.Z]` section of `CHANGELOG.md`, and any other tag publishes nothing.
 Pull requests run it on their own and build and check amd64 without publishing, and it has
 no manual trigger. `runner-v*` tags publish only runner releases.
+
+The `packages` job of `checks.yml` calls `npm-publish.yml` after all check jobs
+pass. It publishes the SDK, source runtime and extractor testkit together on
+public npm with Trusted Publishing and provenance. The three workspaces and all
+their mutual dependency pins share a version. A matching `sdk-vX.Y.Z` publishes
+under `latest`. A push to `master` publishes `X.Y.Z-edge.<run number>` under
+`edge` when any package's normalized contents differ from its last edge release
+or any current edge release lacks provenance.
+The first public versions are `1.1.0-edge.<run number>`. Source repositories can
+start with exact edge pins. `contracts:check` verifies installation with only
+`edge` available, and a manual Checks run verifies the release in dry-run mode.
 `master` is the main branch, and workflows use only standard GitHub-hosted runners.
 Every frontend change MUST run `rtk proxy npm run codestyle:fix`
 (`npm run format && npm run lint:fix && npm run format`) before it is
