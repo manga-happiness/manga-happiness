@@ -21,8 +21,8 @@ import java.util.Collections
  */
 internal class FakeImageEngine(
     private val pages: (Path) -> Int = { 1 },
-    private val beforeRender: (call: Int, destination: Path) -> Unit = { _, _ -> },
     private val afterRender: (call: Int, destination: Path) -> Unit = { _, _ -> },
+    private val beforeRender: (call: Int, destination: Path) -> Unit = { _, _ -> },
 ) : ImageEngine {
     val splitSessions = mutableListOf<Path>()
 
