@@ -6,6 +6,7 @@ import app.mangahappiness.application.SourceRuntime
 import app.mangahappiness.application.models.LocalChapterCandidate
 import app.mangahappiness.application.models.LocalWorkCandidate
 import app.mangahappiness.application.models.LocalWorkInput
+import app.mangahappiness.application.models.LogFields
 import app.mangahappiness.application.models.RuntimeChallengeSolver
 import app.mangahappiness.application.models.RuntimeCompatibility
 import app.mangahappiness.application.models.RuntimeCompatibilityState
@@ -31,6 +32,7 @@ import app.mangahappiness.domain.models.source.session.Intervention
 import app.mangahappiness.domain.models.source.session.SourceSession
 import app.mangahappiness.domain.services.ChapterCommentsBusinessService
 import app.mangahappiness.infrastructure.json.JsonValues
+import app.mangahappiness.infrastructure.logging.MdcWorkLog
 import app.mangahappiness.infrastructure.runtime.client.RunnerClient
 import app.mangahappiness.infrastructure.runtime.client.RunnerWait
 import kotlinx.serialization.json.JsonArray
@@ -43,6 +45,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.time.Duration
 import java.util.UUID
@@ -140,7 +143,23 @@ class RuntimeSourceAdapter(
             MangaDetails(
                 if (fetchDetails) manga(result.path("manga")) else previous.manga,
                 if (fetchChapters) {
-                    items(result.path("chapters")).map { chapter ->
+                    chapterList(result.path("chapters"), reference)
+                } else {
+                    previous.chapters
+                },
+                revision,
+            )
+        }
+
+    private fun chapterList(
+        value: JsonElement?,
+        work: SourceReference,
+    ): List<Chapter> =
+        log.within(mapOf("source" to work.sourceId)) {
+            val workId = work.id.takeIf(LogFields::isContextValue) ?: "[omitted]"
+            val chapters =
+                try {
+                    items(value).map { chapter ->
                         Chapter(
                             reference(chapter),
                             text(chapter, "mangaId"),
@@ -150,11 +169,20 @@ class RuntimeSourceAdapter(
                             ChapterCommentsBusinessService.publicUrl(optional(chapter, "commentsUrl")),
                         )
                     }
-                } else {
-                    previous.chapters
-                },
-                revision,
-            )
+                } catch (error: SourceFailure) {
+                    log.warn("Invalid chapter list for work $workId: ${error.code}")
+                    throw SourceFailure("INVALID_CHAPTER_LIST")
+                }
+            if (chapters.any { it.reference.sourceId != work.sourceId || it.mangaId != work.id }) {
+                log.warn("Invalid chapter list for work $workId: chapter belongs to another source or work")
+                throw SourceFailure("INVALID_CHAPTER_LIST")
+            }
+            val unique = chapters.distinctBy { it.reference.id }
+            val duplicates = chapters.size - unique.size
+            if (duplicates > 0) {
+                log.warn("Ignored $duplicates duplicate chapter entries for work $workId (${unique.size} unique chapters)")
+            }
+            unique
         }
 
     override fun filters(sourceId: String): List<SourceFilter> =
@@ -824,4 +852,8 @@ class RuntimeSourceAdapter(
         } catch (_: IOException) {
             throw SourceFailure("RUNTIME_UNAVAILABLE", true)
         }
+
+    private companion object {
+        val log = MdcWorkLog(LoggerFactory.getLogger(RuntimeSourceAdapter::class.java))
+    }
 }

@@ -4,6 +4,7 @@ import app.mangahappiness.application.SourceFailure
 import app.mangahappiness.application.models.InitialCookie
 import app.mangahappiness.application.models.LocalChapterCandidate
 import app.mangahappiness.application.models.LocalWorkCandidate
+import app.mangahappiness.application.models.LogFilter
 import app.mangahappiness.application.models.SourceIdentity
 import app.mangahappiness.application.models.SourceWorkState
 import app.mangahappiness.application.models.UpstreamChapterInput
@@ -14,8 +15,11 @@ import app.mangahappiness.domain.models.source.session.Intervention
 import app.mangahappiness.infrastructure.json.JsonValues
 import app.mangahappiness.infrastructure.json.JsonValues.obj
 import app.mangahappiness.infrastructure.json.JsonValues.text
+import app.mangahappiness.infrastructure.logging.LogBuffer
+import app.mangahappiness.infrastructure.logging.LogBufferAppender
 import app.mangahappiness.infrastructure.runtime.client.RunnerWait
 import app.mangahappiness.infrastructure.storage.BusinessRepositories
+import app.mangahappiness.infrastructure.storage.MemoryTransientCatalog
 import app.mangahappiness.infrastructure.storage.PersistenceFixture
 import app.mangahappiness.infrastructure.storage.SourceRepositories
 import app.mangahappiness.infrastructure.storage.WithPersistence
@@ -39,6 +43,50 @@ import java.time.Duration
 class RuntimeSourceAdapterTest {
     @TempDir
     lateinit var directory: Path
+
+    @Test
+    fun `library admission keeps one chapter per source id and logs invalid chapter lists`() {
+        val database = PersistenceFixture(directory.resolve("business.sqlite"))
+        val repository = BusinessRepositories(database)
+        val control = Files.writeString(directory.resolve("control.json"), """{"chapterCount":2,"duplicateChapter":true}""")
+        val logs = LogBuffer(4L * 1024 * 1024)
+        LogBufferAppender.attach(logs).use {
+            RunnerHarness(directory.resolve("runner"), SourceRepositories(database), repository).use { harness ->
+                harness.install(control = control)
+                val service =
+                    SourceService(
+                        harness.runtime,
+                        repository,
+                        MemoryTransientCatalog(),
+                        repository,
+                        library = repository,
+                        cacheSettings = repository,
+                    )
+                val manga = service.search("test.kotlin", 1, "Controlled", emptyMap()).items.single()
+                val entry = service.addToLibrary("test.kotlin", manga.reference.id)
+                val chapters = entry.snapshot.details.chapters
+                assertEquals(listOf("chapter-2", "chapter-1"), chapters.map { it.reference.id })
+                assertEquals(listOf("2", "1"), chapters.map { it.name })
+
+                Files.writeString(control, """{"chapterMangaId":"another-work"}""")
+                val failure =
+                    assertThrows(SourceFailure::class.java) {
+                        service.libraryDetails("test.kotlin", manga.reference.id, forceRefresh = true)
+                    }
+                assertEquals("INVALID_CHAPTER_LIST", failure.code)
+                val saved = checkNotNull(repository.entry(entry.identity))
+                assertEquals(chapters, saved.snapshot.details.chapters)
+            }
+            val sourceMessages =
+                logs
+                    .page(LogFilter(), null, null, 100)
+                    .records
+                    .filter { it.context["source"] == "test.kotlin" }
+                    .map { it.message }
+            assertTrue(sourceMessages.any { it.contains("Ignored 1 duplicate chapter entries for work 9007199254740993") })
+            assertTrue(sourceMessages.any { it.contains("chapter belongs to another source or work") })
+        }
+    }
 
     @Test
     fun `interruption after submission cancels the operation and keeps the runner usable`() {
