@@ -14,6 +14,7 @@ import app.mangahappiness.domain.models.source.session.Intervention
 import app.mangahappiness.infrastructure.json.JsonValues
 import app.mangahappiness.infrastructure.json.JsonValues.obj
 import app.mangahappiness.infrastructure.json.JsonValues.text
+import app.mangahappiness.infrastructure.runtime.client.RunnerWait
 import app.mangahappiness.infrastructure.storage.BusinessRepositories
 import app.mangahappiness.infrastructure.storage.PersistenceFixture
 import app.mangahappiness.infrastructure.storage.SourceRepositories
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 
@@ -37,6 +39,51 @@ import java.time.Duration
 class RuntimeSourceAdapterTest {
     @TempDir
     lateinit var directory: Path
+
+    @Test
+    fun `interruption after submission cancels the operation and keeps the runner usable`() {
+        val database = PersistenceFixture(directory.resolve("business.sqlite"))
+        val control = Files.writeString(directory.resolve("control.json"), """{"holdIdentityUrls":["/manga/held"]}""")
+        RunnerHarness(directory.resolve("runner"), SourceRepositories(database), BusinessRepositories(database)).use { harness ->
+            harness.install(control = control, identityMode = "online")
+            val id = "identity-interrupted"
+            val timeout = Duration.ofSeconds(10)
+            try {
+                assertThrows(InterruptedException::class.java) {
+                    harness.client.submitAndAwait(id, timeout, { it.text("state") == "SUCCEEDED" }) {
+                        harness.client.submit(
+                            id,
+                            "test.kotlin",
+                            "injected",
+                            "upstream-identity",
+                            JsonValues.element(
+                                mapOf(
+                                    "mode" to "online",
+                                    "direction" to "toLocal",
+                                    "works" to listOf(mapOf("key" to "w", "url" to "/manga/held", "chapters" to emptyList<Any>())),
+                                ),
+                            ),
+                            RunnerWait.BACKGROUND,
+                            timeout,
+                        )
+                        Thread.currentThread().interrupt()
+                    }
+                }
+            } finally {
+                Thread.interrupted()
+            }
+            val cancelled = harness.client.await(id, timeout) { it.text("state") == "CANCELLED" }
+            assertEquals("CANCELLED", cancelled?.text("state"))
+            assertEquals(
+                "Wire round trip",
+                harness.runtime
+                    .search("test.kotlin", 1, "other request", emptyMap())
+                    .items
+                    .single()
+                    .title,
+            )
+        }
+    }
 
     @Test
     fun `business use cases call the real runner and keep source references opaque without persisting identity`() {

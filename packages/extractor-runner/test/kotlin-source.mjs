@@ -56,7 +56,16 @@ const withComments = (list, control) =>
           : `https://fixture.invalid/comments/${item.id}`,
       }))
     : list;
-const calls = { search: 0, details: 0, mangaDetails: 0, chapters: 0, images: 0, imagesCancelled: 0 };
+const calls = {
+  search: 0,
+  details: 0,
+  mangaDetails: 0,
+  chapters: 0,
+  images: 0,
+  imagesCancelled: 0,
+  identitiesHeld: 0,
+  identitiesCancelled: 0,
+};
 let statsWrite = Promise.resolve();
 
 async function readControl() {
@@ -83,6 +92,20 @@ export const createSource = defineSource(manifest, (context) => ({
     ...identity,
     // Recognized works carry the reference the backend needs to confirm them through details.
     async toLocal(input, options) {
+      const { holdIdentityUrls = [] } = await readControl();
+
+      if (input.works.some((work) => holdIdentityUrls.includes(work.url))) {
+        await count('identitiesHeld');
+
+        try {
+          await delay(120_000, undefined, { signal: options?.signal });
+        } catch (error) {
+          if (options?.signal?.aborted) await count('identitiesCancelled');
+
+          throw error;
+        }
+      }
+
       const result = await identity.toLocal(input, options);
 
       return {

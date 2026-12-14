@@ -48,9 +48,11 @@ import app.mangahappiness.domain.services.WorkNsfwBusinessService
 import java.io.InputStream
 import java.text.Normalizer
 import java.util.UUID
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
 
 /**
  * Mihon backup imports. A personal session (every role) merges a backup into the caller's own
@@ -85,6 +87,7 @@ class MihonImportService(
     private val coverUrl: (LibraryEntry) -> String? = { null },
 ) : AutoCloseable {
     private val locks = ConcurrentHashMap<String, Any>()
+    private val analyses = ConcurrentHashMap<String, FutureTask<Unit>>()
 
     /** The caller's newest session of this kind, in the step where it stopped. */
     fun current(
@@ -198,7 +201,7 @@ class MihonImportService(
                     emptyMap()
                 }
             store.create(session, works, credentials)
-            schedule(session.id)
+            scheduleAnalysis(session)
             view(session)
         }
     }
@@ -206,7 +209,13 @@ class MihonImportService(
     /** Continues the sessions a restart interrupted while converting or applying. */
     fun recover() {
         purgeExpired()
-        store.open().filter { it.state == MihonImportState.CONVERTING || it.state == MihonImportState.APPLYING }.forEach { schedule(it.id) }
+        for (session in store.open()) {
+            when (session.state) {
+                MihonImportState.CONVERTING -> scheduleAnalysis(session)
+                MihonImportState.APPLYING -> scheduleApplication(session)
+                else -> Unit
+            }
+        }
     }
 
     /** Discards the caller's session with its works and credentials. */
@@ -214,10 +223,13 @@ class MihonImportService(
         owner: String,
         kind: MihonImportKind,
         id: String,
+        analysisOnly: Boolean = false,
     ) = locked(id) {
         val session = owned(owner, kind, id)
-        if (session.state == MihonImportState.APPLYING) throw MihonFailure(MihonFailure.INVALID_STATE)
-        store.delete(session.id)
+        if (session.state == MihonImportState.APPLYING || (analysisOnly && session.state == MihonImportState.REPORTED)) {
+            throw MihonFailure(MihonFailure.INVALID_STATE)
+        }
+        delete(session.id)
     }
 
     /** Searches the server library, optionally within one source, without calling the source. */
@@ -376,7 +388,7 @@ class MihonImportService(
                 }
             store.saveWorks(session.id, retry.map { it.copy(reason = null) })
             val next = save(session.copy(state = MihonImportState.CONVERTING))
-            schedule(next.id)
+            scheduleAnalysis(next)
             view(next)
         }
 
@@ -452,7 +464,7 @@ class MihonImportService(
             if (store.works(session.id).any { it.state == MihonWorkState.PENDING }) throw MihonFailure(MihonFailure.UNRESOLVED_WORKS)
             consolidate(session.id)
             val next = save(session.copy(state = MihonImportState.APPLYING))
-            schedule(next.id)
+            scheduleApplication(next)
             view(next)
         }
 
@@ -460,27 +472,51 @@ class MihonImportService(
         worker.shutdownNow()
     }
 
-    private fun schedule(id: String) {
-        worker.execute {
+    private fun scheduleAnalysis(session: MihonImportSession) {
+        val id = session.id
+        locked(id) {
+            if (analyses.containsKey(id) || store.session(id)?.state != MihonImportState.CONVERTING) return@locked
+            val task =
+                object : FutureTask<Unit>({ run(id) { convert(session) } }, Unit) {
+                    override fun done() {
+                        analyses.remove(id, this)
+                    }
+                }
+            analyses[id] = task
             try {
-                run(id)
-            } catch (failure: Exception) {
-                failed(id, failure)
+                worker.execute(task)
+            } catch (failure: RuntimeException) {
+                analyses.remove(id, task)
+                throw failure
             }
         }
     }
 
-    private fun run(id: String) {
-        val session = store.session(id) ?: return
-        when (session.state) {
-            MihonImportState.CONVERTING -> convert(session)
-            MihonImportState.APPLYING -> apply(session)
-            else -> Unit
+    private fun scheduleApplication(session: MihonImportSession) {
+        worker.execute {
+            run(session.id) {
+                val current = store.session(session.id)
+                if (current?.state == MihonImportState.APPLYING) apply(current)
+            }
+        }
+    }
+
+    private fun run(
+        id: String,
+        work: () -> Unit,
+    ) {
+        try {
+            work()
+        } catch (_: CancellationException) {
+            // The session was discarded, or the executor is shutting down.
+        } catch (failure: Exception) {
+            if (!Thread.currentThread().isInterrupted && store.session(id) != null) failed(id, failure)
         }
     }
 
     /** Resolves every upstream source of the session and converts the works not converted yet. */
     private fun convert(initial: MihonImportSession) {
+        checkAnalysisActive(initial.id)
         val installed = sources.sources()
         val offers =
             if (initial.kind ==
@@ -492,6 +528,7 @@ class MihonImportService(
             }
         val resolutions =
             initial.sources.map { source ->
+                checkAnalysisActive(initial.id)
                 // A source answers for its primary ID and for every ID it accepts.
                 val candidates = installed.filter { source.upstreamId in it.upstreamSourceIds }
                 val sourceOffers =
@@ -532,9 +569,14 @@ class MihonImportService(
                     }
                 }
             }
-        var session = locked(initial.id) { save(reload(initial).copy(sources = resolutions)) }
+        val session =
+            locked(initial.id) {
+                checkAnalysisActive(initial.id)
+                save(reload(initial).copy(sources = resolutions))
+            }
         val descriptors = installed.associateBy { it.id }
         for (resolution in resolutions) {
+            checkAnalysisActive(session.id)
             val pending =
                 store.works(session.id).filter {
                     it.upstreamSource == resolution.upstreamId && it.state == MihonWorkState.PENDING && it.reason == null && !it.manual
@@ -549,12 +591,13 @@ class MihonImportService(
                     else -> null
                 }
             if (reason != null || descriptor == null) {
-                record(session.id, pending.map { it.copy(reason = reason ?: MihonPendingReason.NO_CONVERSION) })
+                recordAnalysis(session.id, pending.map { it.copy(reason = reason ?: MihonPendingReason.NO_CONVERSION) })
                 continue
             }
             val mode = checkNotNull(descriptor.upstreamIdentity)
             val batches = if (mode == "online") pending.map { listOf(it) } else pending.chunked(BATCH)
             for (batch in batches) {
+                checkAnalysisActive(session.id)
                 val operationId =
                     if (mode ==
                         "online"
@@ -583,19 +626,28 @@ class MihonImportService(
                                 resolution.upstreamId,
                             ).associateBy { it.key }
                     } catch (_: SourceFailure) {
-                        record(session.id, batch.map { it.copy(reason = MihonPendingReason.CONVERSION_FAILED) })
+                        recordAnalysis(session.id, batch.map { it.copy(reason = MihonPendingReason.CONVERSION_FAILED) })
                         continue
                     }
-                record(session.id, batch.map { matched(session, descriptor.id, it, converted[it.key.toString()]) })
+                recordAnalysis(
+                    session.id,
+                    batch.map {
+                        checkAnalysisActive(session.id)
+                        matched(session, descriptor.id, it, converted[it.key.toString()])
+                    },
+                )
             }
         }
+        checkAnalysisActive(session.id)
         matchExactTitles(session, installed)
         locked(session.id) {
-            session = reload(session)
-            if (session.state == MihonImportState.CONVERTING) {
+            checkAnalysisActive(session.id)
+            val current = reload(session)
+            if (current.state == MihonImportState.CONVERTING) {
                 consolidate(session.id)
                 val upstreamIds = store.works(session.id).mapTo(mutableSetOf()) { it.upstreamSource }
-                save(session.copy(state = MihonImportState.REVIEW, sources = session.sources.filter { it.upstreamId in upstreamIds }))
+                save(current.copy(state = MihonImportState.REVIEW, sources = current.sources.filter { it.upstreamId in upstreamIds }))
+                analyses.remove(session.id)
             }
         }
     }
@@ -647,6 +699,7 @@ class MihonImportService(
         val failedSearches = mutableSetOf<String>()
         val personalReview = session.kind == MihonImportKind.PERSONAL
         for ((key, works) in unresolved) {
+            checkAnalysisActive(session.id)
             val (sourceId, title) = key
             val existing = libraryTitles[key].orEmpty()
             val destination =
@@ -660,7 +713,6 @@ class MihonImportService(
                     }
 
                     else -> {
-                        if (store.session(session.id)?.state != MihonImportState.CONVERTING) return
                         try {
                             searchExactTitle(sourceId, title, catalogOnly = personalReview)
                         } catch (failure: SourceFailure) {
@@ -669,7 +721,7 @@ class MihonImportService(
                         }
                     }
                 } ?: continue
-            record(
+            recordAnalysis(
                 session.id,
                 works.map { work ->
                     work.copy(
@@ -782,10 +834,22 @@ class MihonImportService(
         val entry = sources.libraryMembership(sourceId, mangaId)
         val target =
             when {
-                entry != null -> target(entry)
-                session.kind == MihonImportKind.PERSONAL -> null
-                candidate.reference != null -> confirmed(candidate.reference)
-                else -> null
+                entry != null -> {
+                    target(entry)
+                }
+
+                session.kind == MihonImportKind.PERSONAL -> {
+                    null
+                }
+
+                candidate.reference != null -> {
+                    checkAnalysisActive(session.id)
+                    confirmed(candidate.reference)
+                }
+
+                else -> {
+                    null
+                }
             }
         if (target == null) {
             val reason = if (session.kind == MihonImportKind.PERSONAL) MihonPendingReason.NOT_IN_CATALOG else MihonPendingReason.NOT_FOUND
@@ -829,7 +893,7 @@ class MihonImportService(
                 } catch (failure: RuntimeException) {
                     work.copy(state = MihonWorkState.FAILED, result = MihonWorkResult(error = failure.javaClass.simpleName))
                 }
-            record(session.id, listOf(result))
+            locked(session.id) { if (store.session(session.id) != null) store.saveWorks(session.id, listOf(result)) }
         }
         locked(session.id) {
             val current = reload(session)
@@ -1022,10 +1086,17 @@ class MihonImportService(
 
     private fun titleKey(title: String): String = Normalizer.normalize(title.trim().replace(TITLE_WHITESPACE, " "), Normalizer.Form.NFC)
 
-    private fun record(
+    private fun recordAnalysis(
         sessionId: String,
         works: List<MihonImportWork>,
-    ) = locked(sessionId) { if (store.session(sessionId) != null) store.saveWorks(sessionId, works) }
+    ) = locked(sessionId) {
+        checkAnalysisActive(sessionId)
+        store.saveWorks(sessionId, works)
+    }
+
+    private fun checkAnalysisActive(id: String) {
+        if (Thread.currentThread().isInterrupted || !analyses.containsKey(id)) throw CancellationException()
+    }
 
     private fun ignored(
         backup: MihonBackup,
@@ -1088,7 +1159,18 @@ class MihonImportService(
     }
 
     private fun purgeExpired() {
-        store.expired(now()).filter { it.state != MihonImportState.APPLYING }.forEach { store.delete(it.id) }
+        val time = now()
+        for (expired in store.expired(time)) {
+            locked(expired.id) {
+                val session = store.session(expired.id)
+                if (session != null && session.expiresAt <= time && session.state != MihonImportState.APPLYING) delete(session.id)
+            }
+        }
+    }
+
+    private fun delete(id: String) {
+        store.delete(id)
+        analyses[id]?.cancel(true)
     }
 
     private fun <T> locked(

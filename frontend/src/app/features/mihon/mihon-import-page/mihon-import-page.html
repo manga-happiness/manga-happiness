@@ -55,6 +55,15 @@
           }}
         </p>
         <p class="muted mt-2 text-sm">{{ 'mihon.converting.description' | translate }}</p>
+        <p-button
+          class="mt-4 inline-block"
+          [label]="'mihon.converting.cancel' | translate"
+          [loading]="imports.busy()"
+          [disabled]="imports.busy()"
+          (onClick)="discard(true)"
+        >
+          <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+        </p-button>
       </section>
     }
     @case ('review') {

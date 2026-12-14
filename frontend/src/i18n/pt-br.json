@@ -2132,6 +2132,7 @@
   "mihon.converting.title": "Convertendo identidades",
   "mihon.converting.progress": "Obras analisadas: {{done}} de {{total}}…",
   "mihon.converting.description": "Cada fonte converte as obras do backup. Você pode fechar esta tela; a análise continua no servidor.",
+  "mihon.converting.cancel": "Cancelar importação",
   "mihon.sources.title": "Fontes do backup",
   "mihon.sources.description": "Estas fontes do backup não têm uma fonte instalada correspondente. Instale uma oferta sugerida ou escolha as obras manualmente.",
   "mihon.sources.unnamed": "Fonte {{id}}",

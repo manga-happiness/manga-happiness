@@ -75,6 +75,7 @@ class RunnerOperations(
         var snapshot: JsonObject? = null
         var transfer: Transfer? = null
         var endedAt: Long? = null
+        var cancelRequested = false
     }
 
     private val lock = ReentrantLock()
@@ -116,10 +117,12 @@ class RunnerOperations(
         val id = text(operation, "operationId") ?: return
         val state = text(operation, "state") ?: return
         var failed: Pair<Transfer, String>? = null
+        var cancel: RunnerControl? = null
         lock.withLock {
             val record = records[id]?.takeIf { it.generation == generation && it.endedAt == null } ?: return
+            if (record.snapshot == null && record.cancelRequested && state !in TERMINAL) cancel = record.control
             record.snapshot = operation
-            if (state == STREAMING && record.transfer == null && record.method in IMAGE_METHODS) {
+            if (!record.cancelRequested && state == STREAMING && record.transfer == null && record.method in IMAGE_METHODS) {
                 record.transfer = open(record, operation)
             }
             if (state in TERMINAL) {
@@ -132,6 +135,7 @@ class RunnerOperations(
             }
             changed.signalAll()
         }
+        cancel?.cancel(id)
         failed?.let { (transfer, code) -> transfer.sink.fail(code) }
     }
 
@@ -294,8 +298,16 @@ class RunnerOperations(
         discard(record)
     }
 
-    /** Control of the generation [id] was sent in, while it has not ended. */
-    fun control(id: String): RunnerControl? = lock.withLock { records[id]?.takeIf { it.endedAt == null }?.control }
+    /** The first snapshot confirms the runner can find the operation by id. */
+    fun requestCancellation(id: String) {
+        val control =
+            lock.withLock {
+                val record = records[id]?.takeIf { it.endedAt == null } ?: return
+                record.cancelRequested = true
+                record.control.takeIf { record.snapshot != null }
+            }
+        control?.cancel(id)
+    }
 
     private fun open(
         record: Record,

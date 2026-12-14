@@ -63,6 +63,7 @@ private const val MAX_IDENTITY_WORKS = 500
 
 /** States in which an operation still runs in the runner. */
 private val ACTIVE_STATES = setOf("RUNNING", "STREAMING")
+private val ACTIVE_IDENTITY_STATES = setOf("RUNNING", "WAITING_FOR_HUMAN")
 
 /**
  * Decodes the stable SDK/wire envelope only; source-specific metadata is never interpreted. The
@@ -559,17 +560,19 @@ class RuntimeSourceAdapter(
         if (mode !in SourceDescriptor.UPSTREAM_IDENTITY_MODES) throw SourceFailure("UNSUPPORTED_CAPABILITY")
         val online = mode == "online"
         val timeout = if (online) BACKGROUND_IDENTITY_TIMEOUT else interactiveTimeout
-        client.submit(
-            operationId,
-            sourceId,
-            requiredRevision(sourceId),
-            "upstream-identity",
-            JsonValues.element(input),
-            if (online) RunnerWait.BACKGROUND else RunnerWait.INTERACTIVE,
-            timeout,
-        )
-        val operation = client.await(operationId, timeout + WAIT_GRACE) { it.state() !in setOf("RUNNING", "WAITING_FOR_HUMAN") }
-        if (operation == null || operation.state() in setOf("RUNNING", "WAITING_FOR_HUMAN")) {
+        val operation =
+            client.submitAndAwait(operationId, timeout + WAIT_GRACE, { it.state() !in ACTIVE_IDENTITY_STATES }) {
+                client.submit(
+                    operationId,
+                    sourceId,
+                    requiredRevision(sourceId),
+                    "upstream-identity",
+                    JsonValues.element(input),
+                    if (online) RunnerWait.BACKGROUND else RunnerWait.INTERACTIVE,
+                    timeout,
+                )
+            }
+        if (operation == null || operation.state() in ACTIVE_IDENTITY_STATES) {
             runCatching { client.cancel(operationId) }
             throw SourceFailure("TIMEOUT", true)
         }
@@ -621,16 +624,18 @@ class RuntimeSourceAdapter(
         val id = operationId
         // One deadline for an interactive call: the runner bounds the operation (including a queued
         // challenge resolution) and the backend stops waiting at the same time.
-        client.submit(
-            id,
-            sourceId,
-            sourceRevision ?: throw SourceFailure("SOURCE_UNAVAILABLE"),
-            method,
-            JsonValues.element(input),
-            RunnerWait.INTERACTIVE,
-            interactiveTimeout,
-        )
-        val operation = client.await(id, interactiveTimeout + WAIT_GRACE) { it.state() !in ACTIVE_STATES }
+        val operation =
+            client.submitAndAwait(id, interactiveTimeout + WAIT_GRACE, { it.state() !in ACTIVE_STATES }) {
+                client.submit(
+                    id,
+                    sourceId,
+                    sourceRevision ?: throw SourceFailure("SOURCE_UNAVAILABLE"),
+                    method,
+                    JsonValues.element(input),
+                    RunnerWait.INTERACTIVE,
+                    interactiveTimeout,
+                )
+            }
         if (operation == null || operation.state() in ACTIVE_STATES) {
             runCatching { client.cancel(id) }
             throw SourceFailure("TIMEOUT", true, operation?.let(::work))

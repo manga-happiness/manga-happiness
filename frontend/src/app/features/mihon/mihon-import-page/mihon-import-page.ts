@@ -108,13 +108,14 @@ export class MihonImportPage {
     if (accepted) await this.imports.confirm();
   }
 
-  protected async discard() {
-    const reported = this.imports.step() === 'report';
+  protected async discard(analysisOnly = false) {
+    const sessionId = this.imports.session()?.id;
+    const reported = !analysisOnly && this.imports.step() === 'report';
     const accepted =
       reported ||
       (await this.confirmation.ask(
         {
-          header: 'mihon.discard.title',
+          header: analysisOnly ? 'mihon.converting.cancel' : 'mihon.discard.title',
           message: 'mihon.discard.message',
           accept: 'mihon.discard.accept',
           reject: 'mihon.cancel',
@@ -123,6 +124,6 @@ export class MihonImportPage {
         this.destroyRef,
       ));
 
-    if (accepted) await this.imports.discard();
+    if (accepted && this.imports.session()?.id === sessionId) await this.imports.discard(analysisOnly);
   }
 }

@@ -12,7 +12,7 @@ import app.mangahappiness.domain.models.catalog.MangaIdentity
 import app.mangahappiness.domain.models.catalog.MangaPage
 import app.mangahappiness.domain.models.source.session.SourceSession
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.CompletionException
+import java.util.concurrent.ExecutionException
 
 /** Entry-owned references require no unbounded auxiliary identity index. */
 class MemoryTransientCatalog(
@@ -40,6 +40,8 @@ class MemoryTransientCatalog(
     ) {
         val result = CompletableFuture<Any>()
     }
+
+    private class InterruptedLoad : RuntimeException()
 
     private val lock = Any()
     private val entries = LinkedHashMap<Key, Entry>(16, 0.75f, true)
@@ -139,6 +141,24 @@ class MemoryTransientCatalog(
         settled: () -> String = { key.context },
         publish: (Any) -> Unit = {},
     ): Any {
+        while (true) {
+            if (Thread.currentThread().isInterrupted) throw SourceFailure("CANCELLED")
+            try {
+                return resolveOnce(key, force, load, variant, settled, publish)
+            } catch (_: InterruptedLoad) {
+                // The caller that owned the shared load stopped waiting. The remaining callers can load it.
+            }
+        }
+    }
+
+    private fun resolveOnce(
+        key: Key,
+        force: Boolean,
+        load: () -> Any,
+        variant: String,
+        settled: () -> String,
+        publish: (Any) -> Unit,
+    ): Any {
         val work: Pending
         val owner: Boolean
         synchronized(lock) {
@@ -162,11 +182,15 @@ class MemoryTransientCatalog(
         }
         if (!owner) {
             return try {
-                work.result.join()
-            } catch (error: CompletionException) {
+                work.result.get()
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw SourceFailure("CANCELLED")
+            } catch (error: ExecutionException) {
                 throw error.cause ?: error
             }
         }
+        var failure: Throwable? = null
         try {
             val value = load()
             val stored = key.copy(context = settled())
@@ -191,12 +215,13 @@ class MemoryTransientCatalog(
             }
             return value
         } catch (error: Throwable) {
-            work.result.completeExceptionally(error)
+            failure = if (Thread.currentThread().isInterrupted) InterruptedLoad() else error
             throw error
         } finally {
             synchronized(lock) {
                 if (pending[key] === work) pending.remove(key)
                 active.remove(work)
+                failure?.let(work.result::completeExceptionally)
             }
         }
     }
