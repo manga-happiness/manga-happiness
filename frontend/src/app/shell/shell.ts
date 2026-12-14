@@ -43,6 +43,8 @@ import { SourceAvailability } from '../core/source-availability/source-availabil
 import { UiNumber } from '../shared/presentation/ui-number.js';
 import { ConfirmDialog } from '../shared/ui/confirm-dialog/confirm-dialog.js';
 
+declare const MANGA_BUILD_VERSION: string | undefined;
+
 /**
  * Application shell: navigation filtered by the signed-in role, the current user with access to
  * the account, the preferences and sign-out, connection state and the routed workspace. Signed out (login and
@@ -86,6 +88,7 @@ export class Shell {
   private readonly moreDialog = viewChild<ElementRef<HTMLDialogElement>>('moreDialog');
   private readonly moreVisible = signal(false);
   protected readonly auth = inject(AuthSession);
+  protected readonly buildVersion = typeof MANGA_BUILD_VERSION === 'string' ? MANGA_BUILD_VERSION : 'dev';
   protected readonly language = inject(Language);
   protected readonly runtime = inject(RuntimeStatus);
   protected readonly sources = inject(SourceAvailability);
