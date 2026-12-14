@@ -47,7 +47,9 @@ COPY backend ./backend
 COPY LICENSE THIRD_PARTY_NOTICES.md ./
 COPY LICENSES ./LICENSES
 COPY --from=frontend /app/frontend/dist/browser ./backend/server/src/main/resources/static
-RUN chmod +x gradlew && ./gradlew --no-daemon :backend:server:executable
+# Keep downloaded artifacts and repository metadata when source or frontend assets change.
+RUN --mount=type=cache,id=manga-gradle-modules,target=/root/.gradle/caches/modules-2,sharing=locked \
+    chmod +x gradlew && ./gradlew --no-daemon :backend:server:executable
 
 FROM node:26.13.0-bookworm-slim AS node
 

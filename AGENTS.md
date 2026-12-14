@@ -751,8 +751,10 @@ Gradle through `setup-gradle` with the basic provider) are keyed by the versions
 that define them and saved with `if: always()`; a newer push cancels the run in
 progress and the backend jobs keep their test reports when they fail.
 `.github/workflows/docker-publish.yml` builds the application image on native amd64 and
-arm64 runners and runs `infra/image-checks.sh` on it before publishing. A push reaches it
-only through the `image` job of `checks.yml` (`workflow_call`), which needs every other job
+arm64 runners and runs `infra/image-checks.sh` on it before publishing. It caches Gradle
+downloads per architecture, separately from the image layers, so changes to the backend
+or bundled frontend can reuse Maven artifacts. A push reaches it only through the
+`image` job of `checks.yml` (`workflow_call`), which needs every other job
 of that run, so nothing is published from a commit whose checks failed and re-running a
 failed job publishes afterwards: a push to `master` publishes
 `ghcr.io/manga-happiness/manga-happiness:edge` and `:sha-<short>`, a `vX.Y.Z` tag publishes
