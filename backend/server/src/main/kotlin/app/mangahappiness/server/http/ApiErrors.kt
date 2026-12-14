@@ -14,6 +14,7 @@ import app.mangahappiness.domain.models.library.LibraryRuleViolation
 import app.mangahappiness.domain.models.reader.ReaderRuleViolation
 import app.mangahappiness.domain.models.user.UserRuleViolation
 import app.mangahappiness.domain.models.webhook.WebhookRuleViolation
+import app.mangahappiness.domain.services.SourceLifecycleBusinessService
 import app.mangahappiness.domain.services.UserAdministrationBusinessService
 import app.mangahappiness.server.routes.backups.backupErrors
 import app.mangahappiness.server.routes.images.realTimeConversionErrors
@@ -123,6 +124,7 @@ object ApiErrors {
                 when {
                     error.code.endsWith("NOT_FOUND") -> HttpStatusCode.NotFound
                     error.code == "INVALID_ARGUMENT" -> HttpStatusCode.BadRequest
+                    error.code == SourceLifecycleBusinessService.SOURCE_NEEDS_NEWER_APP -> HttpStatusCode.UnprocessableEntity
                     error.code.startsWith("UNSUPPORTED_") || error.code.contains("INCOMPATIBLE") -> HttpStatusCode.UnprocessableEntity
                     else -> HttpStatusCode.Conflict
                 }

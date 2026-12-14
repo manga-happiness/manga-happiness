@@ -41,11 +41,26 @@ class SourceManagementApiTest {
         val root = Path.of(System.getProperty("manga.project.root"))
         val control = directory.resolve("control.json")
 
-        fun publish(version: String) =
-            Files.writeString(
-                control,
-                """{"sources":[{"id":"test.package","version":"$version"},{"id":"second.source","version":"1.0.0"},{"id":"bad.source","version":"1.0.0","manifestVersion":2}]}""",
-            )
+        fun publish(
+            version: String,
+            minimumSdk: String? = null,
+        ) = Files.writeString(
+            control,
+            requestJson(
+                mapOf(
+                    "sources" to
+                        listOf<Map<String, Any>>(
+                            buildMap {
+                                put("id", "test.package")
+                                put("version", version)
+                                if (minimumSdk != null) put("minimumSdk", minimumSdk)
+                            },
+                            mapOf("id" to "second.source", "version" to "1.0.0", "minimumSdk" to "1.1.0"),
+                            mapOf("id" to "bad.source", "version" to "1.0.0", "manifestVersion" to 2),
+                        ),
+                ),
+            ),
+        )
         publish("1.0.0")
         val process =
             ProcessBuilder(
@@ -230,6 +245,18 @@ class SourceManagementApiTest {
                             422,
                             response("/source-installations", "POST", requestOffer(offer(a, "bad.source"), "incompatible")).statusCode(),
                         )
+                        publish("1.0.0", "999.0.0")
+                        call("/source-repositories/$a/refresh", "POST")
+                        val incompatible = offer(a, "test.package")
+                        assertFalse(incompatible.path("compatible").asBoolean())
+                        assertEquals("SOURCE_NEEDS_NEWER_APP", incompatible.path("compatibilityError").asString())
+                        val rejectedInstall =
+                            response("/source-installations", "POST", requestOffer(incompatible, "needs-newer-sdk"))
+                        assertEquals(422, rejectedInstall.statusCode())
+                        assertEquals("SOURCE_NEEDS_NEWER_APP", json.readTree(rejectedInstall.body()).path("code").asString())
+                        assertEquals(0, call("/source-installations").size())
+                        publish("1.0.0")
+                        call("/source-repositories/$a/refresh", "POST")
                         val first = offer(a, "test.package")
                         runner("stop")
                         call("/source-installations", "POST", requestOffer(first, "install-first"))
@@ -323,6 +350,22 @@ class SourceManagementApiTest {
                                 sourceRevision = revision,
                             ),
                         )
+                        publish("1.2.0", "999.0.0")
+                        call("/source-repositories/$a/refresh", "POST")
+
+                        fun currentInstallation() = call("/source-installations").first { it.path("sourceId").asString() == "test.package" }
+                        val incompatibleUpdate = currentInstallation().path("updates").path(0)
+                        assertFalse(incompatibleUpdate.path("compatible").asBoolean())
+                        assertEquals("SOURCE_NEEDS_NEWER_APP", incompatibleUpdate.path("compatibilityError").asString())
+                        val rejectedUpdate =
+                            response(
+                                "/source-installations/test.package/update",
+                                "POST",
+                                requestOffer(incompatibleUpdate, "update-needs-newer-sdk") + ("expectedRevision" to revision),
+                            )
+                        assertEquals(422, rejectedUpdate.statusCode())
+                        assertEquals("SOURCE_NEEDS_NEWER_APP", json.readTree(rejectedUpdate.body()).path("code").asString())
+                        assertEquals(revision, currentInstallation().path("revision").asString())
                         publish("1.1.0")
                         call("/source-repositories/$a/refresh", "POST")
                         val update = offer(a, "test.package")

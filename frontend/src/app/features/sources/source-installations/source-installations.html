@@ -157,17 +157,21 @@
             }
             <div class="ml-auto flex flex-wrap justify-end gap-2">
               @for (offer of admin() ? installation.updates : []; track offer.id) {
-                <button
-                  type="button"
-                  class="button primary"
-                  [disabled]="busy() || availability.sourceBlocked(installation.sourceId) || !offer.compatible"
-                  (click)="update(installation, offer)"
-                >
-                  {{
-                    (offer.version === installation.version ? 'sourceManager.reinstallVersion' : 'sourceManager.updateVersion')
-                      | translate: { version: offer.version }
-                  }}
-                </button>
+                @if (offer.compatibilityError === 'SOURCE_NEEDS_NEWER_APP') {
+                  <p class="notice error">{{ code(offer.compatibilityError) | translate }}</p>
+                } @else {
+                  <button
+                    type="button"
+                    class="button primary"
+                    [disabled]="busy() || availability.sourceBlocked(installation.sourceId) || !offer.compatible"
+                    (click)="update(installation, offer)"
+                  >
+                    {{
+                      (offer.version === installation.version ? 'sourceManager.reinstallVersion' : 'sourceManager.updateVersion')
+                        | translate: { version: offer.version }
+                    }}
+                  </button>
+                }
               }
               @if (admin() && installation.originKind === 'REPOSITORY') {
                 @let unavailable = reinstallUnavailable(installation);

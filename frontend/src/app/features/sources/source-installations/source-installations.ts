@@ -276,6 +276,10 @@ export class SourceInstallations {
       return 'sourceManager.forceReinstallUnavailable';
     }
 
+    if (installation.reinstallOffer.compatibilityError === 'SOURCE_NEEDS_NEWER_APP') {
+      return this.code(installation.reinstallOffer.compatibilityError);
+    }
+
     return installation.reinstallOffer.compatible ? null : 'sourceManager.forceReinstallIncompatible';
   }
 

@@ -1,6 +1,7 @@
 package app.mangahappiness.domain.services
 
 import app.mangahappiness.domain.models.source.AvailableSource
+import app.mangahappiness.domain.models.source.SourceCodeVersion
 import app.mangahappiness.domain.models.source.lifecycle.SourceInstallation
 import app.mangahappiness.domain.models.source.lifecycle.SourceLifecycleOperation
 import app.mangahappiness.domain.models.source.lifecycle.SourceOperationPhase
@@ -8,6 +9,25 @@ import app.mangahappiness.domain.models.source.lifecycle.SourceUpdateRejection
 import app.mangahappiness.domain.models.source.repository.SourceRepository
 
 object SourceLifecycleBusinessService {
+    const val SOURCE_NEEDS_NEWER_APP = "SOURCE_NEEDS_NEWER_APP"
+
+    fun supportsSdk(
+        minimumSdk: String?,
+        activeSdk: String?,
+    ): Boolean =
+        minimumSdk == null ||
+            (activeSdk != null && SourceCodeVersion.isValid(activeSdk) && !SourceCodeVersion.isNewer(minimumSdk, activeSdk))
+
+    fun compatibilityError(
+        source: AvailableSource,
+        activeSdk: String?,
+    ): String? =
+        when {
+            !source.compatible -> source.compatibilityError ?: "INCOMPATIBLE_SOURCE"
+            !supportsSdk(source.descriptor.minimumSdk, activeSdk) -> SOURCE_NEEDS_NEWER_APP
+            else -> null
+        }
+
     /**
      * Offers a newer version. The installed version comparison is repeated here because cached offers may predate the
      * installation.

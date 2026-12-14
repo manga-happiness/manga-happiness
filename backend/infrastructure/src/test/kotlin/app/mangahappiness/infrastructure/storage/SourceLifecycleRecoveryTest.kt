@@ -45,6 +45,34 @@ class SourceLifecycleRecoveryTest {
         )
 
     @Test
+    fun `an SDK downgrade while an update waits preserves the installed source`() {
+        val database = PersistenceFixture(directory.resolve("sdk-downgrade.sqlite"))
+        database.installFixtureSource()
+        val storage = SourceRepositories(database)
+        val repository = storage.registerRepository(SourceRepository("repo", "https://example.test/index.json", 1))
+        val installed = storage.installation("source")!!
+        storage.replaceInstallation(
+            installed.copy(repositoryId = repository.id, originUrl = repository.url, originKind = SourceOriginKind.REPOSITORY),
+            installed.revision,
+        )
+        val refresh = storage.beginRefresh(repository.id, 2)!!
+        val target = source().let { it.copy(descriptor = it.descriptor.copy(minimumSdk = "1.1.0")) }
+        storage.completeRefresh(repository.id, refresh.queryRevision, listOf(target), 3)
+        val offer = storage.offers().single()
+        val runtime = ControlledPackages(installed.source)
+        var sdk = "1.1.0"
+        val lifecycle =
+            SourceLifecycleService(storage, storage, runtime, BusinessRepositories(database), ControlledPackageStore, activeSdk = { sdk })
+        lifecycle.update("source", installed.revision, offer.id, offer.catalogRevision, "update")
+        sdk = "1.0.0"
+        lifecycle.reconcile()
+        assertEquals(SourceOperationPhase.FAILED, lifecycle.operation("update").phase)
+        assertEquals("SOURCE_NEEDS_NEWER_APP", lifecycle.operation("update").errorCode)
+        assertEquals(installed.revision, storage.installation("source")!!.revision)
+        assertEquals(0, runtime.activations)
+    }
+
+    @Test
     fun `restart after durable intent and lost activation response confirms effective version before releasing gate`() {
         val path = directory.resolve("business.sqlite")
         val database = PersistenceFixture(path)

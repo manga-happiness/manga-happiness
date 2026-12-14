@@ -66,6 +66,9 @@ class RunnerConnection internal constructor(
     @Volatile var runnerVersion: String? = null
         private set
 
+    @Volatile var sdkVersion: String? = null
+        private set
+
     /** Startup time of this generation (epoch milliseconds). */
     val startedAt: Long = clock()
 
@@ -278,6 +281,7 @@ class RunnerConnection internal constructor(
     private fun hello(header: JsonObject) {
         if (level != null) return
         runnerVersion = (header["version"] as? JsonPrimitive)?.content
+        sdkVersion = (header["sdkVersion"] as? JsonPrimitive)?.content
         val offered = (header["contract"] as JsonArray).map { (it as JsonPrimitive).content }.toSet()
         val agreed = contract.levels.filter { it in offered }.maxByOrNull(::version)
         if (agreed == null) {

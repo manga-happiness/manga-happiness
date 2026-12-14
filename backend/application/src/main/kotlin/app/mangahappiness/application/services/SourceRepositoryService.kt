@@ -13,6 +13,7 @@ import app.mangahappiness.domain.models.source.AvailableSource
 import app.mangahappiness.domain.models.source.SourceCodeVersion
 import app.mangahappiness.domain.models.source.repository.RepositoryOffer
 import app.mangahappiness.domain.models.source.repository.SourceRepository
+import app.mangahappiness.domain.services.SourceLifecycleBusinessService
 import java.util.UUID
 
 /** Repository configuration never installs sources or acquires a manga session. */
@@ -24,6 +25,7 @@ class SourceRepositoryService(
     private val now: () -> Long = System::currentTimeMillis,
     private val nextId: () -> String = { UUID.randomUUID().toString() },
     private val changes: SourceManagementChanges = SourceManagementChanges {},
+    private val activeSdk: () -> String? = { null },
 ) {
     fun test(
         url: String,
@@ -100,11 +102,26 @@ class SourceRepositoryService(
     fun preview(
         url: String,
         headers: List<RepositoryHeader>,
-    ): List<AvailableSource> = distribution.index(url, distribution.validateHeaders(headers)).catalog.sources
+    ): List<AvailableSource> {
+        val sdk = activeSdk()
+        return distribution
+            .index(url, distribution.validateHeaders(headers))
+            .catalog.sources
+            .map { withCompatibility(it, sdk) }
+    }
 
     fun offers(repositoryId: String? = null): List<RepositoryOffer> {
         if (repositoryId != null) repository(repositoryId)
-        return catalog.offers(repositoryId)
+        val sdk = activeSdk()
+        return catalog.offers(repositoryId).map { offer -> offer.copy(source = withCompatibility(offer.source, sdk)) }
+    }
+
+    private fun withCompatibility(
+        source: AvailableSource,
+        sdk: String?,
+    ): AvailableSource {
+        val error = SourceLifecycleBusinessService.compatibilityError(source, sdk)
+        return if (error == null) source else source.copy(compatible = false, compatibilityError = error)
     }
 
     @Synchronized

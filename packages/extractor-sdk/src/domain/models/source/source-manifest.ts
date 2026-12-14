@@ -4,6 +4,8 @@ import type { SourceCapabilities } from './source-capabilities.js';
 export interface SourceManifest {
   nsfw?: boolean;
   manifestVersion: number;
+  /** Earliest host SDK version the source supports, without a pre-release suffix. */
+  minimumSdk?: string;
   entrypoint: string;
   id: SourceId;
   name: string;

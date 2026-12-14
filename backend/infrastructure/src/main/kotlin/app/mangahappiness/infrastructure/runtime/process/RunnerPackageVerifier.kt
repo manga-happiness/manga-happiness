@@ -1,6 +1,7 @@
 package app.mangahappiness.infrastructure.runtime.process
 
 import app.mangahappiness.application.SourceFailure
+import app.mangahappiness.domain.services.SourceLifecycleBusinessService
 import app.mangahappiness.infrastructure.runtime.channel.ProcessLogWriter
 import app.mangahappiness.infrastructure.runtime.channel.ProcessRole
 import app.mangahappiness.infrastructure.runtime.channel.ProcessStderrDrain
@@ -40,6 +41,12 @@ class RunnerPackageVerifier(
         require(HASH.matches(hash)) { "Invalid package hash" }
         val start = launches.next()
         val launch = start.launch
+        val minimumSdk = (manifest["minimumSdk"] as? JsonPrimitive)?.content
+        if (minimumSdk != null &&
+            launch.bundledSdkVersion()?.let { !SourceLifecycleBusinessService.supportsSdk(minimumSdk, it) } == true
+        ) {
+            return RunnerVerification.Rejected(SourceLifecycleBusinessService.SOURCE_NEEDS_NEWER_APP)
+        }
         val process =
             try {
                 Files.createDirectories(runtimeDirectory)

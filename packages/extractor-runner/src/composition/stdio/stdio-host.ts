@@ -40,6 +40,7 @@ export class StdioHost {
       input: Readable;
       output: ProtocolOutput;
       version: string;
+      sdkVersion?: string;
       runner: Omit<RunnerOptions, 'events' | 'images' | 'workers' | 'packagesRoot'>;
       /** Creates the generation's runner; tests replace it. */
       create?: (options: RunnerOptions) => Runner;
@@ -57,6 +58,7 @@ export class StdioHost {
       version: this.options.version,
       contract: [...CONTRACT_LEVELS],
       manifestVersions: [...sourceContractSupport.manifestVersions],
+      ...(this.options.sdkVersion ? { sdkVersion: this.options.sdkVersion } : {}),
     });
   }
 

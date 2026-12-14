@@ -120,6 +120,7 @@ class DownloadModule(
                 sources.service::invalidateSource,
                 writers = { sourceId -> coordinator.writers(sourceId) + processing.writers(sourceId) },
                 changes = sources.changes,
+                activeSdk = sources.supervisor::sdkVersion,
                 cleanup = chapterProcessor,
                 cancelWork = { job ->
                     val operations = listOfNotNull(job.operationId) + stores.queue.pages(job.id).mapNotNull { it.operationId }

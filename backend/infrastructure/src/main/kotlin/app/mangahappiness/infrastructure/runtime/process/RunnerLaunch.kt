@@ -1,9 +1,12 @@
 package app.mangahappiness.infrastructure.runtime.process
 
+import app.mangahappiness.domain.models.source.SourceCodeVersion
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 
 /**
@@ -17,6 +20,7 @@ class RunnerLaunch(
     command: List<String>,
     /** True when the command came from `MANGA_RUNNER_COMMAND` instead of the bundled launcher. */
     val development: Boolean,
+    private val sdkManifest: Path? = null,
 ) : RunnerLaunchSource {
     val command: List<String> = command.toList()
 
@@ -29,6 +33,17 @@ class RunnerLaunch(
     fun with(arguments: List<String>): List<String> = command + arguments
 
     override fun next(): RunnerStart = RunnerStart(this)
+
+    /** The SDK bundled with older releases, which do not report a version in hello. */
+    fun bundledSdkVersion(): String? =
+        sdkManifest?.let { path ->
+            runCatching {
+                Files.newInputStream(path, NOFOLLOW_LINKS).use { input ->
+                    val manifest = Json.parseToJsonElement(input.readNBytes(4096).decodeToString()) as JsonObject
+                    (manifest["version"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf(SourceCodeVersion::isValid)
+                }
+            }.getOrNull()
+        }
 
     override fun toString(): String = "RunnerLaunch(development=$development)"
 
@@ -44,9 +59,15 @@ class RunnerLaunch(
 
         /** The launcher and Node of the application image, followed by the runner entry point. */
         private val PRODUCTION_PREFIX = listOf("/usr/local/bin/manga-runner-launcher", "/usr/bin/node")
+        private const val SDK_MANIFEST = "node_modules/@manga-happiness/extractor-sdk/package.json"
 
         /** Bundled runner behind the setuid launcher of the application image. */
-        val PRODUCTION = RunnerLaunch(PRODUCTION_PREFIX + "/opt/manga/runner/dist/composition/main.js", development = false)
+        val PRODUCTION =
+            RunnerLaunch(
+                PRODUCTION_PREFIX + "/opt/manga/runner/dist/composition/main.js",
+                development = false,
+                sdkManifest = Path.of("/opt/manga/runner").resolve(SDK_MANIFEST),
+            )
 
         /** The runner of a stored release whose files are under [directory], through the same launcher and Node. */
         fun release(directory: Path): RunnerLaunch =
@@ -58,6 +79,7 @@ class RunnerLaunch(
                         .normalize()
                         .toString(),
                 development = false,
+                sdkManifest = directory.resolve("runner").resolve(SDK_MANIFEST),
             )
 
         /**

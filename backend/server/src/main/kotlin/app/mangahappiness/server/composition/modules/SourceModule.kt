@@ -244,6 +244,7 @@ class SourceModule(
                         ?.version
                 },
                 changes = changes,
+                activeSdk = supervisor::sdkVersion,
             ),
         )
 

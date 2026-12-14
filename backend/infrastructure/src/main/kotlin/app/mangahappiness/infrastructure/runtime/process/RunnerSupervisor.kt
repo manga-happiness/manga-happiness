@@ -86,6 +86,7 @@ class RunnerSupervisor(
     private var failures = 0
     private var backoffUntil = 0L
     private var lastFailure: String? = null
+    private var activeSdkVersion: String? = null
     private var idleSince = 0L
     private var workersSent = 0
     private var userAgentSent: String? = null
@@ -118,6 +119,9 @@ class RunnerSupervisor(
 
     /** The running generation without starting one. */
     fun current(): RunnerConnection? = lock.withLock { current?.takeIf { state == RunnerSupervisorState.READY && it.isOpen } }
+
+    /** SDK of the last ready generation, including when it is stopped for idleness. */
+    fun sdkVersion(): String? = lock.withLock { activeSdkVersion }
 
     /**
      * The ready generation, starting the runner when it is stopped and waiting for its handshake.
@@ -372,7 +376,13 @@ class RunnerSupervisor(
         val connection =
             try {
                 Files.createDirectories(runtimeDirectory)
-                val environment = RunnerEnvironment.build(runtimeDirectory, start.launch.development, host, start = start.environment)
+                val environment =
+                    RunnerEnvironment.build(
+                        runtimeDirectory,
+                        start.launch.development,
+                        host,
+                        start = start.environment + (RunnerEnvironment.REPORT_SDK_VERSION to "1"),
+                    )
                 val process = launcher.start(start.launch.command, environment, runtimeDirectory)
                 RunnerConnection(
                     generation,
@@ -418,6 +428,7 @@ class RunnerSupervisor(
             if (current !== connection || !connection.isOpen) return
             state = RunnerSupervisorState.READY
             lastFailure = null
+            activeSdkVersion = connection.sdkVersion
             idleSince = clock()
             workersSent = config.effectiveWorkers(availableProcessors())
             userAgentSent = agent

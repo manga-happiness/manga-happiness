@@ -16,6 +16,7 @@ const makeOffer = (version, id = packageManifest.id, manifestVersion, privateOri
     ...(metadata.name ? { name: metadata.name } : {}),
     ...(metadata.language ? { language: metadata.language } : {}),
     ...(metadata.nsfw !== undefined ? { nsfw: metadata.nsfw } : {}),
+    ...(metadata.minimumSdk !== undefined ? { minimumSdk: metadata.minimumSdk } : {}),
     capabilities: { ...packageManifest.capabilities, ...metadata.capabilities },
     upstream: {
       repository: 'https://example.test/upstream',

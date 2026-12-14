@@ -35,6 +35,7 @@ internal object InstalledManifest {
             upstreamSourceId = upstream,
             upstreamIdentity = identity,
             acceptedUpstreamSourceIds = accepted(manifest.path(ACCEPTED), manifest is JsonObject && ACCEPTED in manifest, upstream),
+            minimumSdk = manifest.path("minimumSdk")?.let { text(manifest, "minimumSdk") },
         )
     }
 

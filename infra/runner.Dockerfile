@@ -27,7 +27,7 @@ RUN npm install --global npm@12.2.2 && npm ci \
 
 FROM node:26.13.0-bookworm-slim
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/manga/ms-playwright \
-    MANGA_RUNTIME_DIRECTORY=/var/lib/manga-runtime MANGA_PACKAGES_ROOT=/packages
+    MANGA_RUNTIME_DIRECTORY=/var/lib/manga-runtime MANGA_PACKAGES_ROOT=/packages MANGA_REPORT_SDK_VERSION=1
 COPY --from=build /opt/manga /opt/manga
 RUN cd /opt/manga && node node_modules/playwright/cli.js install --with-deps chromium \
     && apt-get update && apt-get install -y --no-install-recommends xvfb x11vnc fonts-liberation fonts-noto-color-emoji \

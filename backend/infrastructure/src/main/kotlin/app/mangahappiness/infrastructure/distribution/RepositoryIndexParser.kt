@@ -128,6 +128,8 @@ class RepositoryIndexParser {
         if (!SOURCE_ID.matches(id) || id == "unknown") invalidManifest()
         val version = manifest.text("version")
         if (!SourceCodeVersion.isValid(version)) invalidManifest()
+        val minimumSdk = if ("minimumSdk" in manifest) manifest.text("minimumSdk") else null
+        if (minimumSdk != null && (!SourceCodeVersion.isValid(minimumSdk) || '-' in minimumSdk.substringBefore('+'))) invalidManifest()
         val entrypoint = manifest.text("entrypoint")
         if (!(entrypoint.endsWith(".js") || entrypoint.endsWith(".mjs")) || !isPackagePath(entrypoint)) {
             invalidManifest()
@@ -162,6 +164,7 @@ class RepositoryIndexParser {
             upstreamSourceId = upstreamSourceId,
             upstreamIdentity = identity?.asText(),
             acceptedUpstreamSourceIds = accepted,
+            minimumSdk = minimumSdk,
         )
     }
 

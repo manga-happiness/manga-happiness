@@ -10,6 +10,7 @@ import app.mangahappiness.domain.models.source.lifecycle.PackageEffectStep
 import app.mangahappiness.domain.models.source.lifecycle.RuntimePackageEffect
 import app.mangahappiness.domain.models.source.lifecycle.RuntimeSourceInstallation
 import app.mangahappiness.domain.models.source.lifecycle.SourceRevisionUsage
+import app.mangahappiness.domain.services.SourceLifecycleBusinessService
 import app.mangahappiness.infrastructure.distribution.FileSourcePackageStore
 import app.mangahappiness.infrastructure.json.JsonValues
 import app.mangahappiness.infrastructure.runtime.client.RunnerRevision
@@ -135,6 +136,18 @@ class RuntimeSourcePackageAdapter(
                             hash,
                             null,
                             "SOURCE_NOT_PREPARED",
+                        )
+                    }
+
+                    !SourceLifecycleBusinessService.supportsSdk(installation.descriptor.minimumSdk, supervisor?.sdkVersion()) -> {
+                        effect(
+                            operationId,
+                            sourceId,
+                            PackageEffectStep.ACTIVATE,
+                            PackageEffectState.FAILED,
+                            hash,
+                            null,
+                            SourceLifecycleBusinessService.SOURCE_NEEDS_NEWER_APP,
                         )
                     }
 

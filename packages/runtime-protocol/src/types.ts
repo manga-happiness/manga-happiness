@@ -181,6 +181,7 @@ export interface SolverSettings {
 }
 export interface PackageManifest {
   manifestVersion: number;
+  minimumSdk?: string;
   nsfw?: boolean;
   entrypoint: string;
   id: string;
@@ -302,7 +303,7 @@ export type RunnerDownMessage =
 
 /** Every JSON frame header the runner writes to the backend. */
 export type RunnerUpMessage =
-  | { t: 'hello'; role: 'runner'; version: string; contract: ContractLevel[]; manifestVersions: number[] }
+  | { t: 'hello'; role: 'runner'; version: string; contract: ContractLevel[]; manifestVersions: number[]; sdkVersion?: string }
   | { t: 'ready' }
   | { t: 'heartbeat'; at: number; rss?: number; operations?: number }
   | { t: 'operation'; operation: OperationSnapshot }

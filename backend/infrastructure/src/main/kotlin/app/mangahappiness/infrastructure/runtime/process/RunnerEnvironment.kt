@@ -23,8 +23,11 @@ object RunnerEnvironment {
     /** Module URL of the image's impit, the network client of sources, set for a downloaded release likewise. */
     const val IMPIT_ENTRY = "MANGA_IMPIT_ENTRY"
 
+    /** Opts in to the SDK version in hello. Older backends validate hello against a closed schema. */
+    const val REPORT_SDK_VERSION = "MANGA_REPORT_SDK_VERSION"
+
     /** Names a [RunnerStart] may add to the environment. */
-    val START_VARIABLES = setOf(PLAYWRIGHT_ENTRY, IMPIT_ENTRY)
+    val START_VARIABLES = setOf(PLAYWRIGHT_ENTRY, IMPIT_ENTRY, REPORT_SDK_VERSION)
 
     private const val DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin"
 
