@@ -90,6 +90,9 @@ jobs:
         run: npm run build:packages
       - name: TypeScript package tests (Windows)
         if: runner.os == 'Windows'
+        # Chromium and child-process test files contend for the small Windows runner.
+        env:
+          VITEST_MAX_WORKERS: '1'
         run: npm run test:packages
       - name: Runner release
         run: npm run runner-release:test

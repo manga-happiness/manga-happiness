@@ -734,7 +734,8 @@ request, in parallel independent jobs that share `.github/actions/setup-project`
 architecture, localization, contracts, `verify:style -- --check-only`),
 `node` (Linux: every workspace
 with `build:workspaces`/`test:workspaces`; Windows: `build:packages`/
-`test:packages`; both run `runner-release:test`), `gradle-linux`
+`test:packages` with one Vitest worker, so Chromium launches do not compete;
+both run `runner-release:test`), `gradle-linux`
 (`toolchains ktlintCheck check build`, then `verify:style -- --kotlin --check-only`
 on the same daemon), `gradle-windows` (`test`), `ui-build` (packages and frontend)
 and `ui` (one job per UI script, using the frontend builds from `ui-build` and the
