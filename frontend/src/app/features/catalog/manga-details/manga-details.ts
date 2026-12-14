@@ -204,10 +204,16 @@ export class MangaDetails {
 
     return this.orderedChapters().filter((chapter) => progress.get(chapter.id)?.state !== 'read');
   });
-  private readonly unreadDownloads = computed(() => {
+  private readonly availableChapters = computed(() => this.orderedChapters().filter((chapter) => chapter.availableAtSource !== false));
+  private readonly availableDownloads = computed(() => {
     const rows = this.rowStates();
 
-    return this.unreadInReadingOrder().filter((chapter) => !rows.get(chapter.id)?.state && chapter.availableAtSource !== false);
+    return this.availableChapters().filter((chapter) => !rows.get(chapter.id)?.state);
+  });
+  private readonly unreadDownloads = computed(() => {
+    const progress = this.progress.chapters();
+
+    return this.availableDownloads().filter((chapter) => progress.get(chapter.id)?.state !== 'read');
   });
   private readonly nextDownloads = computed(() => {
     const id = this.progress.next()?.chapter?.chapterId;
@@ -229,14 +235,18 @@ export class MangaDetails {
     { label: translate('catalog.downloadNextCount', { count: 10 }), count: 10 },
     { label: translate('catalog.downloadNextCount', { count: 25 }), count: 25 },
     { label: translate('catalog.downloadUnread'), count: null },
-  ];
-  protected readonly canDownloadBatch = computed(
-    () => this.canDownload() && this.progressReady() && this.progress.marking().size === 0 && this.unreadDownloads().length > 0,
-  );
+    { label: translate('catalog.downloadAll'), count: 'all' },
+  ] as const;
+  protected readonly canDownloadBatch = computed(() => {
+    if (!this.canDownload()) return false;
+    const rows = this.rowStates();
+
+    return this.availableChapters().some((chapter) => rows.get(chapter.id)?.state?.kind !== 'downloaded');
+  });
   protected readonly downloadMenuItems = computed<MenuItem[]>(() =>
     this.downloadOptions.map(({ label, count }) => ({
       label: String(label()),
-      disabled: !this.canDownloadBatch(),
+      disabled: !this.canDownload() || !this.downloadSelection(count).length,
       command: () => this.downloadBatch(count),
     })),
   );
@@ -481,12 +491,17 @@ export class MangaDetails {
     this.page.set(Math.min(Math.max(1, page), this.pageCount()));
   }
 
-  private downloadBatch(count: number | null) {
-    if (!this.canDownloadBatch()) {
-      return;
-    }
+  private downloadSelection(count: number | null | 'all'): readonly Chapter[] {
+    if (count === 'all') return this.availableDownloads();
+    if (!this.progressReady() || this.progress.marking().size > 0) return [];
 
-    const chapters = count === null ? this.unreadDownloads() : this.nextDownloads().slice(0, count);
+    return count === null ? this.unreadDownloads() : this.nextDownloads().slice(0, count);
+  }
+
+  private downloadBatch(count: number | null | 'all') {
+    if (!this.canDownload()) return;
+
+    const chapters = this.downloadSelection(count);
 
     if (chapters.length) {
       this.download.emit(chapters.map((chapter) => chapter.id));

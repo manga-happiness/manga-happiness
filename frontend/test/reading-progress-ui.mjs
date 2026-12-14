@@ -1066,7 +1066,7 @@ try {
 
     assert.deepEqual(
       downloadLabels.map((label) => label.trim()),
-      ['Próximo capítulo', 'Próximos 5 capítulos', 'Próximos 10 capítulos', 'Próximos 25 capítulos', 'Não lidos'],
+      ['Próximo capítulo', 'Próximos 5 capítulos', 'Próximos 10 capítulos', 'Próximos 25 capítulos', 'Não lidos', 'Todos'],
     );
     await downloadPopup.press('Escape');
     await downloadPopup.waitFor({ state: 'hidden' });
@@ -1094,6 +1094,51 @@ try {
     assert.equal(await chapterThree.getByRole('button', { name: 'Marcar 3 como lido', exact: true }).count(), 1);
     await chooseDownload('Não lidos');
     assert.deepEqual(requested, [['chapter-1'], ['chapter-1', 'chapter-2', 'chapter-3'], ['chapter-3']]);
+    await chapterThree.getByRole('button', { name: 'Marcar 3 como lido', exact: true }).click();
+    await curator.page.getByText('Leitura em dia', { exact: true }).waitFor();
+    const downloadedPattern = '**/api/downloaded-chapters?*';
+    let downloadedNumbers = [1];
+
+    await curator.page.route(downloadedPattern, (route) =>
+      route.fulfill({
+        json: downloadedNumbers.map((number) => ({
+          downloadId: `download-${number}`,
+          listedChapterId: `chapter-${number}`,
+          previousVersion: false,
+        })),
+      }),
+    );
+    const openWithDownloads = async () => {
+      const loaded = curator.page.waitForResponse((response) => new URL(response.url()).pathname === '/api/downloaded-chapters');
+
+      await openWork(curator.page, libraryId);
+      await loaded;
+    };
+
+    await openWithDownloads();
+    await curator.page.getByText('Leitura em dia', { exact: true }).waitFor();
+    await showDownload(2, 'QUEUED');
+    await downloadMenu.click();
+    assert.equal(await downloadPopup.getByRole('menuitem', { name: 'Não lidos', exact: true }).isDisabled(), true);
+    assert.equal(await downloadPopup.getByRole('menuitem', { name: 'Próximo capítulo', exact: true }).isDisabled(), true);
+    await downloadPopup.getByRole('menuitem', { name: 'Todos', exact: true }).click();
+    await until(
+      async () => requested.at(-1),
+      (chapters) => chapters?.join(',') === 'chapter-3',
+      'all downloads the missing read chapter without adding downloaded or queued chapters',
+    );
+    assert.equal(requested.length, 4);
+
+    downloadedNumbers = [1, 2];
+    await openWithDownloads();
+    await showDownload(3, 'QUEUED');
+    await downloadMenu.click();
+    assert.equal(await downloadPopup.getByRole('menuitem', { name: 'Todos', exact: true }).isDisabled(), true);
+
+    downloadedNumbers = [1, 2, 3];
+    await openWithDownloads();
+    await until(() => downloadMenu.isDisabled(), Boolean, 'the download menu is disabled once every chapter is downloaded');
+    await curator.page.unroute(downloadedPattern);
     await curator.page.unroute('**/api/downloads');
     const serverLibrary = caller(await signIn('/auth/login', 'bia', 'bia-password'));
 
@@ -1105,7 +1150,7 @@ try {
 
     const bia = caller(await signIn('/auth/login', 'bia', 'bia-password'));
 
-    for (const number of [1, 2]) {
+    for (const number of [1, 2, 3]) {
       const mark = await bia('/api/me/reading-progress/state', {
         method: 'PUT',
         body: JSON.stringify({ ...WORK, chapterId: `chapter-${number}`, read: false }),

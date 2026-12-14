@@ -14,7 +14,7 @@
         [attr.aria-expanded]="importMenu.overlayVisible"
         (click)="importMenu.toggle($event)"
       >
-        <svg lucideImport class="size-4 shrink-0" aria-hidden="true"></svg>
+        <svg lucideUpload class="size-4 shrink-0" aria-hidden="true"></svg>
       </button>
       <p-popover #importMenu appendTo="body" [ariaLabel]="'library.transfer.import' | translate">
         <nav class="grid min-w-44 gap-1" [attr.aria-label]="'library.transfer.import' | translate">
@@ -37,7 +37,7 @@
           [attr.aria-expanded]="exportMenu.overlayVisible"
           (click)="exportMenu.toggle($event)"
         >
-          <svg lucideShare class="size-4 shrink-0" aria-hidden="true"></svg>
+          <svg lucideDownload class="size-4 shrink-0" aria-hidden="true"></svg>
         </button>
         <p-popover #exportMenu appendTo="body" [ariaLabel]="'library.transfer.export' | translate">
           <nav class="grid min-w-44 gap-1" [attr.aria-label]="'library.transfer.export' | translate">

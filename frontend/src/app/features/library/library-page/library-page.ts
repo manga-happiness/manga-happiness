@@ -1,4 +1,4 @@
-import { LucideImport, LucidePlay, LucideShare } from '@lucide/angular';
+import { LucideDownload, LucidePlay, LucideUpload } from '@lucide/angular';
 import { ButtonDirective } from '@openng/optimus-ui/button';
 import { Popover } from '@openng/optimus-ui/popover';
 import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
@@ -33,9 +33,9 @@ import { LibrarySearchField } from '../library-search-field/library-search-field
   selector: 'app-library-page',
   imports: [
     ButtonDirective,
-    LucideImport,
+    LucideDownload,
     LucidePlay,
-    LucideShare,
+    LucideUpload,
     Popover,
     RouterLink,
     TranslatePipe,

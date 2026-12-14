@@ -6,6 +6,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Fixed
 
+- Library transfer buttons use an upload icon for import and a download icon for export.
 - Mihon imports group migrated and merged works by backup identities and combine their progress. Manual work selection shows covers and links to the source site when available.
 - Mihon review selects an exact title match from the original source's search results when the backup identity cannot be resolved. Pending entries can be analyzed again before confirmation, and the manual picker opens with the original source when it can identify it.
 - Personal Mihon imports review only favorites, carrying over progress from older entries linked by a migration or merge. If the backup identity cannot be resolved, an exact title from the original source can match an existing server library work even if its stored title has changed. The manual picker starts with the original source when known and can search across all sources in the server library.
@@ -19,6 +20,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Added
 
+- The chapter download menu can queue all available chapters that are not already downloaded or queued, even after the work has been read.
 - Curators and administrators can stop an active verification and clear finished verifications from the list.
 - Every verification says why it ended. A new ending, "the site blocks the server", ends a verification at once when the browser sees the site without a challenge while the server's requests stay refused; the source then opens no verification for 20 minutes.
 - First public version: manga discovery through the sources you install, a shared server library, a browser reader, downloads to folders or CBZ, accounts with roles, reading progress, trackers, webhooks, chapter import, the reading API, the OPDS catalog, backups and the `ghcr.io/manga-happiness/manga-happiness` image.

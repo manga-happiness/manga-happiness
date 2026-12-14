@@ -782,6 +782,7 @@
   "catalog.downloadNext": "Próximo capítulo",
   "catalog.downloadNextCount": "Próximos {{count}} capítulos",
   "catalog.downloadUnread": "Não lidos",
+  "catalog.downloadAll": "Todos",
   "catalog.downloadChapter": "Baixar capítulo",
   "catalog.downloadChapterNamed": "Baixar {{name}}",
   "catalog.downloading": "Baixando",
