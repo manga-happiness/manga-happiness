@@ -83,6 +83,17 @@ export class SourceInstallations {
   );
   protected readonly hasDownloadBlockers = computed(() => this.activeOperations().some((operation) => operation.blockers.length > 0));
   protected readonly operationResults = signal<SourceOperation[]>([]);
+  private readonly batchResultsState = signal<readonly { source: string; error: string | null }[]>([]);
+  protected readonly batchResults = this.batchResultsState.asReadonly();
+  protected readonly updateCandidates = computed(() =>
+    this.availability.installations().flatMap((installation) => {
+      if (this.availability.sourceBlocked(installation.sourceId)) return [];
+
+      const offer = installation.updates.find((offer) => offer.compatible && offer.newerThanInstalled);
+
+      return offer ? [{ installation, offer }] : [];
+    }),
+  );
   private seenTerminalIds: Set<string> | undefined;
   protected readonly status = statusLabel;
   protected readonly offerLanguages = computed(() => [...new Set(this.offers().map((offer) => offer.language.toLowerCase()))].sort());
@@ -260,6 +271,34 @@ export class SourceInstallations {
 
   protected update(installed: SourceInstallation, offer: SourceOffer) {
     return this.command(() => this.api.update(installed, offer));
+  }
+
+  protected updateAll() {
+    const candidates = this.updateCandidates();
+
+    if (!this.admin() || !candidates.length) return;
+
+    return this.command(async () => {
+      this.batchResultsState.set([]);
+      const remaining = candidates.values();
+      const submit = async () => {
+        for (const { installation, offer } of remaining) {
+          let failure: string | null = null;
+
+          try {
+            await this.api.update(installation, offer);
+          } catch (error) {
+            failure = errorMessage(error);
+          }
+
+          if (this.destroyRef.destroyed) return;
+
+          this.batchResultsState.update((results) => [...results, { source: installation.name, error: failure }]);
+        }
+      };
+
+      await Promise.all(Array.from({ length: Math.min(candidates.length, 3) }, submit));
+    });
   }
 
   protected cancel(operation: SourceOperation) {

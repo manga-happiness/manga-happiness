@@ -36,9 +36,7 @@ object DownloadAdmissionBusinessService {
                 .filter { it.status in setOf(JobStatus.QUEUED, JobStatus.DOWNLOADING) }
                 .distinctBy { it.sourceId }
                 .associateBy { it.sourceId }
-        val sources = candidates.keys.toList()
-        val offset = sources.indexOf(lastSource) + 1
-        val orderedSources = (sources.drop(offset) + sources.take(offset)).filterNot { it in blockedSources }
+        val orderedSources = rotate(candidates.keys.toList(), lastSource).filterNot { it in blockedSources }
 
         // Reserve slots for chapters with ready pages before admitting fresh metadata work.
         for (sourceId in orderedSources) {
@@ -57,6 +55,74 @@ object DownloadAdmissionBusinessService {
             candidates,
             (limits.maxPages - activePages.size).coerceAtLeast(0),
         )
+    }
+
+    /** Next admissions from the current state, then fair rounds assuming slots eventually free up. */
+    fun presentationOrder(
+        snapshot: QueueSnapshot,
+        limits: DownloadSettings,
+        blockedSources: Set<String>,
+        lastSource: String?,
+        now: Long,
+    ): List<DownloadJob> {
+        val waitingSources =
+            snapshot.jobs
+                .filter { it.status == JobStatus.WAITING_FOR_HUMAN }
+                .map { it.sourceId }
+                .toSet()
+        val blocked = blockedSources + waitingSources
+        val (running, pending) =
+            snapshot.jobs.partition {
+                it.status == JobStatus.PROCESSING ||
+                    (
+                        it.status in setOf(JobStatus.FETCHING_PAGES, JobStatus.DOWNLOADING) &&
+                            it.sourceId !in blocked && it.nextAttemptAt <= now
+                    )
+            }
+        val chapters = pending.filter { it.status == JobStatus.QUEUED }.groupBy { it.sourceId }
+        val candidates = chapters.mapValues { (_, jobs) -> ArrayDeque(jobs) }
+        val ordered = running.toMutableList()
+        var cursor = lastSource
+        plan(snapshot, limits, blocked, lastSource, now)?.let { first ->
+            val active = first.activeSources.toMutableSet()
+            for (source in first.orderedSources) {
+                val job = first.currentChapters[source] ?: first.candidates.getValue(source)
+                if (job.status != JobStatus.QUEUED || !chapterEligible(job, now) ||
+                    !canUseSource(source, active, limits.maxSources)
+                ) {
+                    continue
+                }
+                ordered += job
+                candidates.getValue(source).removeFirst()
+                active += source
+                cursor = source
+            }
+        }
+        val sources = rotate(chapters.keys.toList(), cursor).filterNot { it in blocked }.toMutableList()
+        while (sources.isNotEmpty()) {
+            val turn = sources.iterator()
+            while (turn.hasNext()) {
+                val source = turn.next()
+                val jobs = candidates.getValue(source)
+                val job = jobs.firstOrNull()
+                // The scheduler cannot skip the head of a source's queue during backoff.
+                if (job == null || !chapterEligible(job, now)) {
+                    turn.remove()
+                } else {
+                    ordered += jobs.removeFirst()
+                }
+            }
+        }
+        val placed = ordered.mapTo(hashSetOf()) { it.id }
+        return ordered + pending.filterNot { it.id in placed }
+    }
+
+    private fun rotate(
+        sources: List<String>,
+        lastSource: String?,
+    ): List<String> {
+        val offset = sources.indexOf(lastSource) + 1
+        return sources.drop(offset) + sources.take(offset)
     }
 
     fun canUseSource(

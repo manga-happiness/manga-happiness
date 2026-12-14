@@ -7,6 +7,7 @@ import type {
   EligibleLibraryPage,
   PersonalLibraryMembership,
   PersonalLibraryPreferences,
+  PersonalLibrarySort,
   PersonalLibraryWork,
 } from './personal-library.models.js';
 
@@ -22,6 +23,7 @@ export class PersonalLibraryApi {
     signal: AbortSignal,
     statuses: readonly ChapterStatus[] = [],
     hideNsfw = false,
+    sort: PersonalLibrarySort = 'latest-release',
   ) {
     const params = new HttpParams({
       fromObject: {
@@ -31,6 +33,7 @@ export class PersonalLibraryApi {
         page,
         statuses: statuses.join(','),
         hideNsfw,
+        sort,
       },
     });
 

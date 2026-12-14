@@ -54,6 +54,12 @@
     <button type="button" class="text-button" (click)="history.load()">
       {{ 'downloads.text11' | translate }}
     </button>
+    <button type="button" class="text-button" [disabled]="!unfinished() || !!history.busy()" (click)="toggleAll()">
+      {{ (canPauseAll() || !unfinished() ? 'downloads.pauseAll' : 'downloads.resumeAll') | translate }}
+    </button>
+    <button type="button" class="text-button danger" [disabled]="!unfinished() || !!history.busy()" (click)="stopAll()">
+      {{ 'downloads.stopAll' | translate }}
+    </button>
     <button type="button" class="text-button danger" [disabled]="!history.history()?.finished || !!history.busy()" (click)="clear()">
       {{ 'downloads.clearHistory' | translate }}
     </button>

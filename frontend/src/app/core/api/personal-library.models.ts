@@ -29,3 +29,4 @@ export interface EligibleLibraryPage {
 export interface PersonalLibraryPreferences {
   autoAdd: boolean;
 }
+export type PersonalLibrarySort = 'latest-release' | 'title-asc' | 'title-desc';

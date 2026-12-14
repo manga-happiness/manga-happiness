@@ -81,6 +81,55 @@ class DownloadHistoryApiTest {
     }
 
     @Test
+    fun `bulk actions affect the whole queue and leave terminal jobs unchanged`() {
+        start().use { app ->
+            val admin = TestSessions.cookie(app)
+            val curator = app.user(admin, "curador", "curator")
+            val reader = app.user(admin, "leitor", "reader")
+            val seed = ReadingLibraryFixture(app, downloads).also { it.install() }
+            seed.library.add(seed.snapshot("Work", "manga", (1..6).map { "ch$it" to "$it" }))
+            seed.complete("done", "ch1", cbz = true, status = JobStatus.COMPLETED_WITH_WARNING)
+            seed.complete("failed", "ch2", cbz = true, status = JobStatus.FAILED)
+            seed.submit("manual", "ch3")
+            seed.submit("automatic", "ch4", origin = JobOrigin.AUTOMATIC)
+            seed.submit("stopped", "ch5")
+            assertEquals(200, app.call("/api/downloads/stopped/cancel", curator, "POST").statusCode())
+
+            fun bulk(
+                action: String,
+                cookie: String = curator,
+            ) = app.call("/api/downloads/actions", cookie, "POST", """{"action":"$action"}""")
+
+            assertEquals(403, bulk("pause", reader).statusCode())
+            assertEquals(400, bulk("retry").statusCode())
+            assertEquals(2, bulk("pause").tree().path("changed").asInt())
+            assertEquals(0, bulk("pause").tree().path("changed").asInt())
+            assertEquals(
+                setOf(JobStatus.PAUSED),
+                seed.queue
+                    .unfinished()
+                    .map { it.status }
+                    .toSet(),
+            )
+            assertEquals(2, bulk("resume").tree().path("changed").asInt())
+            assertEquals(
+                setOf(JobStatus.QUEUED),
+                seed.queue
+                    .unfinished()
+                    .map { it.status }
+                    .toSet(),
+            )
+            assertEquals(2, bulk("cancel").tree().path("changed").asInt())
+            seed.submit("later", "ch6")
+            assertEquals(listOf("later"), seed.queue.unfinished().map { it.id })
+            assertEquals(JobStatus.FAILED, seed.queue.job("failed")?.status)
+            assertEquals(JobStatus.CANCELLED, seed.queue.job("stopped")?.status)
+            assertEquals(JobStatus.COMPLETED_WITH_WARNING, seed.queue.job("done")?.status)
+            assertNotNull(seed.downloaded.downloaded("done"))
+        }
+    }
+
+    @Test
     fun `history hides jobs of NSFW works before paginating, with the status filter`() {
         start().use { app ->
             val admin = TestSessions.cookie(app)
@@ -127,6 +176,16 @@ class DownloadHistoryApiTest {
             val unfiltered = app.call("/api/downloads/history?size=20", admin).tree()
             assertEquals(22, unfiltered.path("total").asInt())
             assertFalse(unfiltered.path("jobs").any { it.path("id").asString() == "downloaded-first" })
+            assertEquals(
+                "downloaded-first",
+                app
+                    .call("/api/downloads/history?page=2&size=20", admin)
+                    .tree()
+                    .path("jobs")
+                    .path(1)
+                    .path("id")
+                    .asString(),
+            )
             val filtered = app.call("/api/downloads/history?size=20&statuses=downloaded", admin).tree()
             assertEquals(1, filtered.path("total").asInt())
             assertEquals(
@@ -176,11 +235,11 @@ class DownloadHistoryApiTest {
             seed.complete("job-3", "ch3", cbz = false, status = JobStatus.FAILED)
             seed.submit("job-4", "ch3")
 
-            // Newest admission first, with the counts of the whole queue; the snapshot has the unfinished job only.
+            // Active, then successful by completion, then unsuccessful, with whole-queue counts.
             val first = app.call("/api/downloads/history?size=20", curator)
             assertEquals(200, first.statusCode())
             val page = first.tree()
-            assertEquals(listOf("job-4", "job-3", "job-2", "job-1"), page.path("jobs").map { it.path("id").asString() })
+            assertEquals(listOf("job-4", "job-2", "job-1", "job-3"), page.path("jobs").map { it.path("id").asString() })
             assertEquals(
                 listOf(4, 1, 2, 0, 3),
                 listOf("total", "unfinished", "completed", "waiting", "finished").map { page.path(it).asInt() },
@@ -189,14 +248,14 @@ class DownloadHistoryApiTest {
                 "library/manga-Work-0123abcd/chapter-Chapter-job-1",
                 page
                     .path("jobs")
-                    .path(3)
+                    .path(2)
                     .path("outputPath")
                     .asString(),
             )
             assertFalse(
                 page
                     .path("jobs")
-                    .path(3)
+                    .path(2)
                     .path("outputRemoved")
                     .asBoolean(),
             )

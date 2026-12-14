@@ -227,6 +227,7 @@ try {
     const personal = await owner.context.newPage();
     const unrelated = await other.context.newPage();
     const requests = { owner: 0, other: 0 };
+    const ownerSorts = [];
 
     for (const [page, account] of [
       [personal, 'owner'],
@@ -235,9 +236,26 @@ try {
       await page.goto(base + '/my-library');
       await page.locator('.desktop-connection:not(.offline)').waitFor();
       page.on('request', (request) => {
-        if (new URL(request.url()).pathname === '/api/me/library') requests[account]++;
+        const url = new URL(request.url());
+
+        if (url.pathname === '/api/me/library') {
+          requests[account]++;
+
+          if (account === 'owner') ownerSorts.push(url.searchParams.get('sort'));
+        }
       });
     }
+
+    const sortControl = personal.getByRole('combobox', { name: 'Ordenar por' });
+
+    await sortControl.waitFor();
+    assert.equal(await sortControl.inputValue(), 'latest-release');
+    await sortControl.selectOption('title-desc');
+    await until(
+      () => ownerSorts.at(-1),
+      (sort) => sort === 'title-desc',
+      'explicit library sort',
+    );
 
     for (const { page } of [owner, other]) {
       await page.goto(base + '/updates');
@@ -266,6 +284,7 @@ try {
       'the owning personal library reloads',
     );
     assert.equal(requests.other, before.other);
+    assert.equal(ownerSorts.at(-1), 'title-desc');
     assert.equal((await bia('/api/me/updates')).body.items.length, 0);
     assert.equal(await other.page.getByRole('button', { name: /capítulos novos/ }).count(), 0);
     await notice.click();

@@ -6,7 +6,9 @@ import app.mangahappiness.application.models.LibraryCandidate
 import app.mangahappiness.application.stores.PersonalLibraryStore
 import app.mangahappiness.domain.models.library.Category
 import app.mangahappiness.domain.models.library.LibraryEntry
+import app.mangahappiness.infrastructure.storage.CatalogJson
 import app.mangahappiness.infrastructure.storage.exposed.BusinessDatabase
+import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryChaptersTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryEntriesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.UserCategoriesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.UserDefaultCategoriesTable
@@ -20,6 +22,7 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.inSubQuery
+import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.notInSubQuery
 import org.jetbrains.exposed.v1.jdbc.Query
 import org.jetbrains.exposed.v1.jdbc.batchInsert
@@ -28,6 +31,10 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeParseException
 import java.util.UUID
 
 internal class PersonalLibraryPersistenceAdapter(
@@ -48,6 +55,42 @@ internal class PersonalLibraryPersistenceAdapter(
             val userId = ownerId(owner)
             libraryCandidates(ServerLibraryEntriesTable.libraryId inSubQuery personalLibraryIds(userId))
         }
+
+    override fun latestReleases(
+        owner: String,
+        libraryIds: List<String>,
+    ): Map<String, Instant> =
+        db.read {
+            val userId = ownerId(owner)
+            val chapters = ServerLibraryChaptersTable
+            buildMap {
+                for (batch in libraryIds.chunked(500)) {
+                    chapters
+                        .select(chapters.libraryId, chapters.chapterJson)
+                        .where {
+                            (chapters.libraryId inList batch) and (chapters.libraryId inSubQuery personalLibraryIds(userId)) and
+                                (chapters.availableAtSource eq 1) and chapters.supersededBy.isNull()
+                        }.forEach { row ->
+                            val id = row[chapters.libraryId]
+                            val date = releaseDate(CatalogJson.chapter(row[chapters.chapterJson]).uploadedAt)
+                            if (date != null && (get(id)?.let { date > it } != false)) put(id, date)
+                        }
+                }
+            }
+        }
+
+    private fun releaseDate(value: String?): Instant? {
+        if (value.isNullOrBlank()) return null
+        return try {
+            Instant.parse(value)
+        } catch (_: DateTimeParseException) {
+            try {
+                LocalDate.parse(value).atStartOfDay().toInstant(ZoneOffset.UTC)
+            } catch (_: DateTimeParseException) {
+                null
+            }
+        }
+    }
 
     override fun eligibleWorks(owner: String): List<LibraryCandidate> =
         db.read {

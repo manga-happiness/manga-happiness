@@ -13,6 +13,8 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Changed
 
+- Downloads now shows unfinished jobs in scheduling order, followed by completed downloads with the most recent first.
+- My Library now sorts by latest chapter release by default and can also sort by title in either direction.
 - The sidebar footer shows the release tag or short commit ID of the running build, and displays `dev` when neither is available.
 - Source requests leave with the TLS and HTTP/2 handshake of the browser their User-Agent names, through the native impit client the image provides, so sites that refuse clients that are not browsers answer without a verification. The runner does not start without that client.
 - Sources can declare what a request is for (a page, a fetch or an image); the server then sends the fetch metadata a browser sends for it. Covers and chapter images fetched through the SDK helpers go as image loads, which sites that refuse other image requests accept.
@@ -20,6 +22,8 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Added
 
+- Pause, resume, or stop all unfinished downloads from the Downloads page.
+- Administrators can request all available source updates from the installed sources page.
 - The chapter download menu can queue all available chapters that are not already downloaded or queued, even after the work has been read.
 - Source authors can install aligned SDK, runtime and testkit packages from npm. Manga Happiness explains when a source installation or update requires a newer SDK and keeps the installed version available.
 - Curators and administrators can stop an active verification and clear finished verifications from the list.

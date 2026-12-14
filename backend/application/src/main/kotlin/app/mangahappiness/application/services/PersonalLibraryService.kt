@@ -5,6 +5,7 @@ import app.mangahappiness.application.models.EligibleLibraryWork
 import app.mangahappiness.application.models.LibraryCandidate
 import app.mangahappiness.application.models.LibraryPage
 import app.mangahappiness.application.models.PersonalLibraryMembership
+import app.mangahappiness.application.models.PersonalLibrarySort
 import app.mangahappiness.application.models.PersonalLibraryWork
 import app.mangahappiness.application.models.StatusFilter
 import app.mangahappiness.application.stores.CategoryStore
@@ -71,11 +72,20 @@ class PersonalLibraryService(
         size: Int,
         status: StatusFilter? = null,
         hideNsfw: Boolean = false,
+        sort: PersonalLibrarySort = PersonalLibrarySort.LATEST_RELEASE,
     ): LibraryPage<PersonalLibraryWork> {
         val shared = serverCategories.memberships()
         val memberships = store.memberships(owner)
         val (candidates, hasMore, libraryEmpty, total) =
-            selectLibraryPage(store.candidates(owner), query, page, size, { management.matchingLibraryIds(it, status) }, hideNsfw) {
+            selectLibraryPage(
+                store.candidates(owner),
+                query,
+                page,
+                size,
+                { management.matchingLibraryIds(it, status) },
+                hideNsfw,
+                order = { order(owner, it, sort) },
+            ) {
                 matchesLibraryCategory(shared[it.libraryId].orEmpty(), serverCategoryIds) &&
                     matchesLibraryCategory(memberships[it.libraryId].orEmpty(), personalCategoryIds)
             }
@@ -92,6 +102,30 @@ class PersonalLibraryService(
                 )
             }
         return LibraryPage(items, hasMore, libraryEmpty, total)
+    }
+
+    private fun order(
+        owner: String,
+        works: List<LibraryCandidate>,
+        sort: PersonalLibrarySort,
+    ): List<LibraryCandidate> {
+        val titles = compareBy<LibraryCandidate>({ foldedLibraryTitle(it.title) }, { it.title })
+        val ordered =
+            when (sort) {
+                PersonalLibrarySort.TITLE_ASC -> {
+                    titles
+                }
+
+                PersonalLibrarySort.TITLE_DESC -> {
+                    titles.reversed()
+                }
+
+                PersonalLibrarySort.LATEST_RELEASE -> {
+                    val releases = store.latestReleases(owner, works.map { it.libraryId })
+                    compareByDescending<LibraryCandidate> { releases[it.libraryId] }.then(titles)
+                }
+            }
+        return works.sortedWith(ordered.thenBy { it.libraryId })
     }
 
     fun membership(

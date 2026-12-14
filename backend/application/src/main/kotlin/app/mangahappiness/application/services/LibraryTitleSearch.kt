@@ -17,6 +17,7 @@ internal fun selectLibraryPage(
     size: Int,
     matchingStatuses: (List<String>) -> Set<String> = { it.toSet() },
     hideNsfw: Boolean = false,
+    order: ((List<LibraryCandidate>) -> List<LibraryCandidate>)? = null,
     matchesCategories: (LibraryCandidate) -> Boolean,
 ): LibraryPage<LibraryCandidate> {
     require(page in 1..1_000_000 && size in 1..100 && query.length <= 200)
@@ -30,15 +31,14 @@ internal fun selectLibraryPage(
             .filter { (_, folded) -> folded.contains(needle) }
             .toList()
     val statusIds = matchingStatuses(matchingTitles.map { it.first.libraryId })
+    val matches = matchingTitles.filter { it.first.libraryId in statusIds }
     val ordered =
-        matchingTitles
-            .filter { it.first.libraryId in statusIds }
-            .sortedWith(compareBy({ it.second }, { it.first.title }, { it.first.libraryId }))
+        order?.invoke(matches.map { it.first })
+            ?: matches.sortedWith(compareBy({ it.second }, { it.first.title }, { it.first.libraryId })).map { it.first }
     val matching =
         ordered
             .drop((page - 1) * size)
             .take(size + 1)
-            .map { it.first }
             .toList()
     return LibraryPage(matching.take(size), matching.size > size, works.isEmpty(), ordered.size)
 }

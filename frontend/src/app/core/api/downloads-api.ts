@@ -28,7 +28,11 @@ export class DownloadsApi {
     return request(this.http.post<Job>(`api/downloads/${segment(id)}/${action}`, {}));
   }
 
-  /** One page of the history, newest admission first, of [origin] only when given. */
+  actionAll(action: 'pause' | 'resume' | 'cancel') {
+    return request(this.http.post<{ changed: number }>('api/downloads/actions', { action }));
+  }
+
+  /** One page of the execution queue and completion history. */
   history(
     page: number,
     size: number,
