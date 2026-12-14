@@ -115,6 +115,28 @@ const sourceArchives = [
   },
 ];
 const sourcesDirectory = resolve(destination, 'third-party/jvm-sources');
+const mavenCentral = ['https://repo.maven.apache.org/maven2/', 'https://repo1.maven.org/maven2/'];
+
+async function fetchJvmSource(entry, name) {
+  const failures = [];
+
+  for (const origin of mavenCentral) {
+    const url = new URL(`ch/qos/logback/${entry.artifact}/${entry.version}/${name}`, origin);
+
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
+
+      if (response.ok) return Buffer.from(await response.arrayBuffer());
+
+      failures.push(`${url.hostname}: HTTP ${response.status}`);
+      await response.body?.cancel();
+    } catch (error) {
+      failures.push(`${url.hostname}: ${error.name}`);
+    }
+  }
+
+  throw new Error(`Corresponding JVM source archive ${name} is unavailable (${failures.join(', ')})`);
+}
 
 await mkdir(sourcesDirectory, { recursive: true });
 
@@ -132,15 +154,7 @@ for (const entry of sourceArchives) {
   }
 
   if (!bytes || createHash('sha256').update(bytes).digest('hex') !== entry.sha256) {
-    const response = await fetch(`https://repo.maven.apache.org/maven2/ch/qos/logback/${entry.artifact}/${entry.version}/${name}`, {
-      signal: AbortSignal.timeout(30000),
-    });
-
-    if (!response.ok) {
-      throw new Error('Corresponding JVM source archive is unavailable');
-    }
-
-    bytes = Buffer.from(await response.arrayBuffer());
+    bytes = await fetchJvmSource(entry, name);
 
     if (bytes.length > 2 * 1024 * 1024 || createHash('sha256').update(bytes).digest('hex') !== entry.sha256) {
       throw new Error('Corresponding JVM source archive checksum differs');
