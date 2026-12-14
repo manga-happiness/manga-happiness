@@ -45,6 +45,19 @@ describe('package declarations', () => {
     expect(parseSourcePackageDeclaration({ sources: [english, portuguese] })).toEqual({ sources: [english, portuguese] });
   });
 
+  it('preserves the optional minimum SDK and compares it as part of the manifest identity', () => {
+    const manifest = { ...english, minimumSdk: '1.2.0+build-info' };
+
+    expect(parseSourcePackageDeclaration({ sources: [manifest] }).sources).toEqual([manifest]);
+    expect(sameSourceManifest(manifest, english)).toBe(false);
+  });
+
+  it.each([null, 1, '1.2', '01.2.0', '1.2.0-edge.42', '1.2.0\n'])('rejects %j as a minimum SDK version', (minimumSdk) => {
+    expect(() => parseSourcePackageDeclaration({ sources: [{ ...english, minimumSdk }] })).toThrowError(
+      expect.objectContaining({ code: 'INVALID_SOURCE_MANIFEST' }),
+    );
+  });
+
   it.each([
     ['an empty list', { sources: [] }],
     ['a repeated ID', { sources: [english, english] }],

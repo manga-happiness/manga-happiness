@@ -32,6 +32,30 @@ class RepositoryIndexParserTest {
     }
 
     @Test
+    fun `minimum SDK is optional and accepts only SemVer without a pre-release`() {
+        fun indexWithMinimumSdk(value: String) =
+            fixture.replace("\"manifestVersion\": 1,", "\"manifestVersion\": 1, \"minimumSdk\": $value,")
+
+        assertEquals(
+            null,
+            parse(fixture)
+                .catalog.sources
+                .single()
+                .descriptor.minimumSdk,
+        )
+        assertEquals(
+            "1.2.0+build-info",
+            parse(indexWithMinimumSdk("\"1.2.0+build-info\""))
+                .catalog.sources
+                .single()
+                .descriptor.minimumSdk,
+        )
+        for (value in listOf("null", "1", "\"1.2\"", "\"01.2.0\"", "\"1.2.0-edge.42\"", "\"1.2.0\\n\"")) {
+            assertFailure("INVALID_SOURCE_MANIFEST", indexWithMinimumSdk(value))
+        }
+    }
+
+    @Test
     fun `distinguishes empty catalogs malformed offers and unsupported contracts`() {
         assertTrue(parse("""{"indexVersion":1,"name":"Empty","sources":[]}""").catalog.sources.isEmpty())
         assertFailure("INVALID_SOURCE_INDEX", fixture.replace(" Distribution fixture ", " "))

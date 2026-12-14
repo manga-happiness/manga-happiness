@@ -1,8 +1,17 @@
 {
   "name": "@manga-happiness/extractor-testkit",
-  "version": "1.0.0",
+  "version": "1.1.0",
+  "description": "Test tools and command line interface for Manga Happiness source authors",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/manga-happiness/manga-happiness.git",
+    "directory": "packages/extractor-testkit"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "manga-extractor": "./dist/composition/cli.js"
   },
@@ -30,7 +39,7 @@
     "lint:fix": "eslint . --fix"
   },
   "dependencies": {
-    "@manga-happiness/extractor-sdk": "1.0.0",
-    "@manga-happiness/source-runtime": "1.0.0"
+    "@manga-happiness/extractor-sdk": "1.1.0",
+    "@manga-happiness/source-runtime": "1.1.0"
   }
 }

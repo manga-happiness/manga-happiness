@@ -1,8 +1,17 @@
 {
   "name": "@manga-happiness/extractor-sdk",
-  "version": "1.0.0",
+  "version": "1.1.0",
+  "description": "SDK for authoring Manga Happiness sources",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/manga-happiness/manga-happiness.git",
+    "directory": "packages/extractor-sdk"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": "26.13.0",
     "npm": "12.2.2"

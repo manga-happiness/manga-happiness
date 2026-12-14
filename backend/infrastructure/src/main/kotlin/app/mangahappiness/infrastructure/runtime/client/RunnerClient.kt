@@ -2,6 +2,7 @@ package app.mangahappiness.infrastructure.runtime.client
 
 import app.mangahappiness.application.SourceFailure
 import app.mangahappiness.application.models.SourceImage
+import app.mangahappiness.domain.services.SourceLifecycleBusinessService
 import app.mangahappiness.infrastructure.json.JsonValues
 import app.mangahappiness.infrastructure.runtime.channel.ProcessChannel
 import app.mangahappiness.infrastructure.runtime.channel.ProcessContract
@@ -150,6 +151,10 @@ class RunnerClient(
         revision: String,
     ) {
         val target = revisions(sourceId, revision) ?: throw SourceFailure("SOURCE_UNAVAILABLE")
+        val minimumSdk = (target.manifest["minimumSdk"] as? JsonPrimitive)?.content
+        if (!SourceLifecycleBusinessService.supportsSdk(minimumSdk, connection.sdkVersion)) {
+            throw SourceFailure(SourceLifecycleBusinessService.SOURCE_NEEDS_NEWER_APP)
+        }
         supervisor.configureNetwork(connection)
         connection.ensureLoaded(sourceId, target.key) {
             val saved = preferences(sourceId)

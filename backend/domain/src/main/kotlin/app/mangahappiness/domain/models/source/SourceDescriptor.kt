@@ -17,6 +17,7 @@ data class SourceDescriptor(
     val upstreamSourceId: String? = null,
     val upstreamIdentity: String? = null,
     val acceptedUpstreamSourceIds: List<String> = emptyList(),
+    val minimumSdk: String? = null,
 ) {
     /** The ID a Mihon export writes: [upstreamSourceId], else the first accepted ID. */
     val primaryUpstreamSourceId: String? get() = upstreamSourceId ?: acceptedUpstreamSourceIds.firstOrNull()

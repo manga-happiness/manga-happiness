@@ -437,6 +437,7 @@ function packageManifest(): Schema {
   return object(
     {
       manifestVersion: positive,
+      minimumSdk: text,
       nsfw: boolean,
       entrypoint: text,
       id: sourceId,
@@ -544,12 +545,17 @@ export const definitions: Record<string, Schema> = {
   RunnerSettings: runnerSettings,
 
   // Runner → backend.
-  Hello: message('hello', {
-    role: { const: 'runner' },
-    version: semver,
-    contract: { ...list(advertisedLevel, 64), minItems: 1 },
-    manifestVersions: { ...list(positive, 64), minItems: 1 },
-  }),
+  Hello: message(
+    'hello',
+    {
+      role: { const: 'runner' },
+      version: semver,
+      contract: { ...list(advertisedLevel, 64), minItems: 1 },
+      manifestVersions: { ...list(positive, 64), minItems: 1 },
+      sdkVersion: semver,
+    },
+    ['role', 'version', 'contract', 'manifestVersions'],
+  ),
   Ready: message('ready'),
   Heartbeat: message('heartbeat', { at: uint, rss: uint, operations: uint }, ['at']),
   OperationMessage: message('operation', { operation: ref('Operation') }),

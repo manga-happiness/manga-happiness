@@ -11,6 +11,11 @@
           "minimum": 1,
           "maximum": 9007199254740991
         },
+        "minimumSdk": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
         "nsfw": {
           "type": "boolean"
         },
@@ -1904,6 +1909,11 @@
           },
           "maxItems": 64,
           "minItems": 1
+        },
+        "sdkVersion": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$"
         }
       },
       "required": [

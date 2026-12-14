@@ -77,6 +77,16 @@ The CI runs the same checks on every push and pull request, on Linux and, for wh
 
 Maintainers release by tagging `vX.Y.Z` on `master` after moving the `Unreleased` notes of the changelog to a `## [X.Y.Z] - date` section. Once every check of the tag passed, the Docker workflow publishes `X.Y.Z`, `X.Y`, `X` and `latest` and creates the GitHub Release from that section. Every push to `master` whose checks passed publishes `edge`; if a check failed for an outside reason, re-running the failed jobs publishes it afterwards.
 
+### Contract packages on npm
+
+The SDK, source runtime and extractor testkit start on the npm `edge` channel at `1.1.0-edge.N`. A push to `master` with passing checks publishes all three under `edge` on the first run or when the package contents change. If a maintainer approved the staged bootstrap packages, the first CI run still publishes a new version to establish provenance. `N` is the GitHub Actions run number. Source repositories can pin that exact pre-release as soon as it is available. Run `npm run contracts:check` to test installation from a registry that exposes only `edge` and `npm run contract-release:test` to check release decisions.
+
+To initialize names that are still new on npm, an npm maintainer can stage the three tarballs from a local edge dry-run with `npm stage publish <tarball> --access public --tag edge`. Use a different run number from the first CI release. Staging creates the placeholder names in npm. Configure Trusted Publishing for each name with owner `manga-happiness`, repository `manga-happiness`, workflow `checks.yml` and permission to publish directly. The called workflow publishes the release through OIDC with provenance. [npm staged publishing](https://docs.npmjs.com/staged-publishing/) · [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)
+
+When a stable release is ready, align the three workspace versions, their exact internal dependency pins and the lockfile. Push `sdk-vX.Y.Z` for the matching commit so **Checks** publishes under `latest` after its checks pass. Keep `master` on the next planned version afterwards. Published versions are immutable.
+
+Manually run **Checks** on a branch to verify the reusable workflow in dry-run mode. For the local equivalent, build the three contract workspaces with `npm run package:contracts`, set `CONTRACT_RELEASE_REF=refs/heads/master` and `GITHUB_RUN_NUMBER` to an unused positive run number, and run `npm run contract-release -- --dry-run`.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE). Code adapted from Apache-2.0 projects keeps its terms and notices.

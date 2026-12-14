@@ -33,6 +33,9 @@ if (command === 'solver') {
     input: process.stdin,
     output: new ProtocolOutput(protocolStream),
     version,
+    ...(process.env.MANGA_REPORT_SDK_VERSION === '1'
+      ? { sdkVersion: packageVersion(import.meta.resolve('@manga-happiness/extractor-sdk')) }
+      : {}),
     runner: { runtimeDirectory, log, records: processLog },
     exit: (code) => {
       protocolStream.end(() => process.exit(code));

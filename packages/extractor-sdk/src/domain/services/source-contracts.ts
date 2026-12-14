@@ -127,6 +127,15 @@ export function parseSourceManifest(input: unknown, options: ContractParseOption
     throw new SourceError(code, 'Invalid source SemVer');
   }
 
+  const minimumSdk = value.minimumSdk;
+
+  if (
+    minimumSdk !== undefined &&
+    (!isSourceVersion(minimumSdk) || minimumSdk.trim() !== minimumSdk || minimumSdk.split('+', 1)[0]!.includes('-'))
+  ) {
+    throw new SourceError(code, 'Minimum SDK must be a SemVer without a pre-release');
+  }
+
   if (!isSourcePackagePath(value.entrypoint) || !/\.(?:mjs|js)$/.test(value.entrypoint)) {
     throw new SourceError(code, 'Entrypoint must be a relative compiled ESM path');
   }

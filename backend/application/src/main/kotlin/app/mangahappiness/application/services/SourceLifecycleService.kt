@@ -11,6 +11,7 @@ import app.mangahappiness.application.stores.SourceCatalogStore
 import app.mangahappiness.application.stores.SourceInstallationStore
 import app.mangahappiness.application.stores.SourcePackageStore
 import app.mangahappiness.domain.models.download.DownloadJob
+import app.mangahappiness.domain.models.source.AvailableSource
 import app.mangahappiness.domain.models.source.lifecycle.InstallationStatus
 import app.mangahappiness.domain.models.source.lifecycle.PackageEffectState
 import app.mangahappiness.domain.models.source.lifecycle.PackageEffectStep
@@ -40,6 +41,7 @@ class SourceLifecycleService(
     private val cleanup: SourceDownloadCleanup? = null,
     private val cancelWork: (DownloadJob) -> Unit = {},
     private val changes: SourceManagementChanges = SourceManagementChanges {},
+    private val activeSdk: () -> String? = { null },
 ) {
     fun installations(): List<SourceInstallation> {
         val installations = storage.installations()
@@ -154,7 +156,7 @@ class SourceLifecycleService(
             }
             return previous
         }
-        if (!source.compatible) throw SourceManagementFailure(source.compatibilityError ?: "INCOMPATIBLE_SOURCE")
+        SourceLifecycleBusinessService.compatibilityError(source, activeSdk())?.let { throw SourceManagementFailure(it) }
         if (installed == null && storage.installation(source.descriptor.id) != null) throw SourceManagementFailure("SOURCE_ID_CONFLICT")
         if (installed != null) {
             val rejection =
@@ -421,9 +423,11 @@ class SourceLifecycleService(
             return
         }
         val target = requireNotNull(operation.target)
+        ensureSdk(target)
         packages.publish(operation.id, target) { cancelled(operation.id) }
         packages.releaseStaging(operation.id)
         if (!cancelled(operation.id)) {
+            ensureSdk(target)
             completeActivation(operation, InstallationStatus.PENDING, "RUNTIME_INSTALLATION_PENDING")
         }
     }
@@ -436,6 +440,7 @@ class SourceLifecycleService(
         val target = requireNotNull(operation.target)
         val revision = requireNotNull(operation.targetRevision)
         var current = operation
+        if (current.phase != SourceOperationPhase.ACTIVATING) ensureSdk(target)
         if (current.preparedHash != target.hash) {
             packages.publish(operation.id, target) { cancelled(operation.id) }
             packages.releaseStaging(operation.id)
@@ -530,6 +535,12 @@ class SourceLifecycleService(
     }
 
     private fun cancelled(id: String): Boolean = storage.operation(id)?.cancelRequested == true
+
+    private fun ensureSdk(source: AvailableSource) {
+        if (!SourceLifecycleBusinessService.supportsSdk(source.descriptor.minimumSdk, activeSdk())) {
+            throw SourceFailure(SourceLifecycleBusinessService.SOURCE_NEEDS_NEWER_APP)
+        }
+    }
 
     private fun effects(id: String): List<RuntimePackageEffect> =
         try {

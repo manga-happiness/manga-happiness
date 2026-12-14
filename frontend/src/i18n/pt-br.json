@@ -1003,6 +1003,7 @@
     "STALE_SOURCE_REVISION": "A versão instalada da fonte mudou. Atualize os detalhes antes de tentar novamente.",
     "SOURCE_VERSION_NOT_NEWER": "Esta oferta não é mais recente que a fonte instalada.",
     "SOURCE_OPERATION_CONFLICT": "Outra operação já está alterando esta fonte.",
+    "SOURCE_NEEDS_NEWER_APP": "Esta versão da fonte precisa de uma versão mais recente do Manga Happiness.",
     "SOURCE_OPERATION_NOT_CANCELLABLE": "Esta operação já começou a alterar a instalação. Aguarde a reconciliação.",
     "STALE_SOURCE_OPERATION": "A operação mudou. Atualize seu estado.",
     "INCOMPATIBLE_VERSION": "O executor de fontes e a aplicação usam versões incompatíveis do protocolo.",

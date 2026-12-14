@@ -24,7 +24,7 @@ Header values are kept encrypted with `MANGA_SECRETS_KEY` and sent only to the r
 ## Install and update sources
 
 - **Sources > Sources** lists what the registered repositories offer. Choose **Install source** on the ones you want.
-- When a repository publishes a newer version, the installed source shows **Update to** that version. Updating keeps the library, downloads and reading progress.
+- When a repository publishes a compatible newer version, the installed source shows **Update to** that version. Updating keeps the library, downloads and reading progress. If the new version requires a newer SDK than the runner provides, the screen explains the requirement and the installed version stays available.
 - Opening the list of new sources reads every repository index again. Administrators can also schedule that refresh in **Server settings > Catalog and repositories**; it never installs or updates a source by itself.
 - Each source may have its own preferences and, in **Server settings > Proxies**, its own outbound proxy.
 
@@ -36,4 +36,6 @@ Curators and administrators search one source or all of them in **Search sources
 
 ## Writing your own sources
 
-See the [extensions-source repository](https://github.com/manga-happiness/extensions-source) for the SDK, the package format and the publishing workflow.
+Install the current pre-release of the extractor SDK from public npm with `npm install --save-exact @manga-happiness/extractor-sdk@edge`. Keep the SDK, runtime and testkit on the same exact pre-release when you use them together.
+
+Set `minimumSdk` in the source manifest to the oldest SDK version that supports the source. Use a SemVer version without a pre-release suffix. For an edge pin such as `1.1.0-edge.42`, use `1.1.0`. Keep the same value in the repository index, package declaration and exported manifest. [Extractor SDK guide](../packages/extractor-sdk/README.md) · [Source repository examples and publishing workflow](https://github.com/manga-happiness/extensions-source)

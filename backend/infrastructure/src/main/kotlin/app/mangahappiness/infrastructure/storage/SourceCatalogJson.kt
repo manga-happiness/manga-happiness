@@ -56,6 +56,7 @@ internal object SourceCatalogJson {
                 "upstreamSourceId" to JsonPrimitive(value.upstreamSourceId),
                 "upstreamIdentity" to JsonPrimitive(value.upstreamIdentity),
                 "acceptedUpstreamSourceIds" to JsonArray(value.acceptedUpstreamSourceIds.map { JsonPrimitive(it) }),
+                "minimumSdk" to JsonPrimitive(value.minimumSdk),
             ),
         )
 
@@ -81,6 +82,7 @@ internal object SourceCatalogJson {
                         ?.elements()
                         ?.map(::scalar)
                         ?: emptyList(),
+                minimumSdk = descriptor.field("minimumSdk").takeUnless { it == null || it is JsonNull }?.let(::scalar),
             ),
             source.field("manifestVersion").longValue(),
             source.field("packageVersion").longValue(),
