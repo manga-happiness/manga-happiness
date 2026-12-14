@@ -1061,6 +1061,7 @@ try {
   const cancelled = await (await api(`/api/downloads/${queued.id}`)).json();
 
   assert.equal(cancelled.status, 'CANCELLED');
+  assert.equal(await page.getByRole('button', { name: 'Pausar todos', exact: true }).isDisabled(), true);
   assert.equal(cancelled.saveAsCbz, false);
   assert.equal(cancelled.splitTallImages, false);
   assert.equal(JSON.stringify(cancelled).includes('private-ui'), false);
@@ -1127,6 +1128,30 @@ try {
   );
   await presentation.goto(`${base}/downloads`);
   await presentation.getByText('Preparando arquivos', { exact: true }).waitFor();
+  const bulkCommands = [];
+
+  await presentation.route('**/api/downloads/actions', (route) => {
+    const { action } = route.request().postDataJSON();
+
+    bulkCommands.push(action);
+    view.jobs[0] = { ...view.jobs[0], status: action === 'pause' ? 'PAUSED' : 'PROCESSING' };
+    view.cursor++;
+
+    return route.fulfill({ json: { changed: 2 } });
+  });
+  await presentation.getByRole('button', { name: 'Pausar todos', exact: true }).click();
+  await presentation.getByRole('button', { name: 'Retomar todos', exact: true }).click();
+  await presentation.getByRole('combobox', { name: 'Origem' }).selectOption('AUTOMATIC');
+  await presentation.getByRole('button', { name: 'Interromper todos', exact: true }).click();
+  await Promise.all([
+    presentation.waitForResponse((response) => response.url().endsWith('/api/downloads/actions')),
+    presentation
+      .getByRole('alertdialog', { name: 'Interromper todos' })
+      .getByRole('button', { name: 'Interromper todos', exact: true })
+      .click(),
+  ]);
+  await presentation.getByRole('combobox', { name: 'Origem' }).selectOption('ALL');
+  assert.deepEqual(bulkCommands, ['pause', 'resume', 'cancel']);
   await presentation.getByText('Etapa 2 de 2 · Preparação dos arquivos', { exact: true }).waitFor();
   assert.equal(await presentation.locator('.job-content progress').count(), 0);
   assert.equal(await presentation.locator('.processing-spinner').count(), 1);

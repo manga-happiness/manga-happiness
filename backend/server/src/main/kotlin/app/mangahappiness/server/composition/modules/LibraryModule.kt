@@ -46,6 +46,8 @@ class LibraryModule(
                 sources.libraryCovers,
                 stores.categories,
                 reading.readingProgress,
+                downloads.coordinator::presentationOrder,
+                { action -> downloads.coordinator.bulkAction(downloads.service, action) },
             ),
         )
     val categories = registry.add(CategoryService(stores.categories, stores.library))

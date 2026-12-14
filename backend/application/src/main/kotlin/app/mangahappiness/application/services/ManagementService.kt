@@ -7,7 +7,6 @@ import app.mangahappiness.application.models.CoverContent
 import app.mangahappiness.application.models.DetailsView
 import app.mangahappiness.application.models.DownloadedChapterView
 import app.mangahappiness.application.models.InterventionView
-import app.mangahappiness.application.models.JobHistory
 import app.mangahappiness.application.models.JobHistoryView
 import app.mangahappiness.application.models.JobView
 import app.mangahappiness.application.models.LibraryCandidate
@@ -35,12 +34,14 @@ import app.mangahappiness.domain.models.download.DownloadedChapter
 import app.mangahappiness.domain.models.download.JobOrigin
 import app.mangahappiness.domain.models.download.JobStatus
 import app.mangahappiness.domain.models.download.PageStatus
+import app.mangahappiness.domain.models.download.QueueSnapshot
 import app.mangahappiness.domain.models.library.ChapterVariants
 import app.mangahappiness.domain.models.library.LibraryEntry
 import app.mangahappiness.domain.models.progress.ChapterIdentity
 import app.mangahappiness.domain.models.source.session.Intervention
 import app.mangahappiness.domain.services.ChapterKeyBusinessService
 import app.mangahappiness.domain.services.ChapterVariantBusinessService
+import app.mangahappiness.domain.services.DownloadAdmissionBusinessService
 import app.mangahappiness.domain.services.DownloadedChapterBusinessService
 import app.mangahappiness.domain.services.ReaderChapterOrderBusinessService
 import app.mangahappiness.domain.services.WorkNsfwBusinessService
@@ -59,6 +60,10 @@ class ManagementService(
     private val covers: LibraryCoverService? = null,
     private val categories: CategoryStore? = null,
     private val progress: ReadingProgressService? = null,
+    private val orderUnfinished: (QueueSnapshot) -> List<DownloadJob> = {
+        DownloadAdmissionBusinessService.presentationOrder(it, settings.settings(), emptySet(), null, System.currentTimeMillis())
+    },
+    private val changeAllDownloads: (String) -> Int = downloads::changeAll,
 ) {
     fun settings(): DownloadSettings = settings.settings()
 
@@ -286,9 +291,10 @@ class ManagementService(
     /** Deletes every finished job from the history; returns how many. */
     fun clearHistory(): Int = downloads.clearHistory()
 
+    fun bulkAction(action: String): Int = changeAllDownloads(action)
+
     /**
-     * One page of the history, newest admission first, of [origin] only when given; each completed job
-     * says whether the downloaded chapter of its id still exists.
+     * One page of the queue and history; each completed job says whether its downloaded chapter still exists.
      */
     fun history(
         page: Int,
@@ -299,12 +305,13 @@ class ManagementService(
     ): JobHistoryView {
         if (page !in 1..MAX_HISTORY_PAGE || size !in 1..MAX_HISTORY_SIZE) throw QueueFailure("INVALID_PAGE")
         val byStatus = status != null && status.selected.isNotEmpty()
-        val history =
-            if (!byStatus && !hideNsfw) {
-                queue.history(page, size, origin)
+        val filter: ((List<DownloadJob>) -> List<DownloadJob>)? =
+            if (byStatus || hideNsfw) {
+                { jobs -> filterHistory(jobs, status?.takeIf { byStatus }, hideNsfw) }
             } else {
-                filteredHistory(page, size, origin, status?.takeIf { byStatus }, hideNsfw)
+                null
             }
+        val history = queue.history(page, size, origin, orderUnfinished, filter)
         val stored = covers?.stored().orEmpty()
         val kept = downloaded.present(history.jobs.map { it.id })
         // Finished jobs keep their pages too, so the history shows how many were downloaded.
@@ -326,32 +333,16 @@ class ManagementService(
         )
     }
 
-    private fun filteredHistory(
-        page: Int,
-        size: Int,
-        origin: JobOrigin?,
+    private fun filterHistory(
+        jobs: List<DownloadJob>,
         status: StatusFilter?,
         hideNsfw: Boolean,
-    ): JobHistory {
-        val jobs = queue.jobs()
+    ): List<DownloadJob> {
         val nsfw = if (hideNsfw) jobNsfw(jobs) else emptyMap()
-        val eligible = jobs.filter { (origin == null || it.origin == origin) && nsfw[it.id] != true }
-        val matching =
-            if (status == null) {
-                eligible
-            } else {
-                val statuses = checkNotNull(progress).jobStatuses(status.userId, eligible)
-                eligible.zip(statuses).filter { (_, values) -> status.matches(values) }.map { it.first }
-            }
-        val finished = jobs.count { it.status.terminal }
-        return JobHistory(
-            matching.sortedWith(NEWEST_FIRST).drop((page - 1) * size).take(size),
-            matching.size,
-            unfinished = jobs.size - finished,
-            completed = jobs.count { it.status in COMPLETED },
-            waiting = jobs.count { it.status == JobStatus.WAITING_FOR_HUMAN },
-            finished = finished,
-        )
+        val eligible = jobs.filter { nsfw[it.id] != true }
+        if (status == null) return eligible
+        val statuses = checkNotNull(progress).jobStatuses(status.userId, eligible)
+        return eligible.zip(statuses).filter { (_, values) -> status.matches(values) }.map { it.first }
     }
 
     /**
@@ -381,13 +372,13 @@ class ManagementService(
         }
     }
 
-    /** The public queue: the unfinished jobs, newest admission first so a fresh request is at the top. */
+    /** The public queue: only unfinished jobs, in the same order as the history listing. */
     fun snapshot(): ManagementSnapshot {
         val snapshot = queue.snapshot()
         val stored = covers?.stored().orEmpty()
         return ManagementSnapshot(
             snapshot.cursor,
-            snapshot.jobs.sortedWith(NEWEST_FIRST).map {
+            orderUnfinished(snapshot).map {
                 job(
                     it,
                     snapshot.pages[it.id].orEmpty().map { page ->
@@ -642,6 +633,3 @@ private val COMPLETED = setOf(JobStatus.COMPLETED, JobStatus.COMPLETED_WITH_WARN
 
 private const val MAX_HISTORY_PAGE = 100_000
 private const val MAX_HISTORY_SIZE = 100
-
-/** Newest admission first; the ID breaks ties between jobs admitted in the same millisecond. */
-private val NEWEST_FIRST = compareByDescending<DownloadJob> { it.createdAt }.thenByDescending { it.id }

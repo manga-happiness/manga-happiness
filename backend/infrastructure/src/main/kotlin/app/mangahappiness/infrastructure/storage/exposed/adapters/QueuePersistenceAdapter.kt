@@ -22,6 +22,7 @@ import app.mangahappiness.domain.models.source.lifecycle.InstallationStatus
 import app.mangahappiness.domain.models.source.lifecycle.SourceOperationKind
 import app.mangahappiness.domain.models.source.session.Intervention
 import app.mangahappiness.domain.models.source.session.SourceSession
+import app.mangahappiness.domain.services.DownloadBusinessService
 import app.mangahappiness.infrastructure.json.JsonValues
 import app.mangahappiness.infrastructure.storage.CatalogJson
 import app.mangahappiness.infrastructure.storage.exposed.BusinessDatabase
@@ -40,6 +41,7 @@ import app.mangahappiness.infrastructure.storage.scalar
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.case
 import org.jetbrains.exposed.v1.core.count
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.exists
@@ -52,6 +54,7 @@ import org.jetbrains.exposed.v1.core.notInList
 import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.core.plus
 import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
+import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
@@ -146,6 +149,16 @@ internal class QueuePersistenceAdapter(
     }
 
     override fun updateJob(job: DownloadJob): Boolean = db.write { update(job) != null }
+
+    override fun changeUnfinished(
+        target: JobStatus,
+        at: Long,
+    ): List<DownloadJob> =
+        db.write {
+            unfinishedJobs().mapNotNull { job ->
+                DownloadBusinessService.bulkTransition(job, target, at)?.let { checkNotNull(update(it)) }
+            }
+        }
 
     override fun complete(
         job: DownloadJob,
@@ -357,30 +370,50 @@ internal class QueuePersistenceAdapter(
             true
         }
 
-    override fun unfinished(): List<DownloadJob> =
-        db.read {
-            JobsTable
-                .selectAll()
-                .where { JobsTable.status notInList terminal.map { it.name } }
-                .orderBy(JobsTable.createdAt to SortOrder.ASC, JobsTable.externalId to SortOrder.ASC)
-                .map(::downloadJob)
-        }
+    override fun unfinished(): List<DownloadJob> = db.read { unfinishedJobs() }
+
+    private fun unfinishedJobs(): List<DownloadJob> =
+        JobsTable
+            .selectAll()
+            .where { JobsTable.status notInList terminal.map { it.name } }
+            .orderBy(JobsTable.createdAt to SortOrder.ASC, JobsTable.externalId to SortOrder.ASC)
+            .map(::downloadJob)
 
     override fun history(
         page: Int,
         size: Int,
         origin: JobOrigin?,
+        orderUnfinished: (QueueSnapshot) -> List<DownloadJob>,
+        filter: ((List<DownloadJob>) -> List<DownloadJob>)?,
     ): JobHistory =
         db.read {
             require(page >= 1 && size >= 1)
-            val filter = origin?.let { JobsTable.origin eq it.name }
-            val total = (filter?.let { JobsTable.selectAll().where(it) } ?: JobsTable.selectAll()).count().toInt()
-            val jobs =
-                (filter?.let { JobsTable.selectAll().where(it) } ?: JobsTable.selectAll())
-                    .orderBy(JobsTable.createdAt to SortOrder.DESC, JobsTable.externalId to SortOrder.DESC)
-                    .limit(size)
-                    .offset((page - 1).toLong() * size)
-                    .map(::downloadJob)
+            val pending = orderUnfinished(queueSnapshot()).filter { origin == null || it.origin == origin }
+            val history = JobsTable.selectAll().where { JobsTable.status inList terminal.map { it.name } }
+            origin?.let { history.andWhere { JobsTable.origin eq it.name } }
+            val successful = case().When(JobsTable.status inList completed.map { it.name }, intLiteral(1)).Else(intLiteral(0))
+            val ordered =
+                history.orderBy(
+                    successful to SortOrder.DESC,
+                    JobsTable.updatedAt to SortOrder.DESC,
+                    JobsTable.externalId to SortOrder.DESC,
+                )
+            val offset = (page - 1) * size
+            val (jobs, total) =
+                if (filter == null) {
+                    val count = pending.size + history.count().toInt()
+                    val head = pending.drop(offset).take(size)
+                    val tail =
+                        if (head.size < size) {
+                            ordered.limit(size - head.size).offset((offset - pending.size).coerceAtLeast(0).toLong()).map(::downloadJob)
+                        } else {
+                            emptyList()
+                        }
+                    (head + tail) to count
+                } else {
+                    val matching = filter(pending + ordered.map(::downloadJob))
+                    matching.drop(offset).take(size) to matching.size
+                }
             val byStatus =
                 JobsTable
                     .select(JobsTable.status, JobsTable.id.count())
@@ -489,11 +522,12 @@ internal class QueuePersistenceAdapter(
                 ?.toLong() ?: 0L
         }
 
-    override fun snapshot(): QueueSnapshot =
-        db.read {
-            val saved = allJobs().filter { !it.status.terminal }
-            QueueSnapshot(saved, saved.associate { it.id to pages(it.id, it.sourceId) }, lastEventId())
-        }
+    override fun snapshot(): QueueSnapshot = db.read { queueSnapshot() }
+
+    private fun queueSnapshot(): QueueSnapshot {
+        val saved = unfinishedJobs()
+        return QueueSnapshot(saved, saved.associate { it.id to pages(it.id, it.sourceId) }, lastEventId())
+    }
 
     override fun saveSession(session: SourceSession) = publicState.saveSession(session)
 

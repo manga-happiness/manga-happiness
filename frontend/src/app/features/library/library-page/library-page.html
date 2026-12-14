@@ -80,6 +80,14 @@
       />
     </div>
     @if (personal) {
+      <label class="grid w-full gap-2 sm:w-60">
+        <span class="muted text-sm">{{ 'library.sort.label' | translate }}</span>
+        <select [value]="filters().sort" (change)="setSort($event)">
+          @for (sort of sortChoices; track sort) {
+            <option [value]="sort">{{ 'library.sort.' + sort | translate }}</option>
+          }
+        </select>
+      </label>
       <div class="grid w-full gap-2 sm:w-60">
         <span class="muted text-sm">{{ 'library.filterPersonalCategories' | translate }}</span>
         <app-category-multi-select

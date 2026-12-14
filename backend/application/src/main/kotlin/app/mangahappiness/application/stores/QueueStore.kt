@@ -5,6 +5,7 @@ import app.mangahappiness.application.models.JobHistory
 import app.mangahappiness.domain.models.download.DownloadJob
 import app.mangahappiness.domain.models.download.DownloadPage
 import app.mangahappiness.domain.models.download.JobOrigin
+import app.mangahappiness.domain.models.download.JobStatus
 import app.mangahappiness.domain.models.download.QueueEvent
 import app.mangahappiness.domain.models.download.QueueSnapshot
 import app.mangahappiness.domain.models.library.LibraryAdmission
@@ -31,6 +32,11 @@ interface QueueStore {
     ): List<DownloadJob>
 
     fun updateJob(job: DownloadJob): Boolean
+
+    fun changeUnfinished(
+        target: JobStatus,
+        at: Long,
+    ): List<DownloadJob>
 
     fun retryJob(job: DownloadJob): Boolean
 
@@ -66,13 +72,15 @@ interface QueueStore {
     fun unfinished(): List<DownloadJob>
 
     /**
-     * Page [page] (from 1) of [size] jobs of the history, newest admission first (then by id), of
-     * [origin] only when given.
+     * Page [page] (from 1) of [size] jobs, with [orderUnfinished] applied to the unfiltered queue.
+     * Terminals follow in completion order. [filter] must preserve the order of its input.
      */
     fun history(
         page: Int,
         size: Int,
         origin: JobOrigin?,
+        orderUnfinished: (QueueSnapshot) -> List<DownloadJob>,
+        filter: ((List<DownloadJob>) -> List<DownloadJob>)?,
     ): JobHistory
 
     /**

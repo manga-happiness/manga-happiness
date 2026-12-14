@@ -92,4 +92,15 @@ object DownloadBusinessService {
         }
         return job.copy(status = target, updatedAt = now)
     }
+
+    fun bulkTransition(
+        job: DownloadJob,
+        target: JobStatus,
+        now: Long,
+    ): DownloadJob? {
+        require(target in setOf(JobStatus.PAUSED, JobStatus.QUEUED, JobStatus.CANCELLED))
+        if (job.status.terminal || job.status == target || (target == JobStatus.QUEUED && job.status != JobStatus.PAUSED)) return null
+        val changed = transition(job, target, now)
+        return if (target == JobStatus.QUEUED) changed.copy(errorCode = null, interventionId = null) else changed
+    }
 }

@@ -585,22 +585,35 @@ try {
     expectedBindingRevision: saved.manga.bindingRevision,
   });
 
-  await publish('1.1.0');
+  await publish('1.1.0', {
+    sources: [
+      { id: 'test.package', version: '1.1.0' },
+      { id: 'second.source', version: '1.1.0' },
+    ],
+  });
   await api('/source-repositories/' + repository.id + '/refresh', 'POST');
   const updateOffer = (await api('/source-catalog')).find(
     (offer) => offer.repositoryId === repository.id && offer.sourceId === 'test.package',
   );
   let installation = (await api('/source-installations')).find((entry) => entry.sourceId === 'test.package');
 
-  await api('/source-installations/test.package/update', 'POST', {
-    expectedRevision: installation.revision,
-    offerId: updateOffer.id,
-    catalogRevision: updateOffer.catalogRevision,
-    operationId: 'waiting-update',
-  });
-  await operation('waiting-update', 'WAITING_FOR_DOWNLOADS');
   await page.goto(base + '/sources/installed');
-  await operationsPanel.locator('[data-operation="waiting-update"]').waitFor();
+  const secondUpdate = '**/api/source-installations/second.source/update';
+  const secondName = (await api('/source-installations')).find((entry) => entry.sourceId === 'second.source').name;
+
+  await page.route(secondUpdate, (route) => route.fulfill({ status: 409, json: { code: 'STALE_OFFER' } }));
+  const [submittedUpdate] = await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith('/api/source-installations/test.package/update')),
+    page.getByRole('button', { name: pt.sourceManager.updateAll, exact: true }).click(),
+  ]);
+
+  assert.equal(submittedUpdate.status(), 200);
+  const waitingUpdate = (await submittedUpdate.json()).id;
+
+  await page.getByRole('alert').filter({ hasText: secondName }).waitFor();
+  await page.unroute(secondUpdate);
+  await operation(waitingUpdate, 'WAITING_FOR_DOWNLOADS');
+  await operationsPanel.locator(`[data-operation="${waitingUpdate}"]`).waitFor();
   await operationsPanel.getByRole('link', { name: pt.sourceManager.openDownloads }).waitFor();
   const eventsBeforeRestart = await page.evaluate(() => window.sourceManagementEventCount);
   const queriesBeforeRestart = metadataRequests.length;
@@ -608,16 +621,19 @@ try {
   await stop(backend.child);
   await start();
   assert.equal((await api('/downloads/' + pausedJobs[0].id)).status, 'PAUSED');
-  await operation('waiting-update', 'WAITING_FOR_DOWNLOADS');
+  await operation(waitingUpdate, 'WAITING_FOR_DOWNLOADS');
   await until(
     () => page.evaluate((count) => window.sourceManagementEventCount > count, eventsBeforeRestart),
     'SSE reconnect invalidates source metadata',
   );
   await until(() => metadataRequests.length > queriesBeforeRestart, 'reconnect reloads metadata');
-  await page.locator('[data-operation="waiting-update"]').getByRole('button', { name: pt.sourceManager.cancelUpdate, exact: true }).click();
-  await until(async () => (await api('/source-operations/waiting-update')).phase === 'CANCELLED', 'cancel waiting update');
+  await page
+    .locator(`[data-operation="${waitingUpdate}"]`)
+    .getByRole('button', { name: pt.sourceManager.cancelUpdate, exact: true })
+    .click();
+  await until(async () => (await api(`/source-operations/${waitingUpdate}`)).phase === 'CANCELLED', 'cancel waiting update');
   await operationsPanel.waitFor({ state: 'detached' });
-  const cancelledUpdate = page.locator('[data-operation-result="waiting-update"]');
+  const cancelledUpdate = page.locator(`[data-operation-result="${waitingUpdate}"]`);
 
   await cancelledUpdate.getByText(pt.sourceManager.phase.CANCELLED, { exact: false }).waitFor();
   await cancelledUpdate.getByRole('button', { name: pt.sourceManager.dismissOperationResult }).click();

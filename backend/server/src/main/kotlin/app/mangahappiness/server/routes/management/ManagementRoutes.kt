@@ -234,7 +234,7 @@ fun Route.managementRoutes() {
     get("/api/downloads") {
         call.respondJson(ManagementSnapshotBody.of(call.blocking { management.snapshot() }))
     }
-    // The history, paginated by the server, newest admission first; the snapshot has only unfinished jobs.
+    // The server paginates the queue in execution order followed by terminal jobs.
     get("/api/downloads/history") {
         val page = call.queryInt("page", 1)
         val size = call.queryInt("size", HISTORY_SIZES.first())
@@ -258,6 +258,11 @@ fun Route.managementRoutes() {
     }
     delete("/api/downloads/history") {
         call.respondJson(ClearedHistoryBody(call.blocking { management.clearHistory() }))
+    }
+    post("/api/downloads/actions") {
+        val body = call.receiveJson<BulkDownloadActionBody>()
+        if (body.action !in setOf("pause", "resume", "cancel")) throw InvalidRequest()
+        call.respondJson(BulkDownloadResultBody(call.blocking { management.bulkAction(body.action) }))
     }
     delete("/api/downloads/{id}") {
         val id = call.pathParameter("id")
@@ -287,6 +292,16 @@ fun Route.managementRoutes() {
 
 /** The page sizes of the download history; the first is the default. */
 private val HISTORY_SIZES = listOf(20, 50, 100)
+
+@Serializable
+private data class BulkDownloadActionBody(
+    val action: String,
+)
+
+@Serializable
+private data class BulkDownloadResultBody(
+    val changed: Int,
+)
 
 /** A JSON object body as plain values (objects as maps, arrays as lists, integers as Long). */
 private fun JsonObject.plainValues(): Map<String, Any?> = mapValues { (_, value) -> JsonValues.plain(value) }

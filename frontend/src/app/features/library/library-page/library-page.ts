@@ -9,7 +9,7 @@ import type { ChapterStatus } from '../../../core/api/chapter-status.models.js';
 import { LibraryApi } from '../../../core/api/library-api.js';
 import type { LibraryPageResult } from '../../../core/api/library.models.js';
 import { PersonalLibraryApi } from '../../../core/api/personal-library-api.js';
-import type { PersonalLibraryWork } from '../../../core/api/personal-library.models.js';
+import type { PersonalLibrarySort, PersonalLibraryWork } from '../../../core/api/personal-library.models.js';
 import { ReadingProgressApi } from '../../../core/api/reading-progress-api.js';
 import type { LibraryReading } from '../../../core/api/reading-progress.models.js';
 import { AuthSession } from '../../../core/auth/auth-session.js';
@@ -73,9 +73,11 @@ export class LibraryPage {
     personalCategories: [] as readonly string[],
     statuses: [] as readonly ChapterStatus[],
     hideNsfw: this.nsfw.hide(),
+    sort: 'latest-release' as PersonalLibrarySort,
     page: 1,
   });
   protected readonly filters = this.criteria.asReadonly();
+  protected readonly sortChoices = ['latest-release', 'title-asc', 'title-desc'] as const;
   private readonly refresh = signal(0);
   protected readonly availability = inject(SourceAvailability);
   private readonly reading = inject(ReadingProgressApi);
@@ -165,7 +167,21 @@ export class LibraryPage {
   }
 
   protected clearFilters() {
-    this.criteria.set({ query: '', categories: [], personalCategories: [], statuses: [], hideNsfw: this.nsfw.hide(), page: 1 });
+    this.criteria.update((criteria) => ({
+      ...criteria,
+      query: '',
+      categories: [],
+      personalCategories: [],
+      statuses: [],
+      hideNsfw: this.nsfw.hide(),
+      page: 1,
+    }));
+  }
+
+  protected setSort(event: Event) {
+    const sort = this.sortChoices.find((choice) => choice === (event.target as HTMLSelectElement).value);
+
+    if (sort) this.criteria.update((criteria) => ({ ...criteria, sort, page: 1 }));
   }
 
   protected setHideNsfw(hideNsfw: boolean) {
@@ -220,13 +236,13 @@ export class LibraryPage {
   }
 
   private async loadPage(
-    { query, categories, personalCategories, page, statuses, hideNsfw }: ReturnType<LibraryPage['filters']>,
+    { query, categories, personalCategories, page, statuses, hideNsfw, sort }: ReturnType<LibraryPage['filters']>,
     signal: AbortSignal,
     keepPage: boolean,
   ) {
     try {
       const result = this.personal
-        ? await this.personalApi.page(query.trim(), categories, personalCategories, page, signal, statuses, hideNsfw)
+        ? await this.personalApi.page(query.trim(), categories, personalCategories, page, signal, statuses, hideNsfw, sort)
         : await this.libraryApi.page(query.trim(), categories, page, signal, statuses, hideNsfw).then((result) => ({
             ...result,
             items: result.items.map((entry) => ({

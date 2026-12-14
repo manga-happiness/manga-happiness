@@ -67,7 +67,7 @@ it.each<readonly ChapterStatus[]>([[], ['unread']])(
       const request = page.mock.lastCall!;
 
       expect(request.slice(0, 4)).toEqual(['Work', [], [], 2]);
-      expect(request.slice(5)).toEqual([statuses, true]);
+      expect(request.slice(5)).toEqual([statuses, true, 'latest-release']);
       expect(component['filters']().page).toBe(2);
       expect(component['addQuery']()).toBe('Work');
       component['closeAdd']();

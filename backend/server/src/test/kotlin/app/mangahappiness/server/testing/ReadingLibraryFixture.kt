@@ -74,10 +74,13 @@ internal class ReadingLibraryFixture(
         title: String,
         mangaId: String,
         chapters: List<Pair<String, String>>,
+        releases: Map<String, String> = emptyMap(),
     ) = CatalogSnapshot(
         MangaDetails(
             Manga(SourceReference(SOURCE, mangaId, "{}"), title, null, "About $title", listOf("Action"), "ongoing"),
-            chapters.map { (id, number) -> Chapter(SourceReference(SOURCE, id, "{}"), mangaId, "Chapter $number", number) },
+            chapters.map { (id, number) ->
+                Chapter(SourceReference(SOURCE, id, "{}"), mangaId, "Chapter $number", number, uploadedAt = releases[id])
+            },
             REVISION,
         ),
         10,

@@ -271,6 +271,7 @@ object RoutePolicy {
             "/api/library/entries/{id}/migration/confirm",
             "/api/downloads",
             "/api/downloads/{id}/{action}",
+            "/api/downloads/actions",
             "/api/interventions/{id}/access",
             "/api/interventions/{id}/cancel",
             "/api/categories",
