@@ -752,6 +752,9 @@ and Prettier, or with `--kotlin` only ktlint. Caches (npm, Playwright browsers,
 Gradle through `setup-gradle` with the basic provider) are keyed by the versions
 that define them and saved with `if: always()`; a newer push cancels the run in
 progress and the backend jobs keep their test reports when they fail.
+`settings.gradle.kts` resolves Maven Central artifacts from Google's mirror first,
+including the Kotlin Gradle plugin and its BOM. The Gradle Plugin Portal still
+supplies plugins not published to Maven Central.
 `.github/workflows/docker-publish.yml` builds the application image on native amd64 and
 arm64 runners and runs `infra/image-checks.sh` on it before publishing. It caches Gradle
 downloads per architecture, separately from the image layers, so changes to the backend
