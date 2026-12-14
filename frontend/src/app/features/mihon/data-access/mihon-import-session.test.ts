@@ -75,6 +75,85 @@ it('resumes the caller session of its kind and follows the conversion until the 
   }
 });
 
+it.each(['personal', 'server'] as const)('cancels a %s analysis and ignores a late review', async (kind) => {
+  const progress = Promise.withResolvers<MihonSession>();
+  const cancellation = Promise.withResolvers<void>();
+  const discard = vi.fn(() => cancellation.promise);
+  const start = vi.fn(async () => ({ ...session('CONVERTING'), kind, id: 'session-2' }));
+  const read = vi.fn(() => progress.promise);
+  const { injector, imports } = harness({
+    current: vi.fn(async () => ({ ...session('CONVERTING'), kind })),
+    session: read,
+    discard,
+    start,
+  });
+
+  try {
+    await imports.load(kind);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(read).toHaveBeenCalledWith(kind, 'session-1');
+    const pending = imports.discard(true);
+    expect(discard).toHaveBeenCalledWith(kind, 'session-1', true);
+    expect(imports.busy()).toBe(true);
+
+    cancellation.resolve();
+    await pending;
+    progress.resolve({ ...session('REVIEW'), kind });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(imports.step()).toBe('upload');
+    expect(imports.busy()).toBe(false);
+
+    await imports.start(new Blob());
+    expect(imports.session()?.id).toBe('session-2');
+  } finally {
+    injector.destroy();
+  }
+});
+
+it('can cancel analysis started again from the review', async () => {
+  const discard = vi.fn(async () => undefined);
+  const { injector, imports } = harness({
+    current: vi.fn(async () => session('REVIEW')),
+    resolve: vi.fn(async () => session('CONVERTING')),
+    discard,
+  });
+
+  try {
+    await imports.load('personal');
+    await imports.resolve();
+    expect(imports.step()).toBe('converting');
+    await imports.discard(true);
+    expect(discard).toHaveBeenCalledWith('personal', 'session-1', true);
+    expect(imports.step()).toBe('upload');
+  } finally {
+    injector.destroy();
+  }
+});
+
+it('keeps the error and resumes tracking when another tab already confirmed the review', async () => {
+  const refused = new HttpErrorResponse({ status: 409, error: { code: 'MIHON_INVALID_STATE' } });
+  const current = vi.fn().mockResolvedValueOnce(session('CONVERTING')).mockResolvedValueOnce(session('APPLYING'));
+  const read = vi.fn(async () => session('REPORTED'));
+  const { injector, imports } = harness({
+    current,
+    session: read,
+    discard: vi.fn().mockRejectedValue(refused),
+  });
+
+  try {
+    await imports.load('personal');
+    await imports.discard(true);
+    expect(current).toHaveBeenCalledTimes(2);
+    expect(imports.error()).toBe('mihon.errors.MIHON_INVALID_STATE');
+    expect(imports.step()).toBe('applying');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(imports.step()).toBe('report');
+  } finally {
+    injector.destroy();
+  }
+});
+
 it('chooses a destination and skips works through the session of its kind', async () => {
   const pending = work(1, 'PENDING', 'NOT_IN_CATALOG');
   const choose = vi.fn(async () => session('REVIEW', [{ ...pending, state: 'MATCHED', manual: true }]));

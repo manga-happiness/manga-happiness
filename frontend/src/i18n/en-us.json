@@ -2132,6 +2132,7 @@
   "mihon.converting.title": "Converting identities",
   "mihon.converting.progress": "Works analyzed: {{done}} of {{total}}…",
   "mihon.converting.description": "Each source converts the backup works. You can close this screen; the analysis continues on the server.",
+  "mihon.converting.cancel": "Cancel import",
   "mihon.sources.title": "Backup sources",
   "mihon.sources.description": "These backup sources have no matching installed source. Install a suggested offer or choose the works manually.",
   "mihon.sources.unnamed": "Source {{id}}",

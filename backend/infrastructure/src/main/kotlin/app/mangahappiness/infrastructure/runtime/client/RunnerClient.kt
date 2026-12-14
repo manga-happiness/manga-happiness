@@ -104,6 +104,24 @@ class RunnerClient(
         done: (JsonObject) -> Boolean,
     ): JsonObject? = operations.await(id, timeout, done)
 
+    /** Submits and waits on the same thread so cancellation follows any submission to the runner. */
+    fun submitAndAwait(
+        id: String,
+        timeout: Duration,
+        done: (JsonObject) -> Boolean,
+        submit: () -> Unit,
+    ): JsonObject? {
+        if (Thread.currentThread().isInterrupted) throw InterruptedException()
+        try {
+            submit()
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+            return await(id, timeout, done)
+        } catch (failure: InterruptedException) {
+            runCatching { cancel(id) }
+            throw failure
+        }
+    }
+
     /** The image of an operation, handed to its single consumer. */
     fun image(
         id: String,
@@ -112,7 +130,7 @@ class RunnerClient(
 
     /** Cancels an operation in its generation (fire-and-forget) and drops its unread bytes; never starts the runner. */
     fun cancel(id: String) {
-        operations.control(id)?.cancel(id)
+        operations.requestCancellation(id)
         operations.discard(id)
     }
 

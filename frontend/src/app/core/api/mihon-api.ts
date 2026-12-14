@@ -51,8 +51,9 @@ export class MihonApi {
     return request(this.http.post<MihonSession>(`${base(kind)}/${segment(id)}/confirm`, {}));
   }
 
-  discard(kind: MihonKind, id: string) {
-    return request(this.http.post<void>(`${base(kind)}/${segment(id)}/discard`, {}));
+  discard(kind: MihonKind, id: string, analysisOnly = false) {
+    const options = analysisOnly ? { params: { analysisOnly: 'true' } } : {};
+    return request(this.http.post<void>(`${base(kind)}/${segment(id)}/discard`, {}, options));
   }
 
   catalog(query: string, source: string, signal?: AbortSignal) {

@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Timeout
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
 @Timeout(10)
@@ -162,6 +163,53 @@ class MemoryTransientCatalogTest {
             page
         }
         assertEquals(1, calls)
+    }
+
+    @Test
+    fun `cancelling a catalog caller releases its wait and lets other callers reload`() {
+        val cache = MemoryTransientCatalog()
+        val loading = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val owner =
+            FutureTask {
+                cache.search(search()) {
+                    loading.countDown()
+                    try {
+                        check(finish.await(5, TimeUnit.SECONDS))
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw SourceFailure("CANCELLED")
+                    }
+                    page
+                }
+            }
+        val cancelled = FutureTask { cache.search(search()) { error("cancelled waiter must not load") } }
+        val remaining = FutureTask { cache.search(search()) { page } }
+        val ownerThread = Thread.ofVirtual().start(owner)
+        try {
+            check(loading.await(2, TimeUnit.SECONDS))
+            val cancelledThread = Thread.ofVirtual().start(cancelled)
+            val remainingThread = Thread.ofVirtual().start(remaining)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (cancelledThread.state != Thread.State.WAITING || remainingThread.state != Thread.State.WAITING) {
+                check(System.nanoTime() < deadline)
+                Thread.sleep(5)
+            }
+            cancelledThread.interrupt()
+            assertEquals(
+                "CANCELLED",
+                (assertThrows(ExecutionException::class.java) { cancelled.get(2, TimeUnit.SECONDS) }.cause as SourceFailure).code,
+            )
+
+            ownerThread.interrupt()
+            assertEquals(
+                "CANCELLED",
+                (assertThrows(ExecutionException::class.java) { owner.get(2, TimeUnit.SECONDS) }.cause as SourceFailure).code,
+            )
+            assertEquals(page, remaining.get(2, TimeUnit.SECONDS))
+        } finally {
+            finish.countDown()
+        }
     }
 
     @Test

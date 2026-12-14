@@ -122,24 +122,36 @@ export class MihonImportSession {
     }
   }
 
-  async discard() {
+  async discard(analysisOnly = false) {
     const id = this.sessionState()?.id;
 
-    if (!id) return;
+    if (!id || this.busyState()) return;
     const token = ++this.operation;
 
+    clearTimeout(this.poll);
     this.busyState.set(true);
+    this.errorState.set(null);
 
     try {
-      await this.api.discard(this.kindValue, id);
+      await this.api.discard(this.kindValue, id, analysisOnly);
 
-      if (token === this.operation) {
-        clearTimeout(this.poll);
+      if (token === this.operation && !this.destroyed) {
         this.sessionState.set(null);
-        this.errorState.set(null);
       }
     } catch (error) {
-      if (token === this.operation) this.errorState.set(errorMessage(error));
+      if (token === this.operation && !this.destroyed) {
+        this.errorState.set(errorMessage(error));
+        if (analysisOnly) {
+          try {
+            const latest = await this.api.current(this.kindValue);
+
+            if (token === this.operation && !this.destroyed) this.sessionState.set(latest);
+          } catch {
+            // Keep the cancellation error. Polling can recover a transient failure.
+          }
+          if (token === this.operation) this.schedule();
+        }
+      }
     } finally {
       if (token === this.operation) this.busyState.set(false);
     }

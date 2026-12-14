@@ -20,7 +20,7 @@ concurrency:
 jobs:
   static:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       # The pinned gitleaks build, verified by its published SHA-256; findings are redacted in the log.
@@ -71,7 +71,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - id: setup
@@ -116,7 +116,7 @@ jobs:
     name: gradle (ubuntu-24.04)
     # Match the application image and its pinned libvips packages.
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - id: setup
@@ -179,7 +179,7 @@ jobs:
   gradle-windows:
     name: gradle (windows-latest)
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - id: setup
@@ -222,7 +222,7 @@ jobs:
   # Builds the frontend and TypeScript packages for the UI scripts in parallel with Gradle.
   ui-build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - id: setup
@@ -254,25 +254,32 @@ jobs:
     needs: [ui-build, gradle-linux]
     # The pinned libvips packages need Ubuntu 24.04, the base of the application image.
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: application
             script: test:ui
+            timeout: 5
           - name: sources and downloads
             script: test:sources
+            timeout: 15
           - name: shared SSE
             script: test:sse
+            timeout: 5
           - name: reading progress
             script: test:progress
+            timeout: 12
           - name: reading API keys
             script: test:api-keys
+            timeout: 5
           - name: trackers
             script: test:trackers
+            timeout: 5
           - name: outbound proxies
             script: test:proxies
+            timeout: 5
     steps:
       - uses: actions/checkout@v4
       - id: setup

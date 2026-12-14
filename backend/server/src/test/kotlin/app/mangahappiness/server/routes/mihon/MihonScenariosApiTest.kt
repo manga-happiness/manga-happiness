@@ -188,6 +188,7 @@ class MihonScenariosApiTest {
         upstream: Long?,
         mode: String? = "offline",
         accepted: List<Long> = emptyList(),
+        stats: Path? = null,
     ) {
         if (sourceId == "test.kotlin") {
             // The source the runner executes: its real package, with this test's upstream identity.
@@ -195,6 +196,7 @@ class MihonScenariosApiTest {
                 app,
                 directory.resolve("business"),
                 control,
+                stats = stats,
                 identityMode = mode ?: identityMode,
                 accepted = accepted.map { it.toString() },
             ) {
@@ -226,6 +228,20 @@ class MihonScenariosApiTest {
         app
             .get(SourceInstallationStore::class.java)
             .createInstallation(SourceInstallation(sourceId, "injected", SourceOriginKind.LOCAL_BUNDLED, null, null, source, 1))
+    }
+
+    private fun waitForCalls(
+        stats: Path,
+        name: String,
+        count: Int,
+    ) {
+        val deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos()
+        while (System.nanoTime() < deadline) {
+            val observed = runCatching { json.readTree(Files.readString(stats)).path(name).asInt() }.getOrNull()
+            if (observed == count) return
+            Thread.sleep(25)
+        }
+        error("Expected $count $name calls from the source fixture")
     }
 
     /** The runner work as a server catalog work (chapters 3, 2 and 1); returns its library ID. */
@@ -990,6 +1006,98 @@ class MihonScenariosApiTest {
             assertTrue(progress.work(curatorId, "test.kotlin", "9007199254740993").isEmpty())
             assertTrue(progress.work(readerId, "test.kotlin", "9007199254740993").isEmpty())
             assertTrue(app.get(TrackerConnectionStore::class.java).connections(curatorId).isEmpty())
+        }
+    }
+
+    @Test
+    fun `cancelling online analysis aborts the runner operation in both libraries and releases the queue`() {
+        val stats = directory.resolve("identity-calls.json")
+        val held = "/manga/hold-first"
+        val next = "/manga/hold-next"
+        val file = backup(listOf(work(held), work(next)), kitsuToken = "good")
+        Files.writeString(control, """{"chapterCount":3,"holdIdentityUrls":["$held","$next"]}""")
+        app().use { app ->
+            install(app, "test.kotlin", UPSTREAM, "online", stats = stats)
+            val (_, personal) = reader(app, "ana")
+            val (_, other) = reader(app, "bia")
+            val (_, curator) = reader(app, "curador", "curator")
+            val store = app.get(MihonImportStore::class.java)
+
+            for ((index, flow) in listOf("personal" to personal, "server" to curator).withIndex()) {
+                val (kind, cookie) = flow
+                val path = "/mihon/$kind"
+                val started = upload(app, path, file, cookie)
+                assertEquals(201, started.statusCode(), started.body())
+                val id = started.tree().path("id").asString()
+                val cancel = "$path/$id/discard?analysisOnly=true"
+                waitForCalls(stats, "identitiesHeld", index + 1)
+
+                if (kind == "personal") {
+                    assertEquals(1, store.credentials(id).size)
+                    assertEquals(404, call(app, cancel, "POST", cookie = other).statusCode())
+                } else {
+                    assertEquals(403, call(app, cancel, "POST", cookie = personal).statusCode())
+                }
+                assertEquals("CONVERTING", call(app, "$path/$id", cookie = cookie).tree().path("state").asString())
+
+                val queued = upload(app, "/mihon/personal", file, other)
+                assertEquals(201, queued.statusCode(), queued.body())
+                val queuedId = queued.tree().path("id").asString()
+                assertEquals(204, call(app, "/mihon/personal/$queuedId/discard?analysisOnly=true", "POST", cookie = other).statusCode())
+
+                assertEquals(204, call(app, cancel, "POST", cookie = cookie).statusCode())
+                waitForCalls(stats, "identitiesCancelled", index + 1)
+                assertEquals(404, call(app, "$path/$id", cookie = cookie).statusCode())
+                assertTrue(store.works(id).isEmpty())
+                assertTrue(store.credentials(id).isEmpty())
+                assertEquals(204, call(app, "$path/current", cookie = cookie).statusCode())
+                assertEquals(204, call(app, "/mihon/personal/current", cookie = other).statusCode())
+
+                val replacement = upload(app, path, backup(emptyList()), cookie)
+                assertEquals(201, replacement.statusCode(), replacement.body())
+                val replacementPath = "$path/${replacement.tree().path("id").asString()}"
+                waitFor(app, replacementPath, "REVIEW", cookie)
+                assertEquals(204, call(app, "$replacementPath/discard?analysisOnly=true", "POST", cookie = cookie).statusCode())
+                assertEquals(index + 1, json.readTree(Files.readString(stats)).path("identitiesHeld").asInt())
+            }
+            assertTrue(app.get(LibraryRepository::class.java).library().isEmpty())
+        }
+        app().use { app ->
+            val personal = TestSessions.signIn("${app.base}/api", "/auth/login", "ana", "ana-password")
+            val curator = TestSessions.signIn("${app.base}/api", "/auth/login", "curador", "curador-password")
+            assertEquals(204, call(app, "/mihon/personal/current", cookie = personal).statusCode())
+            assertEquals(204, call(app, "/mihon/server/current", cookie = curator).statusCode())
+        }
+    }
+
+    @Test
+    fun `cancelling analysis cannot discard a confirmed import or its report`() {
+        val stats = directory.resolve("identity-calls.json")
+        val held = "/manga/hold-first"
+        Files.writeString(control, """{"holdIdentityUrls":["$held"]}""")
+        app().use { app ->
+            install(app, "test.kotlin", UPSTREAM, "online", stats = stats)
+            val (_, reader) = reader(app, "ana")
+            val curator = TestSessions.cookie(app)
+            val uploaded = upload(app, "/mihon/personal", backup(emptyList()), reader)
+            val path = "/mihon/personal/${uploaded.tree().path("id").asString()}"
+            waitFor(app, path, "REVIEW", reader)
+
+            val blocker = upload(app, "/mihon/server", backup(listOf(work(held))), curator)
+            val blockerPath = "/mihon/server/${blocker.tree().path("id").asString()}"
+            waitForCalls(stats, "identitiesHeld", 1)
+
+            val confirmed = call(app, "$path/confirm", "POST", cookie = reader)
+            assertEquals(200, confirmed.statusCode(), confirmed.body())
+            assertEquals("APPLYING", confirmed.tree().path("state").asString())
+            val cancel = "$path/discard?analysisOnly=true"
+            assertEquals(409, call(app, cancel, "POST", cookie = reader).statusCode())
+
+            assertEquals(204, call(app, "$blockerPath/discard?analysisOnly=true", "POST", cookie = curator).statusCode())
+            waitFor(app, path, "REPORTED", reader)
+            assertEquals(409, call(app, cancel, "POST", cookie = reader).statusCode())
+            assertEquals("REPORTED", call(app, path, cookie = reader).tree().path("state").asString())
+            assertEquals(204, call(app, "$path/discard", "POST", cookie = reader).statusCode())
         }
     }
 

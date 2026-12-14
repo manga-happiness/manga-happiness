@@ -93,7 +93,8 @@ fun Route.mihonRoutes() {
         post("/{sessionId}/discard") {
             val user = call.user()
             val id = call.pathParameter("sessionId")
-            call.blocking { imports.discard(user, kind, id) }
+            val analysisOnly = call.query("analysisOnly") == "true"
+            call.blocking { imports.discard(user, kind, id, analysisOnly) }
             call.respondNoContent(CacheControls.NO_STORE)
         }
     }
