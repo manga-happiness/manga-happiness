@@ -1,0 +1,43 @@
+name: Publish contract packages to npm
+
+on:
+  workflow_call:
+    inputs:
+      dry-run:
+        description: Pack and check an edge release without publishing.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Install with the pinned npm
+        run: |
+          npm install --global "$(node -p "require('./package.json').packageManager")"
+          npm ci
+      - name: Build the contract packages
+        run: npm run build:contracts
+      - name: Dry-run the release
+        if: inputs.dry-run
+        env:
+          CONTRACT_RELEASE_REF: refs/heads/master
+        run: npm run contract-release -- --dry-run
+      - name: Publish with npm Trusted Publishing and provenance
+        if: '!inputs.dry-run'
+        run: npm run contract-release

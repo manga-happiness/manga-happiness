@@ -4,28 +4,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { npm, packageContracts } from './package-contracts.mjs';
-
-const root = fileURLToPath(new URL('../', import.meta.url));
-const artifacts = resolve(root, '.build/contracts');
-const packages = await packageContracts(artifacts);
-
-for (const pkg of packages) {
-  assert.ok(pkg.files.includes('LICENSE'));
-  assert.ok(pkg.files.includes('THIRD_PARTY_NOTICES.md'));
-  assert.ok(pkg.files.includes('LICENSES/Keiyoushi-Apache-2.0.txt'));
-  assert.ok(!pkg.files.some((file) => /(?:^|\/)(?:backend|frontend|extractor-runner|extensions)(?:\/|$)/.test(file)));
-  assert.ok(!pkg.manifest.scripts);
-
-  for (const [name, version] of Object.entries(pkg.manifest.dependencies ?? {})) {
-    assert.ok(!/runner|frontend|backend|mangalivre|mangaflix/.test(name));
-    assert.match(version, /^\d+\.\d+\.\d+$/);
-  }
-}
+import { prepareContractRelease } from './contract-release.mjs';
+import { contractNames, npm } from './package-contracts.mjs';
 
 const directory = await mkdtemp(resolve(tmpdir(), 'manga-contract-consumer-'));
+const artifacts = resolve(directory, 'artifacts');
+let packages = [];
 let base;
 const server = createServer(async (request, response) => {
   try {
@@ -68,7 +53,7 @@ const server = createServer(async (request, response) => {
       response.end(
         JSON.stringify({
           name: pkg.name,
-          'dist-tags': { latest: pkg.version },
+          'dist-tags': { edge: pkg.version },
           versions: {
             [pkg.version]: {
               ...pkg.manifest,
@@ -90,6 +75,32 @@ const server = createServer(async (request, response) => {
 try {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
+  const release = await prepareContractRelease({ ref: 'refs/heads/master', runNumber: '1', origin: base, output: artifacts });
+
+  packages = release.packages;
+  assert.equal(release.tag, 'edge');
+  assert.equal(packages.length, contractNames.length);
+
+  for (const pkg of packages) {
+    assert.equal(pkg.version, release.version);
+    assert.ok(pkg.files.includes('LICENSE'));
+    assert.ok(pkg.files.includes('THIRD_PARTY_NOTICES.md'));
+    assert.ok(pkg.files.includes('LICENSES/Keiyoushi-Apache-2.0.txt'));
+    assert.ok(!pkg.files.some((file) => /(?:^|\/)(?:backend|frontend|extractor-runner|extensions)(?:\/|$)/.test(file)));
+    assert.ok(!pkg.manifest.scripts);
+
+    for (const [name, version] of Object.entries(pkg.manifest.dependencies ?? {})) {
+      assert.ok(!/runner|frontend|backend|mangalivre|mangaflix/.test(name));
+
+      if (name.startsWith('@manga-happiness/')) {
+        assert.ok(packages.some((candidate) => candidate.name === name));
+        assert.equal(version, release.version);
+      } else {
+        assert.match(version, /^\d+\.\d+\.\d+$/);
+      }
+    }
+  }
+
   await writeFile(resolve(directory, '.npmrc'), `@manga-happiness:registry=${base}\nignore-scripts=true\naudit=false\nfund=false\n`);
   await writeFile(
     resolve(directory, 'package.json'),
@@ -106,6 +117,12 @@ try {
   );
   await npm(['install', '--ignore-scripts', '--no-audit', '--no-fund'], directory);
   await npm(['ci', '--ignore-scripts', '--no-audit', '--no-fund'], directory);
+  const lock = JSON.parse(await readFile(resolve(directory, 'package-lock.json'), 'utf8'));
+
+  for (const pkg of packages) {
+    assert.equal(lock.packages[`node_modules/${pkg.name}`].version, release.version);
+  }
+
   const consumer = `
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -133,7 +150,7 @@ try {
 } finally {
   await context.close();
 }
-console.log('External exact-version consumer invoked the published standalone source contract.');
+console.log('External exact-version consumer installed and invoked the edge contracts without latest.');
 `;
 
   await writeFile(resolve(directory, 'consumer.mjs'), consumer);
