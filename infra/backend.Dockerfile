@@ -7,6 +7,7 @@ COPY scripts ./scripts
 COPY tsconfig.base.json tsconfig.node.json ./
 COPY LICENSE THIRD_PARTY_NOTICES.md ./
 COPY LICENSES ./LICENSES
+COPY third-party/jvm-sources/ ./third-party/jvm-sources/
 ARG MANGA_BUILD_VERSION
 # The frontend, the notices and the runner bundled in the image (same layout as a runner release).
 # Playwright and impit (with the native package of this architecture, which `npm ci` installed) stay
