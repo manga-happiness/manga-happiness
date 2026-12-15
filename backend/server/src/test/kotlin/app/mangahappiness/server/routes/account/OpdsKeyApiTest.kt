@@ -144,17 +144,18 @@ class OpdsKeyApiTest {
     }
 
     @Test
-    fun `the OPDS NSFW preference starts on and changes apart from the list preference`() {
+    fun `the OPDS NSFW preference starts on and stays independent of library filters`() {
         start().use { app ->
             val admin = TestSessions.signIn("http://127.0.0.1:${app.port}/api", "/setup", TestSessions.ADMIN, TestSessions.PASSWORD)
             val initial = app.call("/api/me/nsfw-preference", cookie = admin).tree()
-            assertTrue(initial.path("hideNsfw").asBoolean())
+            assertEquals(1, initial.size())
             assertTrue(initial.path("hideNsfwOpds").asBoolean())
-            val lists = app.call("/api/me/nsfw-preference", "PUT", """{"hideNsfw":false}""", admin).tree()
+            val lists = app.call("/api/me/library/filters", "PATCH", """{"hideNsfw":false}""", admin).tree()
             assertFalse(lists.path("hideNsfw").asBoolean())
-            assertTrue(lists.path("hideNsfwOpds").asBoolean())
+            val afterListChange = app.call("/api/me/nsfw-preference", cookie = admin).tree()
+            assertTrue(afterListChange.path("hideNsfwOpds").asBoolean())
             val opds = app.call("/api/me/nsfw-preference", "PUT", """{"hideNsfwOpds":false}""", admin).tree()
-            assertFalse(opds.path("hideNsfw").asBoolean())
+            assertEquals(1, opds.size())
             assertFalse(opds.path("hideNsfwOpds").asBoolean())
         }
     }

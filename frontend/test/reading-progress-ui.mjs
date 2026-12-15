@@ -780,6 +780,11 @@ try {
       'only the downloaded job matches',
     );
     await curator.page.goto(`${base}/my-library`);
+    // This visit restores the last library selection, so isolate the downloaded status first.
+    await curatorSelector.focus();
+    await curatorSelector.press('ArrowDown');
+    await curator.page.getByRole('button', { name: 'Limpar seleção de status' }).click();
+    await curatorSelector.press('Escape');
     await chooseStatus(curator.page, ['Baixado']);
     await libraryCard.waitFor();
     assert.equal((await admin(`/api/storage/chapters/${admission.body[0].id}/delete`, { method: 'POST', body: '{}' })).status, 200);

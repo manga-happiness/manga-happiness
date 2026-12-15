@@ -28,7 +28,7 @@
         </select>
       </label>
       <app-chapter-status-filter [(selected)]="workStatuses.selected" [feedback]="workStatuses" />
-      <app-nsfw-toggle [labelled]="false" [hide]="nsfw.hide()" (hideChange)="nsfw.set($event)" />
+      <app-nsfw-toggle [labelled]="false" [hide]="nsfw()" (hideChange)="nsfw.set($event)" />
       <p-button
         [label]="'imports.assign' | translate: { count: (selection().length | uiNumber) }"
         [disabled]="!work() || !selection().length || imports.busy()"

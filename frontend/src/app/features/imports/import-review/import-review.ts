@@ -6,7 +6,6 @@ import { ButtonModule } from '@openng/optimus-ui/button';
 import type { ImportItem } from '../../../core/api/chapter-import.models.js';
 import { ChapterStatusResults } from '../../../core/library/chapter-status-results.js';
 import { withoutNsfw } from '../../../core/library/nsfw-filter.js';
-import { NsfwPreference } from '../../../core/library/nsfw-preference.js';
 import { ChapterStatusFilter } from '../../../shared/ui/chapter-status-filter/chapter-status-filter.js';
 import { NsfwToggle } from '../../../shared/ui/nsfw-toggle/nsfw-toggle.js';
 import { UiBytes } from '../../../shared/presentation/ui-bytes.js';
@@ -214,11 +213,11 @@ export class ImportReview {
   );
   protected readonly workStatuses = this.statusResults.list(this.imports.works, (work) => ({ libraryId: work.libraryId }));
   /** Hides NSFW works among the suggested destinations only; items and the chosen work stay. */
-  protected readonly nsfw = inject(NsfwPreference).listToggle();
+  protected readonly nsfw = signal(true);
   protected readonly visibleWorks = computed(() =>
     withoutNsfw(
       this.workStatuses.matches(),
-      this.nsfw.hide(),
+      this.nsfw(),
       (entry) => entry.nsfw === true,
       (entry) => entry.libraryId === this.work(),
     ),

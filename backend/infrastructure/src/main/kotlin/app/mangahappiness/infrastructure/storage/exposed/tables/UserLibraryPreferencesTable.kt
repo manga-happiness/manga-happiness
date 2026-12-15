@@ -8,6 +8,8 @@ internal object UserLibraryPreferencesTable : Table("user_library_preferences") 
     val id = integer("id").autoIncrement()
     val userId = integer("user_id").references(UsersTable.id, onDelete = ReferenceOption.CASCADE)
     val autoAdd = bool("auto_add")
+    val personalFiltersJson = text("personal_filters_json").nullable()
+    val serverFiltersJson = text("server_filters_json").nullable()
 
     override val primaryKey = PrimaryKey(id)
 

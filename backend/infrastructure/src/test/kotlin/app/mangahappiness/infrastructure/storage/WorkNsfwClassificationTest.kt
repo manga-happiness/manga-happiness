@@ -127,9 +127,9 @@ class WorkNsfwClassificationTest {
         val store = fixture.bean<NsfwPreferenceStore>()
         val ana = "00000000-0000-4000-8000-000000000001"
         val bia = "00000000-0000-4000-8000-000000000002"
-        assertTrue(store.hideNsfw(ana))
-        store.saveHideNsfw(ana, false)
-        assertFalse(store.hideNsfw(ana))
-        assertTrue(store.hideNsfw(bia))
+        assertTrue(store.hideNsfwOpds(ana))
+        store.saveHideNsfwOpds(ana, false)
+        assertFalse(store.hideNsfwOpds(ana))
+        assertTrue(store.hideNsfwOpds(bia))
     }
 }

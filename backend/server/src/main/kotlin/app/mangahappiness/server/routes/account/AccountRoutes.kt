@@ -2,7 +2,6 @@ package app.mangahappiness.server.routes.account
 
 import app.mangahappiness.application.models.LanguagePreference
 import app.mangahappiness.server.http.CacheControls
-import app.mangahappiness.server.http.InvalidRequest
 import app.mangahappiness.server.http.blocking
 import app.mangahappiness.server.http.components
 import app.mangahappiness.server.http.receiveJson
@@ -16,7 +15,7 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.put
 import kotlinx.serialization.Serializable
 
-/** The signed-in user's own account: identity, interface language, NSFW list preference and password. */
+/** The signed-in user's identity, language, OPDS preference and password. */
 fun Route.accountRoutes() {
     val account = application.components.accounts.account
 
@@ -38,21 +37,13 @@ fun Route.accountRoutes() {
 
     get("/api/me/nsfw-preference") {
         val userId = call.session().user.id
-        call.respondFresh(call.blocking { NsfwPreferenceView(account.hideNsfw(userId), account.hideNsfwOpds(userId)) })
+        call.respondFresh(OpdsNsfwPreference(call.blocking { account.hideNsfwOpds(userId) }))
     }
 
     put("/api/me/nsfw-preference") {
-        // Each preference changes only when the request names it.
-        val body = call.receiveJson<NsfwPreferenceRequest>()
-        if (body.hideNsfw == null && body.hideNsfwOpds == null) throw InvalidRequest()
+        val body = call.receiveJson<OpdsNsfwPreference>()
         val userId = call.session().user.id
-        val view =
-            call.blocking {
-                body.hideNsfw?.let { account.saveHideNsfw(userId, it) }
-                body.hideNsfwOpds?.let { account.saveHideNsfwOpds(userId, it) }
-                NsfwPreferenceView(account.hideNsfw(userId), account.hideNsfwOpds(userId))
-            }
-        call.respondFresh(view)
+        call.respondFresh(OpdsNsfwPreference(call.blocking { account.saveHideNsfwOpds(userId, body.hideNsfwOpds) }))
     }
 
     put("/api/me/password") {
@@ -71,17 +62,9 @@ private class PasswordChangeRequest(
     override fun toString(): String = "PasswordChangeRequest(redacted)"
 }
 
-/** Whether the user's lists start hiding NSFW works, and whether the user's OPDS feeds hide them. */
 @Serializable
-private data class NsfwPreferenceView(
-    val hideNsfw: Boolean,
+private data class OpdsNsfwPreference(
     val hideNsfwOpds: Boolean,
-)
-
-@Serializable
-private data class NsfwPreferenceRequest(
-    val hideNsfw: Boolean? = null,
-    val hideNsfwOpds: Boolean? = null,
 )
 
 @Serializable

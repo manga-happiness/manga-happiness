@@ -13,6 +13,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Path
 import java.time.Duration
+import java.util.concurrent.CompletableFuture
 
 /** NSFW classification routes: the server setting is administrator configuration, the preference is per account. */
 @Timeout(120)
@@ -96,17 +97,67 @@ class WorkNsfwApiTest {
     }
 
     @Test
-    fun `each account hides NSFW by default and keeps its own preference`() {
+    fun `each account keeps separate library filter preferences`() {
         TestServer.start(directory).use { app ->
             val admin = TestSessions.cookie(app)
             val reader = app.user(admin, "lia", "reader")
-            val path = "/me/nsfw-preference"
+            val curator = app.user(admin, "bia", "curator")
+            val personal = "/me/library/filters"
+            val server = "/library/filters"
 
-            assertEquals(true, TestJson.readTree(app.call(path, reader).body()).path("hideNsfw").asBoolean())
-            val saved = app.call(path, reader, "PUT", """{"hideNsfw":false}""")
+            assertEquals(true, TestJson.readTree(app.call(personal, reader).body()).path("hideNsfw").isNull)
+            assertEquals(403, app.call(server, reader).statusCode())
+            assertEquals(403, app.call(server, reader, "PATCH", """{"hideNsfw":false}""").statusCode())
+            assertEquals(200, app.call(server, curator, "PATCH", """{"hideNsfw":false,"statuses":["started"]}""").statusCode())
+            assertEquals(200, app.call("/me/library/preferences", reader, "PUT", """{"autoAdd":true}""").statusCode())
+            val saved = app.call(personal, reader, "PATCH", """{"hideNsfw":false,"sort":"title-desc","statuses":[]}""")
             assertEquals(200, saved.statusCode(), saved.body())
-            assertEquals(false, TestJson.readTree(app.call(path, reader).body()).path("hideNsfw").asBoolean())
-            assertEquals(true, TestJson.readTree(app.call(path, admin).body()).path("hideNsfw").asBoolean())
+            val restored = TestJson.readTree(app.call(personal, reader).body())
+            assertEquals(false, restored.path("hideNsfw").asBoolean())
+            assertEquals("title-desc", restored.path("sort").asString())
+            assertEquals(0, restored.path("statuses").size())
+            assertEquals(true, TestJson.readTree(app.call("/me/library/preferences", reader).body()).path("autoAdd").asBoolean())
+            assertEquals(true, TestJson.readTree(app.call(personal, curator).body()).path("hideNsfw").isNull)
+            assertEquals(true, TestJson.readTree(app.call(server, admin).body()).path("hideNsfw").isNull)
+            assertEquals(400, app.call(server, curator, "PATCH", """{"sort":"title-asc"}""").statusCode())
+            assertEquals(400, app.call(personal, reader, "PATCH", """{"statuses":["other"]}""").statusCode())
+            assertEquals(400, app.call(personal, reader, "PATCH", """{"sort":"other"}""").statusCode())
+            assertEquals(restored, TestJson.readTree(app.call(personal, reader).body()))
         }
+    }
+
+    @Test
+    fun `category selections use their own scope and simultaneous changes are merged`() {
+        TestServer.start(directory).use { app ->
+            val admin = TestSessions.cookie(app)
+            val reader = app.user(admin, "lia", "reader")
+            val personal = "/me/library/filters"
+            val serverCategory = app.call("/categories", admin, "POST", """{"name":"Servidor"}""").categoryId()
+            val ownCategory = app.call("/me/categories", reader, "POST", """{"name":"Minha"}""").categoryId()
+            val otherCategory = app.call("/me/categories", admin, "POST", """{"name":"Outra"}""").categoryId()
+            val changes =
+                listOf(
+                    """{"statuses":["started","downloaded"]}""",
+                    """{"serverCategoryIds":["$serverCategory","$ownCategory","UNCATEGORIZED"]}""",
+                    """{"personalCategoryIds":["$ownCategory","$otherCategory","UNCATEGORIZED"]}""",
+                )
+            val writes = changes.map { body -> CompletableFuture.supplyAsync { app.call(personal, reader, "PATCH", body) } }
+            writes.forEach { assertEquals(200, it.join().statusCode()) }
+            val saved = TestJson.readTree(app.call(personal, reader).body())
+            assertEquals(setOf("started", "downloaded"), saved.path("statuses").map { it.asString() }.toSet())
+            assertEquals(setOf(serverCategory, "UNCATEGORIZED"), saved.path("serverCategoryIds").map { it.asString() }.toSet())
+            assertEquals(setOf(ownCategory, "UNCATEGORIZED"), saved.path("personalCategoryIds").map { it.asString() }.toSet())
+
+            assertEquals(204, app.call("/me/categories/$ownCategory", reader, "DELETE").statusCode())
+            assertEquals(204, app.call("/categories/$serverCategory", admin, "DELETE").statusCode())
+            val restored = TestJson.readTree(app.call(personal, reader).body())
+            assertEquals(listOf("UNCATEGORIZED"), restored.path("serverCategoryIds").map { it.asString() })
+            assertEquals(listOf("UNCATEGORIZED"), restored.path("personalCategoryIds").map { it.asString() })
+        }
+    }
+
+    private fun HttpResponse<String>.categoryId(): String {
+        assertEquals(200, statusCode(), body())
+        return TestJson.readTree(body()).path("id").asString()
     }
 }

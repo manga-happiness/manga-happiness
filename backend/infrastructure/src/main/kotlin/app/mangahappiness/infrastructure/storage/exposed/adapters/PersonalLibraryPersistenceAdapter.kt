@@ -3,6 +3,8 @@ package app.mangahappiness.infrastructure.storage.exposed.adapters
 import app.mangahappiness.application.AccountFailure
 import app.mangahappiness.application.AutomationFailure
 import app.mangahappiness.application.models.LibraryCandidate
+import app.mangahappiness.application.models.LibraryFilterScope
+import app.mangahappiness.application.models.LibraryFilters
 import app.mangahappiness.application.stores.PersonalLibraryStore
 import app.mangahappiness.domain.models.library.Category
 import app.mangahappiness.domain.models.library.LibraryEntry
@@ -250,6 +252,42 @@ internal class PersonalLibraryPersistenceAdapter(
         }
 
     override fun autoAdd(owner: String): Boolean = db.read { preference(ownerId(owner))?.get(UserLibraryPreferencesTable.autoAdd) ?: false }
+
+    override fun filters(
+        owner: String,
+        scope: LibraryFilterScope,
+    ): LibraryFilters = db.read { StoredLibraryFilters.decode(preference(ownerId(owner))?.get(filtersColumn(scope))) }
+
+    override fun saveFilters(
+        owner: String,
+        scope: LibraryFilterScope,
+        changes: LibraryFilters,
+    ): LibraryFilters =
+        db.write {
+            val userId = ownerId(owner)
+            val row = preference(userId)
+            val column = filtersColumn(scope)
+            val updated = StoredLibraryFilters.decode(row?.get(column)).updatedBy(changes)
+            val value = StoredLibraryFilters.encode(updated)
+            if (row == null) {
+                UserLibraryPreferencesTable.insert {
+                    it[UserLibraryPreferencesTable.userId] = userId
+                    it[autoAdd] = false
+                    it[column] = value
+                }
+            } else {
+                UserLibraryPreferencesTable.update({ UserLibraryPreferencesTable.id eq row[UserLibraryPreferencesTable.id] }) {
+                    it[column] = value
+                }
+            }
+            updated
+        }
+
+    private fun filtersColumn(scope: LibraryFilterScope) =
+        when (scope) {
+            LibraryFilterScope.PERSONAL -> UserLibraryPreferencesTable.personalFiltersJson
+            LibraryFilterScope.SERVER -> UserLibraryPreferencesTable.serverFiltersJson
+        }
 
     override fun setAutoAdd(
         owner: String,

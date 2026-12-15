@@ -3,19 +3,13 @@ import { Injectable, inject } from '@angular/core';
 import type { WorkNsfw } from './catalog.models.js';
 import { request, segment } from './http-request.js';
 
-/** Whether the user's lists start hiding NSFW works, and whether the user's OPDS feeds hide them. */
-export interface NsfwPreferences {
-  hideNsfw: boolean;
-  hideNsfwOpds: boolean;
-}
-
-/** NSFW classification of works, the server propagation setting and each user's list and OPDS preferences. */
+/** NSFW classification, server propagation and the account's OPDS preference. */
 @Injectable({ providedIn: 'root' })
 export class NsfwApi {
   private readonly http = inject(HttpClient);
 
-  preference() {
-    return request(this.http.get<NsfwPreferences>('api/me/nsfw-preference'));
+  opdsPreference() {
+    return request(this.http.get<{ hideNsfwOpds: boolean }>('api/me/nsfw-preference'));
   }
 
   /** Changes a library work's classification; a work whose classification is no longer [expected] answers 409. */

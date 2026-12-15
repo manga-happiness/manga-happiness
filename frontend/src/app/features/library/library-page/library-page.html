@@ -56,13 +56,26 @@
         (valueChange)="setText($event)"
       />
     </div>
+  } @else if (loading()) {
+    <div class="w-full md:w-72" aria-hidden="true">
+      <p-skeleton height="2.5rem" />
+    </div>
   }
 </div>
 @let initialAddQuery = addQuery();
 @if (initialAddQuery !== null) {
   <app-add-server-works [initialQuery]="initialAddQuery" (added)="added()" (cancelled)="closeAdd()" />
 }
-@if (result()?.libraryEmpty === false) {
+@if (!result() && loading()) {
+  <div class="library-filter-skeleton mb-4 flex flex-wrap gap-4" aria-hidden="true">
+    @for (filter of personal ? [1, 2, 3, 4, 5] : [1, 2, 3]; track filter) {
+      <div class="grid w-full gap-2" [class]="filter === 2 ? 'sm:w-40' : 'sm:w-60'">
+        <p-skeleton width="6rem" height="1.25rem" />
+        <p-skeleton height="2.5rem" />
+      </div>
+    }
+  </div>
+} @else if (result()?.libraryEmpty === false) {
   <div class="mb-4 flex flex-wrap gap-4">
     <div class="grid w-full gap-2 sm:w-60">
       <span class="muted text-sm">{{ 'chapterStatus.label' | translate }}</span>
@@ -82,7 +95,7 @@
     @if (personal) {
       <label class="grid w-full gap-2 sm:w-60">
         <span class="muted text-sm">{{ 'library.sort.label' | translate }}</span>
-        <select [value]="filters().sort" (change)="setSort($event)">
+        <select [ngModel]="filters().sort" (ngModelChange)="setSort($event)">
           @for (sort of sortChoices; track sort) {
             <option [value]="sort">{{ 'library.sort.' + sort | translate }}</option>
           }
@@ -101,93 +114,115 @@
     }
   </div>
 }
-@if (loading()) {
-  <p role="status">{{ 'library.loading' | translate }}</p>
-} @else if (error()) {
-  <div class="notice error" role="alert">
-    {{ error() | translate }}
-    <button type="button" class="text-button ml-2" (click)="retry()">
-      {{ 'library.retry' | translate }}
-    </button>
-  </div>
-} @else if (result(); as current) {
-  @if (!current.libraryEmpty && readingError(); as reason) {
-    <div class="notice error mb-4" role="alert">
-      {{ 'library.readingError' | translate: { reason: (reason | translate) } }}
-      <button type="button" class="text-button ml-2" (click)="retry()">{{ 'library.retry' | translate }}</button>
-    </div>
-  }
-  <div class="manga-grid">
-    @for (manga of current.items; track manga.libraryId) {
-      @let reading = readingFor(manga.libraryId);
-      @let next = reading?.next;
-      @let titleId = 'library-work-' + $index;
-      <article class="panel manga-card flex flex-col" [class.caught-up]="reading?.unread === 0" [attr.aria-labelledby]="titleId">
-        <a class="block flex-1" [routerLink]="route(manga.librarySourceId, manga.libraryId)" [queryParams]="originParams">
-          <div class="manga-art">
-            <app-manga-cover [url]="manga.coverUrl" [title]="manga.title" />
-            @if (reading?.unread) {
-              <div class="unread-badge" aria-hidden="true">{{ reading?.unread }}</div>
-            }
-          </div>
-          <div class="manga-caption">
-            <h2 [id]="titleId">{{ manga.title }}</h2>
-            <span>{{
-              manga.librarySourceId === 'unknown' ? ('migration.unknownSource' | translate) : availability.sourceName(manga.librarySourceId)
-            }}</span>
-            @if (reading) {
-              <span class="sr-only">{{
-                reading.unread ? ('library.unread' | translate: { count: reading.unread }) : ('library.caughtUp' | translate)
-              }}</span>
-            }
-          </div>
-        </a>
-        @if (next?.chapter; as chapter) {
-          <div class="px-3 pb-3 md:px-[18px] md:pb-[18px]">
-            <a class="button primary w-full text-center" [routerLink]="readingRoute(chapter)" [attr.aria-describedby]="titleId">
-              <svg lucidePlay class="size-4 shrink-0" aria-hidden="true"></svg>
-              {{ (next?.kind === 'continue' ? 'library.readContinue' : 'library.readStart') | translate }}
-            </a>
-          </div>
-        }
-      </article>
-    } @empty {
-      @let query = filters().query.trim();
-      @if (query || !current.libraryEmpty) {
-        <section class="panel empty-state">
-          <h2>{{ 'library.filterEmpty' | translate }}</h2>
-          <div class="mt-3 flex flex-wrap justify-center gap-2">
-            @if (query) {
-              @if (personal) {
-                <button pButton type="button" size="small" (click)="openAdd(query)">
-                  {{ 'library.searchServer' | translate }}
-                </button>
-              }
-              @if (canSearchSources()) {
-                <a pButton size="small" [outlined]="personal" routerLink="/sources/search" [queryParams]="{ query }">
-                  {{ 'library.searchSources' | translate }}
-                </a>
-              }
-            }
-            <button pButton type="button" size="small" severity="secondary" [outlined]="true" (click)="clearFilters()">
-              {{ 'library.filterClear' | translate }}
-            </button>
-          </div>
-        </section>
-      } @else {
-        <section class="panel empty-state">
-          <h2>{{ 'library.empty' | translate }}</h2>
-          <p>{{ (personal ? 'library.emptyPersonalHelp' : 'library.emptyHelp') | translate }}</p>
-          @if (personal) {
-            <button type="button" class="text-button" (click)="openAdd()">{{ 'library.bulk.title' | translate }}</button>
-          } @else {
-            <a class="text-button" routerLink="/sources/search">{{ 'library.openSearch' | translate }}</a>
-          }
-        </section>
-      }
-    }
+@if (filterSaveError(); as reason) {
+  <div class="notice error mb-4" role="alert">
+    {{ 'library.filterSaveError' | translate: { reason: (reason | translate) } }}
+    <button type="button" class="text-button ml-2" (click)="flushFilters()">{{ 'library.retry' | translate }}</button>
   </div>
 }
+<div [attr.aria-busy]="loading()">
+  @if (loading()) {
+    <div class="manga-grid library-card-skeleton" aria-hidden="true">
+      @for (card of [1, 2, 3, 4, 5, 6]; track card) {
+        <div class="panel manga-card">
+          <div class="manga-art">
+            <p-skeleton class="block size-full" height="100%" borderRadius="0" />
+          </div>
+          <div class="manga-caption grid gap-2">
+            <p-skeleton width="75%" height="1rem" />
+            <p-skeleton width="45%" height="0.75rem" />
+          </div>
+        </div>
+      }
+    </div>
+  } @else if (error()) {
+    <div class="notice error" role="alert">
+      {{ error() | translate }}
+      <button type="button" class="text-button ml-2" (click)="retry()">
+        {{ 'library.retry' | translate }}
+      </button>
+    </div>
+  } @else if (result(); as current) {
+    @if (!current.libraryEmpty && readingError(); as reason) {
+      <div class="notice error mb-4" role="alert">
+        {{ 'library.readingError' | translate: { reason: (reason | translate) } }}
+        <button type="button" class="text-button ml-2" (click)="retry()">{{ 'library.retry' | translate }}</button>
+      </div>
+    }
+    <div class="manga-grid">
+      @for (manga of current.items; track manga.libraryId) {
+        @let reading = readingFor(manga.libraryId);
+        @let next = reading?.next;
+        @let titleId = 'library-work-' + $index;
+        <article class="panel manga-card flex flex-col" [class.caught-up]="reading?.unread === 0" [attr.aria-labelledby]="titleId">
+          <a class="block flex-1" [routerLink]="route(manga.librarySourceId, manga.libraryId)" [queryParams]="originParams">
+            <div class="manga-art">
+              <app-manga-cover [url]="manga.coverUrl" [title]="manga.title" />
+              @if (reading?.unread) {
+                <div class="unread-badge" aria-hidden="true">{{ reading?.unread }}</div>
+              }
+            </div>
+            <div class="manga-caption">
+              <h2 [id]="titleId">{{ manga.title }}</h2>
+              <span>{{
+                manga.librarySourceId === 'unknown'
+                  ? ('migration.unknownSource' | translate)
+                  : availability.sourceName(manga.librarySourceId)
+              }}</span>
+              @if (reading) {
+                <span class="sr-only">{{
+                  reading.unread ? ('library.unread' | translate: { count: reading.unread }) : ('library.caughtUp' | translate)
+                }}</span>
+              }
+            </div>
+          </a>
+          @if (next?.chapter; as chapter) {
+            <div class="px-3 pb-3 md:px-[18px] md:pb-[18px]">
+              <a class="button primary w-full text-center" [routerLink]="readingRoute(chapter)" [attr.aria-describedby]="titleId">
+                <svg lucidePlay class="size-4 shrink-0" aria-hidden="true"></svg>
+                {{ (next?.kind === 'continue' ? 'library.readContinue' : 'library.readStart') | translate }}
+              </a>
+            </div>
+          }
+        </article>
+      } @empty {
+        @let query = filters().query.trim();
+        @if (query || !current.libraryEmpty) {
+          <section class="panel empty-state">
+            <h2>{{ 'library.filterEmpty' | translate }}</h2>
+            <div class="mt-3 flex flex-wrap justify-center gap-2">
+              @if (query) {
+                @if (personal) {
+                  <button pButton type="button" size="small" (click)="openAdd(query)">
+                    {{ 'library.searchServer' | translate }}
+                  </button>
+                }
+                @if (canSearchSources()) {
+                  <a pButton size="small" [outlined]="personal" routerLink="/sources/search" [queryParams]="{ query }">
+                    {{ 'library.searchSources' | translate }}
+                  </a>
+                }
+              }
+              <button pButton type="button" size="small" severity="secondary" [outlined]="true" (click)="clearFilters()">
+                {{ 'library.filterClear' | translate }}
+              </button>
+            </div>
+          </section>
+        } @else {
+          <section class="panel empty-state">
+            <h2>{{ 'library.empty' | translate }}</h2>
+            <p>{{ (personal ? 'library.emptyPersonalHelp' : 'library.emptyHelp') | translate }}</p>
+            @if (personal) {
+              <button type="button" class="text-button" (click)="openAdd()">{{ 'library.bulk.title' | translate }}</button>
+            } @else {
+              <a class="text-button" routerLink="/sources/search">{{ 'library.openSearch' | translate }}</a>
+            }
+          </section>
+        }
+      }
+    </div>
+  }
+</div>
 <app-library-pagination
   class="mt-4 block"
   [page]="filters().page"

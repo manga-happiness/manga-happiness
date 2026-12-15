@@ -1,12 +1,16 @@
 import { LucideDownload, LucidePlay, LucideUpload } from '@lucide/angular';
 import { ButtonDirective } from '@openng/optimus-ui/button';
 import { Popover } from '@openng/optimus-ui/popover';
+import { SkeletonModule } from '@openng/optimus-ui/skeleton';
 import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { errorMessage } from '../../../core/api/api-errors.js';
 import type { ChapterStatus } from '../../../core/api/chapter-status.models.js';
 import { LibraryApi } from '../../../core/api/library-api.js';
+import { LibraryFiltersApi } from '../../../core/api/library-filters-api.js';
+import type { LibraryFilters } from '../../../core/api/library-filters.models.js';
 import type { LibraryPageResult } from '../../../core/api/library.models.js';
 import { PersonalLibraryApi } from '../../../core/api/personal-library-api.js';
 import type { PersonalLibrarySort, PersonalLibraryWork } from '../../../core/api/personal-library.models.js';
@@ -16,7 +20,6 @@ import { AuthSession } from '../../../core/auth/auth-session.js';
 import { RuntimeStatus } from '../../../core/runtime-status/runtime-status.js';
 import { LibraryCategories } from '../../../core/library/library-categories.js';
 import { LibraryEntries } from '../../../core/library/library-entries.js';
-import { NsfwPreference } from '../../../core/library/nsfw-preference.js';
 import { PersonalCategories } from '../../../core/library/personal-categories.js';
 import { mangaOriginParams, mangaRoute } from '../../../core/library/manga-route.js';
 import { readerRoute } from '../../../core/reader/reader-route.js';
@@ -33,10 +36,12 @@ import { LibrarySearchField } from '../library-search-field/library-search-field
   selector: 'app-library-page',
   imports: [
     ButtonDirective,
+    FormsModule,
     LucideDownload,
     LucidePlay,
     LucideUpload,
     Popover,
+    SkeletonModule,
     RouterLink,
     TranslatePipe,
     CategoryMultiSelect,
@@ -53,6 +58,7 @@ import { LibrarySearchField } from '../library-search-field/library-search-field
 export class LibraryPage {
   private readonly library = inject(LibraryEntries);
   private readonly libraryApi = inject(LibraryApi);
+  private readonly filtersApi = inject(LibraryFiltersApi);
   private readonly personalApi = inject(PersonalLibraryApi);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly personal = inject(ActivatedRoute).snapshot.data['personal'] === true;
@@ -60,19 +66,22 @@ export class LibraryPage {
   protected readonly addQuery = this.addQueryState.asReadonly();
   protected readonly canSearchSources = computed(() => this.auth.hasRole('curator'));
   private readonly auth = inject(AuthSession);
+  private readonly ownerId = this.auth.currentUser()?.id;
   private readonly resultState = signal<LibraryPageResult<PersonalLibraryWork> | null>(null);
   protected readonly result = this.resultState.asReadonly();
   protected readonly categories = inject(LibraryCategories);
   protected readonly personalCategories = inject(PersonalCategories);
-  private readonly nsfw = inject(NsfwPreference);
-  /** Lists wait for the user's NSFW preference, so the first page already follows it. */
-  private readonly nsfwReady = signal(false);
+  private readonly filtersReady = signal(false);
+  private readonly filtersLoading = signal(false);
+  private pendingFilters: Partial<LibraryFilters> = {};
+  private savingFilters = false;
+  protected readonly filterSaveError = signal('');
   private readonly criteria = signal({
     query: '',
     categories: [] as readonly string[],
     personalCategories: [] as readonly string[],
     statuses: [] as readonly ChapterStatus[],
-    hideNsfw: this.nsfw.hide(),
+    hideNsfw: true,
     sort: 'latest-release' as PersonalLibrarySort,
     page: 1,
   });
@@ -86,12 +95,10 @@ export class LibraryPage {
   /** A work opened from here keeps its origin in the URL so its return and navigation follow it. */
   protected readonly originParams = mangaOriginParams(!this.personal);
   protected readonly readingRoute = readerRoute;
-  private readonly pageLoading = signal(true);
+  private readonly pageLoading = signal(false);
   private readonly pageError = signal('');
-  private readonly categoriesLoading = signal(true);
-  private readonly categoriesError = signal('');
-  protected readonly loading = computed(() => this.pageLoading() || this.categoriesLoading());
-  protected readonly error = computed(() => this.pageError() || this.categoriesError());
+  protected readonly loading = computed(() => this.filtersLoading() || this.pageLoading());
+  protected readonly error = this.pageError.asReadonly();
   private readonly readingErrorState = signal('');
   protected readonly readingError = this.readingErrorState.asReadonly();
 
@@ -103,7 +110,7 @@ export class LibraryPage {
     effect((onCleanup) => {
       const criteria = this.filters();
 
-      if (!this.nsfwReady()) return;
+      if (!this.filtersReady()) return;
 
       if (criteria.statuses.length) runtime.chapterStatusRevision();
 
@@ -140,13 +147,7 @@ export class LibraryPage {
       this.readingErrorState.set('');
       void this.loadReading(controller.signal);
     });
-    void this.loadCategories();
-    void this.nsfw.load().then((hideNsfw) => {
-      if (!this.destroyRef.destroyed) {
-        this.criteria.update((criteria) => ({ ...criteria, hideNsfw }));
-        this.nsfwReady.set(true);
-      }
-    });
+    void this.loadFilters();
   }
 
   protected setText(query: string) {
@@ -173,31 +174,44 @@ export class LibraryPage {
       categories: [],
       personalCategories: [],
       statuses: [],
-      hideNsfw: this.nsfw.hide(),
+      hideNsfw: true,
       page: 1,
     }));
+    this.saveFilters({
+      statuses: [],
+      hideNsfw: true,
+      serverCategoryIds: [],
+      ...(this.personal ? { personalCategoryIds: [] } : {}),
+    });
   }
 
-  protected setSort(event: Event) {
-    const sort = this.sortChoices.find((choice) => choice === (event.target as HTMLSelectElement).value);
+  protected setSort(value: string) {
+    const sort = this.sortChoices.find((choice) => choice === value);
 
-    if (sort) this.criteria.update((criteria) => ({ ...criteria, sort, page: 1 }));
+    if (sort) {
+      this.criteria.update((criteria) => ({ ...criteria, sort, page: 1 }));
+      this.saveFilters({ sort });
+    }
   }
 
   protected setHideNsfw(hideNsfw: boolean) {
     this.criteria.update((criteria) => ({ ...criteria, hideNsfw, page: 1 }));
+    this.saveFilters({ hideNsfw });
   }
 
   protected setStatuses(statuses: readonly ChapterStatus[]) {
     this.criteria.update((criteria) => ({ ...criteria, statuses, page: 1 }));
+    this.saveFilters({ statuses });
   }
 
   protected setServerFilter(categories: readonly string[]) {
     this.criteria.update((criteria) => ({ ...criteria, categories, page: 1 }));
+    this.saveFilters({ serverCategoryIds: categories });
   }
 
   protected setPersonalFilter(personalCategories: readonly string[]) {
     this.criteria.update((criteria) => ({ ...criteria, personalCategories, page: 1 }));
+    this.saveFilters({ personalCategoryIds: personalCategories });
   }
 
   protected turn(page: number, top: HTMLElement) {
@@ -211,28 +225,75 @@ export class LibraryPage {
   }
 
   protected retry() {
-    if (this.categoriesError()) {
-      void this.loadCategories();
+    if (!this.filtersReady()) {
+      void this.loadFilters();
+    } else {
+      this.refresh.update((value) => value + 1);
     }
-
-    this.refresh.update((value) => value + 1);
   }
 
-  private async loadCategories() {
-    this.categoriesLoading.set(true);
-    this.categoriesError.set('');
+  private async loadFilters() {
+    if (this.filtersLoading()) return;
+    this.filtersLoading.set(true);
+    this.pageError.set('');
 
     try {
-      await Promise.all([this.categories.reload(), this.personal ? this.personalCategories.reload() : undefined]);
+      const [saved] = await Promise.all([
+        this.filtersApi.filters(this.personal),
+        this.categories.reload(),
+        this.personal ? this.personalCategories.reload() : undefined,
+      ]);
+
+      if (!this.destroyRef.destroyed) {
+        this.criteria.update((criteria) => ({
+          ...criteria,
+          categories: saved.serverCategoryIds ?? [],
+          personalCategories: saved.personalCategoryIds ?? [],
+          statuses: saved.statuses ?? [],
+          hideNsfw: saved.hideNsfw ?? true,
+          sort: saved.sort ?? 'latest-release',
+        }));
+        this.pageLoading.set(true);
+        this.filtersReady.set(true);
+      }
     } catch (error) {
       if (!this.destroyRef.destroyed) {
-        this.categoriesError.set(errorMessage(error));
+        this.pageError.set(errorMessage(error));
       }
     } finally {
       if (!this.destroyRef.destroyed) {
-        this.categoriesLoading.set(false);
+        this.filtersLoading.set(false);
       }
     }
+  }
+
+  private saveFilters(changes: Partial<LibraryFilters>) {
+    if (!this.filtersReady()) return;
+    this.pendingFilters = { ...this.pendingFilters, ...changes };
+    void this.flushFilters();
+  }
+
+  protected async flushFilters() {
+    if (this.savingFilters || !Object.keys(this.pendingFilters).length || this.ownerId !== this.auth.currentUser()?.id) return;
+
+    const changes = this.pendingFilters;
+
+    this.pendingFilters = {};
+    this.savingFilters = true;
+    this.filterSaveError.set('');
+
+    try {
+      await this.filtersApi.save(this.personal, changes);
+    } catch (error) {
+      this.pendingFilters = { ...changes, ...this.pendingFilters };
+      this.filterSaveError.set(errorMessage(error));
+
+      return;
+    } finally {
+      this.savingFilters = false;
+    }
+
+    void this.flushFilters();
   }
 
   private async loadPage(

@@ -69,15 +69,15 @@ class PreferencePageApiTest {
 
             for (page in pages) assertEquals(401, app.call("/me/preferences/pages/$page", body = "{}").statusCode(), page)
 
-            val saved = app.call("/me/preferences/pages/interface", reader, """{"language":"en-us","hideNsfw":false}""")
+            val saved = app.call("/me/preferences/pages/interface", reader, """{"language":"en-us"}""")
             assertEquals(200, saved.statusCode(), saved.body())
             assertEquals("en-us", TestJson.readTree(app.call("/me/language", reader).body()).path("language").asString())
-            assertFalse(TestJson.readTree(app.call("/me/nsfw-preference", reader).body()).path("hideNsfw").asBoolean())
-            assertTrue(TestJson.readTree(app.call("/me/nsfw-preference", admin).body()).path("hideNsfw").asBoolean())
+            assertEquals(1, TestJson.readTree(saved.body()).size())
+            assertEquals("auto", TestJson.readTree(app.call("/me/language", admin).body()).path("language").asString())
 
-            val refused = app.call("/me/preferences/pages/interface", reader, """{"language":"fr-fr","hideNsfw":true}""")
+            val refused = app.call("/me/preferences/pages/interface", reader, """{"language":"fr-fr"}""")
             assertTrue(refused.statusCode() in 400..499, refused.body())
-            assertFalse(TestJson.readTree(app.call("/me/nsfw-preference", reader).body()).path("hideNsfw").asBoolean())
+            assertEquals("en-us", TestJson.readTree(app.call("/me/language", reader).body()).path("language").asString())
         }
     }
 
@@ -101,13 +101,13 @@ class PreferencePageApiTest {
     }
 
     @Test
-    fun `a failed database write rolls the language change back`() {
+    fun `a failed database write reports the error and preserves the language`() {
         val properties = mapOf("manga.sqlite.migration-locations" to "classpath:db/migration,classpath:db/preference-write-failure")
         start(properties).use { app ->
             val admin = TestSessions.cookie(app)
             val before = app.call("/me/language", admin).body()
 
-            val failed = app.call("/me/preferences/pages/interface", admin, """{"language":"en-us","hideNsfw":false}""")
+            val failed = app.call("/me/preferences/pages/interface", admin, """{"language":"en-us"}""")
             assertEquals(500, failed.statusCode(), failed.body())
             assertEquals(before, app.call("/me/language", admin).body())
         }

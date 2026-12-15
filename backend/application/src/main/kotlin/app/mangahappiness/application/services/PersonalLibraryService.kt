@@ -3,6 +3,8 @@ package app.mangahappiness.application.services
 import app.mangahappiness.application.models.EligibleLibraryPage
 import app.mangahappiness.application.models.EligibleLibraryWork
 import app.mangahappiness.application.models.LibraryCandidate
+import app.mangahappiness.application.models.LibraryFilterScope
+import app.mangahappiness.application.models.LibraryFilters
 import app.mangahappiness.application.models.LibraryPage
 import app.mangahappiness.application.models.PersonalLibraryMembership
 import app.mangahappiness.application.models.PersonalLibrarySort
@@ -169,6 +171,38 @@ class PersonalLibraryService(
     ): Set<String> = store.assign(owner, libraryId, categoryIds)
 
     fun autoAdd(owner: String): Boolean = store.autoAdd(owner)
+
+    fun filters(
+        owner: String,
+        scope: LibraryFilterScope,
+    ): LibraryFilters = availableCategories(owner, store.filters(owner, scope))
+
+    fun saveFilters(
+        owner: String,
+        scope: LibraryFilterScope,
+        changes: LibraryFilters,
+    ): LibraryFilters {
+        val updated = store.saveFilters(owner, scope, availableCategories(owner, changes))
+        return availableCategories(owner, updated)
+    }
+
+    private fun availableCategories(
+        owner: String,
+        filters: LibraryFilters,
+    ): LibraryFilters =
+        filters.copy(
+            serverCategoryIds = keepAvailableCategories(filters.serverCategoryIds, serverCategories::categories),
+            personalCategoryIds = keepAvailableCategories(filters.personalCategoryIds) { store.categories(owner) },
+        )
+
+    private fun keepAvailableCategories(
+        selected: Set<String>?,
+        categories: () -> List<Category>,
+    ): Set<String>? {
+        if (selected.isNullOrEmpty()) return selected
+        val available = categories().mapTo(mutableSetOf(UNCATEGORIZED)) { it.id }
+        return selected.intersect(available)
+    }
 
     fun setAutoAdd(
         owner: String,

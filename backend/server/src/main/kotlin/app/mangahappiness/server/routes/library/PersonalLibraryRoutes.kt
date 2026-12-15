@@ -2,10 +2,12 @@ package app.mangahappiness.server.routes.library
 
 import app.mangahappiness.application.models.EligibleLibraryPage
 import app.mangahappiness.application.models.EligibleLibraryWork
+import app.mangahappiness.application.models.LibraryFilterScope
 import app.mangahappiness.application.models.LibraryPage
 import app.mangahappiness.application.models.PersonalLibraryMembership
 import app.mangahappiness.application.models.PersonalLibrarySort
 import app.mangahappiness.application.models.PersonalLibraryWork
+import app.mangahappiness.application.services.PersonalLibraryService
 import app.mangahappiness.server.http.InvalidRequest
 import app.mangahappiness.server.http.blocking
 import app.mangahappiness.server.http.chapterStatusFilter
@@ -23,11 +25,13 @@ import app.mangahappiness.server.http.session
 import app.mangahappiness.server.payloads.CategoryIds
 import app.mangahappiness.server.payloads.CategoryName
 import app.mangahappiness.server.payloads.CategoryView
+import app.mangahappiness.server.payloads.LibraryFiltersBody
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.application
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
+import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import kotlinx.serialization.Serializable
@@ -119,6 +123,18 @@ fun Route.personalLibraryRoutes() {
         val owner = call.owner()
         call.respondFresh(PersonalLibraryPreferences(call.blocking { library.autoAdd(owner) }))
     }
+    get("/api/me/library/filters") {
+        call.libraryFilters(library, LibraryFilterScope.PERSONAL)
+    }
+    patch("/api/me/library/filters") {
+        call.saveLibraryFilters(library, LibraryFilterScope.PERSONAL)
+    }
+    get("/api/library/filters") {
+        call.libraryFilters(library, LibraryFilterScope.SERVER)
+    }
+    patch("/api/library/filters") {
+        call.saveLibraryFilters(library, LibraryFilterScope.SERVER)
+    }
     put("/api/me/library/preferences") {
         val owner = call.owner()
         val body = call.receiveJson<PersonalLibraryPreferences>()
@@ -137,6 +153,23 @@ fun Route.personalLibraryRoutes() {
 }
 
 private fun ApplicationCall.owner(): String = session().user.id
+
+private suspend fun ApplicationCall.libraryFilters(
+    library: PersonalLibraryService,
+    scope: LibraryFilterScope,
+) {
+    val owner = owner()
+    respondFresh(LibraryFiltersBody.of(blocking { library.filters(owner, scope) }))
+}
+
+private suspend fun ApplicationCall.saveLibraryFilters(
+    library: PersonalLibraryService,
+    scope: LibraryFilterScope,
+) {
+    val owner = owner()
+    val changes = receiveJson<LibraryFiltersBody>().changes(scope)
+    respondFresh(LibraryFiltersBody.of(blocking { library.saveFilters(owner, scope, changes) }))
+}
 
 @Serializable
 private data class PersonalLibrarySelection(

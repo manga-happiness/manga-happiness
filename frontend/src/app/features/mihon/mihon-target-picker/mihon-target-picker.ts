@@ -1,7 +1,6 @@
 import { ChapterStatusResults } from '../../../core/library/chapter-status-results.js';
 import { ChapterStatusFilter } from '../../../shared/ui/chapter-status-filter/chapter-status-filter.js';
 import { withoutNsfw } from '../../../core/library/nsfw-filter.js';
-import { NsfwPreference } from '../../../core/library/nsfw-preference.js';
 import { NsfwToggle } from '../../../shared/ui/nsfw-toggle/nsfw-toggle.js';
 import { LucideExternalLink, LucideLoaderCircle } from '@lucide/angular';
 import { Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
@@ -60,9 +59,9 @@ export class MihonTargetPicker {
     computed(() => this.results() ?? []),
     (item) => item.choice,
   );
-  protected readonly nsfw = inject(NsfwPreference).listToggle();
+  protected readonly nsfw = signal(true);
   /** The suggestions the status filter and the NSFW switch leave visible. */
-  protected readonly shown = computed(() => withoutNsfw(this.statuses.matches(), this.nsfw.hide(), (item) => item.nsfw));
+  protected readonly shown = computed(() => withoutNsfw(this.statuses.matches(), this.nsfw(), (item) => item.nsfw));
   private readonly searchingState = signal(false);
   protected readonly searching = this.searchingState.asReadonly();
   private readonly errorState = signal<string | null>(null);

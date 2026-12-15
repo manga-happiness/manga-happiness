@@ -10,7 +10,6 @@ import type { ChapterStatus } from '../../../core/api/chapter-status.models.js';
 import { ChapterUpdatesApi } from '../../../core/api/chapter-updates-api.js';
 import type { UpcomingRelease } from '../../../core/api/chapter-updates.models.js';
 import { mangaRoute } from '../../../core/library/manga-route.js';
-import { NsfwPreference } from '../../../core/library/nsfw-preference.js';
 import { Language } from '../../../core/localization/language.js';
 import { ChapterStatusFilter } from '../../../shared/ui/chapter-status-filter/chapter-status-filter.js';
 import { MangaCover } from '../../../shared/ui/manga-cover/manga-cover.js';
@@ -45,7 +44,6 @@ const UPCOMING_DAYS = 8;
 export class UpcomingReleaseCalendar {
   readonly closed = output();
   private readonly api = inject(ChapterUpdatesApi);
-  private readonly preference = inject(NsfwPreference);
   private readonly language = inject(Language);
   private readonly injector = inject(Injector);
   private readonly opened = new Date();
@@ -55,7 +53,7 @@ export class UpcomingReleaseCalendar {
   private readonly month = signal(this.window.firstMonth);
   private readonly releases = signal<readonly UpcomingRelease[]>([]);
   private readonly loadState = signal<'loading' | 'ready' | 'failed'>('loading');
-  private readonly preferenceState = signal<boolean | undefined>(undefined);
+  private readonly hideNsfwState = signal(true);
   private readonly selected = signal<readonly ChapterStatus[]>([]);
   private readonly selectedDayState = signal<Date | null>(null);
   private request = new AbortController();
@@ -63,7 +61,7 @@ export class UpcomingReleaseCalendar {
   protected readonly route = mangaRoute;
   protected readonly today = this.window.today;
   protected readonly state = this.loadState.asReadonly();
-  protected readonly hideNsfw = this.preferenceState.asReadonly();
+  protected readonly hideNsfw = this.hideNsfwState.asReadonly();
   protected readonly statuses = this.selected.asReadonly();
   protected readonly selectedDay = this.selectedDayState.asReadonly();
   protected readonly selectedKey = computed(() => {
@@ -103,7 +101,7 @@ export class UpcomingReleaseCalendar {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.request.abort());
-    void this.initialize();
+    void this.load();
   }
 
   protected navigate(offset: -1 | 1) {
@@ -131,7 +129,7 @@ export class UpcomingReleaseCalendar {
   }
 
   protected setHideNsfw(hide: boolean) {
-    this.preferenceState.set(hide);
+    this.hideNsfwState.set(hide);
     void this.load();
   }
 
@@ -141,9 +139,6 @@ export class UpcomingReleaseCalendar {
   }
 
   protected async load() {
-    const hideNsfw = this.preferenceState();
-
-    if (hideNsfw === undefined) return;
     this.request.abort();
     this.request = new AbortController();
     const { signal: request } = this.request;
@@ -152,7 +147,7 @@ export class UpcomingReleaseCalendar {
     this.releases.set([]);
 
     try {
-      const result = await this.api.calendar(this.window.from, this.window.until, hideNsfw, this.selected(), request);
+      const result = await this.api.calendar(this.window.from, this.window.until, this.hideNsfw(), this.selected(), request);
 
       if (!request.aborted) {
         this.releases.set(result.items);
@@ -161,14 +156,5 @@ export class UpcomingReleaseCalendar {
     } catch {
       if (!request.aborted) this.loadState.set('failed');
     }
-  }
-
-  private async initialize() {
-    const { signal: opening } = this.request;
-    const hideNsfw = await this.preference.load();
-
-    if (opening.aborted) return;
-    this.preferenceState.set(hideNsfw);
-    await this.load();
   }
 }

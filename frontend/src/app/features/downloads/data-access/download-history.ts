@@ -4,7 +4,6 @@ import { errorMessage } from '../../../core/api/api-errors.js';
 import type { ChapterStatus } from '../../../core/api/chapter-status.models.js';
 import type { Job, JobAction, JobHistory, JobOrigin } from '../../../core/api/downloads.models.js';
 import { jobTerminal } from '../../../core/api/downloads.models.js';
-import { NsfwPreference } from '../../../core/library/nsfw-preference.js';
 import { RuntimeStatus } from '../../../core/runtime-status/runtime-status.js';
 
 /** The page sizes of the history; the first is the default. */
@@ -59,8 +58,7 @@ export class DownloadHistory {
   private readonly sizeState = signal<number>(HISTORY_PAGE_SIZES[0]);
   private readonly originState = signal<JobOrigin | 'ALL'>('ALL');
   private readonly statusState = signal<readonly ChapterStatus[]>([]);
-  /** Null until the user's NSFW preference loads, so the first page already follows it. */
-  private readonly nsfwState = signal<boolean | null>(null);
+  private readonly nsfwState = signal(true);
   private readonly loadingState = signal(false);
   private readonly busyState = signal('');
   private readonly errorState = signal('');
@@ -75,7 +73,7 @@ export class DownloadHistory {
   readonly size = this.sizeState.asReadonly();
   readonly origin = this.originState.asReadonly();
   readonly statuses = this.statusState.asReadonly();
-  readonly hideNsfw = computed(() => this.nsfwState() ?? true);
+  readonly hideNsfw = this.nsfwState.asReadonly();
   readonly pending = this.loadingState.asReadonly();
   /** The job being changed, or the current bulk operation. */
   readonly busy = this.busyState.asReadonly();
@@ -89,17 +87,10 @@ export class DownloadHistory {
       this.destroyed = true;
       this.loading?.abort();
     });
-    void inject(NsfwPreference)
-      .load()
-      .then((hide) => {
-        if (!this.destroyed && this.nsfwState() === null) this.nsfwState.set(hide);
-      });
     effect(() => {
       // The cursor moves with every queue change; the criteria with the user's choices.
       const statuses = this.statusState();
       const hideNsfw = this.nsfwState();
-
-      if (hideNsfw === null) return;
 
       const revision = statuses.length ? this.runtime.chapterStatusRevision() : 0;
       const criteria = JSON.stringify([

@@ -1,7 +1,6 @@
 import { ChapterStatusResults } from '../../../core/library/chapter-status-results.js';
 import { ChapterStatusFilter } from '../../../shared/ui/chapter-status-filter/chapter-status-filter.js';
 import { withoutNsfw } from '../../../core/library/nsfw-filter.js';
-import { NsfwPreference } from '../../../core/library/nsfw-preference.js';
 import { NsfwToggle } from '../../../shared/ui/nsfw-toggle/nsfw-toggle.js';
 import { LucideArrowLeft, LucideArrowRight } from '@lucide/angular';
 import { Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
@@ -51,7 +50,7 @@ export class LibraryMigration implements OnInit {
   );
   protected readonly matchingChoices = computed(() => new Set(this.statuses.matches()));
   protected readonly selected = signal<MigrationChoice | null>(null);
-  protected readonly nsfw = inject(NsfwPreference).listToggle();
+  protected readonly nsfw = signal(true);
   protected readonly error = signal('');
   protected readonly loadingTargets = signal(true);
   protected readonly searching = signal(false);
@@ -121,7 +120,7 @@ export class LibraryMigration implements OnInit {
 
     return withoutNsfw(
       choices.filter((choice) => matching.has(choice)),
-      this.nsfw.hide(),
+      this.nsfw(),
       (choice) => choice.manga.nsfw === true,
       (choice) => choice === selected,
     );

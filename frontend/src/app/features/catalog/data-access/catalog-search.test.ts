@@ -9,7 +9,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { CatalogApi } from '../../../core/api/catalog-api.js';
 import type { Manga, SearchResult } from '../../../core/api/catalog.models.js';
 import { LibraryApi } from '../../../core/api/library-api.js';
-import { NsfwPreference } from '../../../core/library/nsfw-preference.js';
 import { SourceAvailability } from '../../../core/source-availability/source-availability.js';
 import { ALL_SOURCES, SEARCH_CONTEXT_STATE, SearchContext, readSearchUrl, searchQueryParams } from '../search-context.js';
 import { CatalogSearch } from './catalog-search.js';
@@ -64,7 +63,6 @@ function setup(sources = [{ id: 'pt.source', name: 'Source' }]) {
       { provide: Router, useValue: router },
       { provide: DOCUMENT, useValue: { defaultView: { scrollY: 120 } } },
       { provide: SourceAvailability, useValue: { sources: signal(sources) } },
-      { provide: NsfwPreference, useValue: { hide: signal(true), load: async () => true } },
     ],
   });
 

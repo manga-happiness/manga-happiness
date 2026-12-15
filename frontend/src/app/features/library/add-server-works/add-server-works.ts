@@ -12,7 +12,6 @@ import { PersonalLibraryApi } from '../../../core/api/personal-library-api.js';
 import type { EligibleLibraryPage, EligibleLibraryWork } from '../../../core/api/personal-library.models.js';
 import { AuthSession } from '../../../core/auth/auth-session.js';
 import { LibraryCategories } from '../../../core/library/library-categories.js';
-import { NsfwPreference } from '../../../core/library/nsfw-preference.js';
 import { mangaRoute } from '../../../core/library/manga-route.js';
 import { SourceAvailability } from '../../../core/source-availability/source-availability.js';
 import { CategoryMultiSelect } from '../../../shared/ui/category-multi-select/category-multi-select.js';
@@ -53,13 +52,11 @@ export class AddServerWorks implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly categories = inject(LibraryCategories).categories;
   protected readonly availability = inject(SourceAvailability);
-  private readonly nsfw = inject(NsfwPreference);
-  private readonly nsfwReady = signal(false);
   private readonly criteria = signal({
     query: '',
     categoryIds: [] as readonly string[],
     statuses: [] as readonly ChapterStatus[],
-    hideNsfw: this.nsfw.hide(),
+    hideNsfw: true,
     page: 1,
   });
   protected readonly filters = this.criteria.asReadonly();
@@ -91,8 +88,6 @@ export class AddServerWorks implements OnInit {
     effect((onCleanup) => {
       const { query, categoryIds, page, statuses, hideNsfw } = this.filters();
 
-      if (!this.nsfwReady()) return;
-
       if (statuses.length) this.runtime.chapterStatusRevision();
       const request = new AbortController();
 
@@ -100,12 +95,6 @@ export class AddServerWorks implements OnInit {
       this.loadingState.set(true);
       this.loadErrorState.set('');
       void this.load(query, categoryIds, page, request.signal, statuses, hideNsfw);
-    });
-    void this.nsfw.load().then((hideNsfw) => {
-      if (!this.destroyRef.destroyed) {
-        this.criteria.update((value) => ({ ...value, hideNsfw }));
-        this.nsfwReady.set(true);
-      }
     });
   }
 

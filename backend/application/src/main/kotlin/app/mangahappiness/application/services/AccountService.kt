@@ -54,14 +54,6 @@ class AccountService(
         preference: LanguagePreference,
     ): LanguagePreference = languages.save(userId, preference)
 
-    /** Whether lists start hiding NSFW works; on for new and existing accounts. */
-    fun hideNsfw(userId: String): Boolean = checkNotNull(nsfw).hideNsfw(userId)
-
-    fun saveHideNsfw(
-        userId: String,
-        hide: Boolean,
-    ): Boolean = hide.also { checkNotNull(nsfw).saveHideNsfw(userId, it) }
-
     /** Whether OPDS feeds hide NSFW works; on for new and existing accounts, apart from [hideNsfw]. */
     fun hideNsfwOpds(userId: String): Boolean = checkNotNull(nsfw).hideNsfwOpds(userId)
 

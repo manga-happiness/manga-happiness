@@ -132,16 +132,13 @@ class OpdsKeyPersistenceTest {
     }
 
     @Test
-    fun `the OPDS NSFW preference starts on and changes apart from the list preference`() {
+    fun `the OPDS NSFW preference starts on and persists changes`() {
         val fixture = PersistenceFixture(directory.resolve("nsfw.sqlite"))
         val ana = user("ana", UserRole.READER).also { fixture.bean<UserStore>().create(it, "hash") }
         val store = fixture.bean<NsfwPreferenceStore>()
         assertTrue(store.hideNsfwOpds(ana.id))
-        store.saveHideNsfw(ana.id, false)
-        assertTrue(store.hideNsfwOpds(ana.id))
         store.saveHideNsfwOpds(ana.id, false)
         assertFalse(store.hideNsfwOpds(ana.id))
-        assertFalse(store.hideNsfw(ana.id))
         assertThrows<AccountFailure> { store.hideNsfwOpds(UUID.randomUUID().toString()) }
     }
 

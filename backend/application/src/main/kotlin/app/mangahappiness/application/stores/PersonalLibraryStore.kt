@@ -1,6 +1,8 @@
 package app.mangahappiness.application.stores
 
 import app.mangahappiness.application.models.LibraryCandidate
+import app.mangahappiness.application.models.LibraryFilterScope
+import app.mangahappiness.application.models.LibraryFilters
 import app.mangahappiness.domain.models.library.Category
 import app.mangahappiness.domain.models.library.LibraryEntry
 
@@ -63,6 +65,17 @@ interface PersonalLibraryStore {
     ): Set<String>
 
     fun autoAdd(owner: String): Boolean
+
+    fun filters(
+        owner: String,
+        scope: LibraryFilterScope,
+    ): LibraryFilters
+
+    fun saveFilters(
+        owner: String,
+        scope: LibraryFilterScope,
+        changes: LibraryFilters,
+    ): LibraryFilters
 
     fun setAutoAdd(
         owner: String,

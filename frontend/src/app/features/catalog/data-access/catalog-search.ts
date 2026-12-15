@@ -8,7 +8,6 @@ import type { Definition, Manga } from '../../../core/api/catalog.models.js';
 import type { ChapterStatus } from '../../../core/api/chapter-status.models.js';
 import { LibraryApi } from '../../../core/api/library-api.js';
 import { savedMangaRoute } from '../../../core/library/manga-route.js';
-import { NsfwPreference } from '../../../core/library/nsfw-preference.js';
 import { SourceAvailability } from '../../../core/source-availability/source-availability.js';
 import { catalogMangaRoute } from '../catalog-route.js';
 import { ALL_SOURCES, SEARCH_CONTEXT_STATE, SearchContext, searchQueryParams, searchUrlKey, searchable } from '../search-context.js';
@@ -82,7 +81,6 @@ export class CatalogSearch {
   private readonly context = inject(SearchContext);
   private readonly router = inject(Router);
   private readonly view = inject(DOCUMENT).defaultView;
-  private readonly nsfw = inject(NsfwPreference);
 
   private readonly selectedSource = signal(ALL_SOURCES);
   private readonly queryState = signal('');
@@ -91,7 +89,7 @@ export class CatalogSearch {
   private readonly filterErrorState = signal(false);
   private readonly resultsState = signal<Manga[]>([]);
   readonly statuses = signal<readonly ChapterStatus[]>([]);
-  private readonly hideNsfwState = signal(this.nsfw.hide());
+  private readonly hideNsfwState = signal(true);
   /** Whether results whose effective classification is NSFW are hidden; only the shown page is filtered. */
   readonly hideNsfw = this.hideNsfwState.asReadonly();
   private readonly pageState = signal(1);
@@ -140,19 +138,13 @@ export class CatalogSearch {
   private globalQuery = '';
   /** Key of the search URL this visit published, so its own navigation is not a new visit. */
   private appliedUrl: string | undefined;
-  /** The visit's NSFW choice came from the URL, the restored search or the user, not the preference. */
-  private nsfwChosen = false;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.invalidate());
-    void this.nsfw.load().then((hide) => {
-      if (!this.nsfwChosen) this.hideNsfwState.set(hide);
-    });
   }
 
   /** Hides or shows NSFW results of the loaded pages; no source is queried again. */
   setHideNsfw(hide: boolean) {
-    this.nsfwChosen = true;
     this.hideNsfwState.set(hide);
 
     if (!this.global() && this.searchedState() && searchable(this.queryState())) {
@@ -160,9 +152,9 @@ export class CatalogSearch {
     }
   }
 
-  /** The URL of a source search; its NSFW choice travels only when it differs from the preference. */
+  /** A shareable source search uses the URL to opt into showing NSFW works. */
   private sourceUrl(source: string, query: string, page: number): SearchUrl {
-    const nsfw: NsfwChoice | undefined = this.hideNsfwState() === this.nsfw.hide() ? undefined : this.hideNsfwState() ? 'hide' : 'show';
+    const nsfw: NsfwChoice | undefined = this.hideNsfwState() ? undefined : 'show';
 
     return { source, query, page, filters: this.filterValuesState(), ...(nsfw ? { nsfw } : {}) };
   }
@@ -190,8 +182,7 @@ export class CatalogSearch {
     this.statuses.set(restore?.statuses ?? []);
     const nsfw = restore?.hideNsfw ?? (url?.nsfw ? url.nsfw === 'hide' : undefined);
 
-    this.nsfwChosen = nsfw !== undefined;
-    this.hideNsfwState.set(nsfw ?? this.nsfw.hide());
+    this.hideNsfwState.set(nsfw ?? true);
     this.pageState.set(criteria?.page ?? 1);
     this.hasNextState.set(restore?.hasNext ?? false);
     this.searchedState.set(restore?.searched ?? false);

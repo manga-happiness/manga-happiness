@@ -1,23 +1,34 @@
 package app.mangahappiness.infrastructure.backup
 
+import app.mangahappiness.application.models.LibraryFilterScope
+import app.mangahappiness.application.models.LibraryFilters
+import app.mangahappiness.application.models.PersonalLibrarySort
 import app.mangahappiness.application.models.RestoreOptions
 import app.mangahappiness.application.models.RestorePlan
 import app.mangahappiness.application.models.RestoreReport
+import app.mangahappiness.application.stores.PersonalLibraryStore
 import app.mangahappiness.application.stores.RunnerSettingsStore
+import app.mangahappiness.application.stores.UserStore
 import app.mangahappiness.domain.models.backup.BackupGroup
+import app.mangahappiness.domain.models.progress.ChapterStatus
 import app.mangahappiness.domain.models.runner.RunnerSettings
+import app.mangahappiness.domain.models.user.User
+import app.mangahappiness.domain.models.user.UserRole
+import app.mangahappiness.domain.models.user.Username
 import app.mangahappiness.infrastructure.backup.sqlite.SqliteBackupDatabase
 import app.mangahappiness.infrastructure.security.Argon2PasswordHasher
 import app.mangahappiness.infrastructure.storage.LocalChapterImportFiles
 import app.mangahappiness.infrastructure.storage.PersistenceFixture
 import app.mangahappiness.infrastructure.storage.WithPersistence
 import app.mangahappiness.infrastructure.storage.exposed.BusinessPersistence
+import app.mangahappiness.infrastructure.storage.exposed.adapters.StoredLibraryFilters
 import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.sql.DriverManager
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -50,6 +61,65 @@ class RestoreOlderSchemaTest {
 
         val restored = restore(fixture, old, "1", setOf(BackupGroup.SETTINGS.id), "restore")
         assertEquals(listOf(listOf("3")), SqliteBackupDatabase.rows(restored, "runner_settings", listOf("workers")))
+    }
+
+    @Test
+    fun `old backups get empty filter preferences and current backups restore both scopes`() {
+        val fixture = PersistenceFixture(directory.resolve("business.sqlite"))
+        val users = fixture.bean<UserStore>()
+        val bia = "00000000-0000-4000-8000-000000000002"
+        users.create(User(ana, Username.parse("ana"), UserRole.ADMIN, false, 1, 1, 1), "hash")
+        users.create(User(bia, Username.parse("bia"), UserRole.READER, false, 1, 1, 1), "hash")
+        val store = fixture.bean<PersonalLibraryStore>()
+        val personal = LibraryFilters(statuses = emptySet(), sort = PersonalLibrarySort.TITLE_DESC, hideNsfw = false)
+        val server = LibraryFilters(statuses = setOf(ChapterStatus.STARTED), serverCategoryIds = setOf("UNCATEGORIZED"))
+        val groups = setOf(BackupGroup.USERS, BackupGroup.SERVER_LIBRARY, BackupGroup.PERSONAL_LIBRARIES)
+        val groupIds = groups.map { it.id }.toSet()
+        store.setAutoAdd(ana, true)
+        store.setAutoAdd(bia, true)
+        store.saveFilters(ana, LibraryFilterScope.PERSONAL, personal)
+        store.saveFilters(ana, LibraryFilterScope.SERVER, server)
+
+        val current = directory.resolve("current.sqlite")
+        val snapshot = fixture.persistence.backupSnapshots.snapshot(current, groups)
+        val currentRestore = restore(fixture, current, snapshot.schemaVersion, groupIds, "current-restore")
+        val old = directory.resolve("before-library-filters.sqlite")
+        Flyway
+            .configure()
+            .dataSource("jdbc:sqlite:${old.toAbsolutePath()}", null, null)
+            .locations(BusinessPersistence.MIGRATIONS)
+            .target("4")
+            .load()
+            .migrate()
+        DriverManager.getConnection("jdbc:sqlite:${old.toAbsolutePath()}").use { connection ->
+            connection.createStatement().use {
+                it.executeUpdate(
+                    "INSERT INTO users (id, public_id, username, password_hash, role, disabled, language, " +
+                        "created_at, updated_at, password_changed_at) VALUES (1, '$ana', 'ana', 'hash', 'admin', 0, 'auto', 1, 1, 1)",
+                )
+                it.executeUpdate("INSERT INTO user_library_preferences (user_id, auto_add) VALUES (1, 1)")
+            }
+        }
+        val oldRestore = restore(fixture, old, "4", groupIds, "old-restore")
+
+        fun filters(database: Path) =
+            SqliteBackupDatabase
+                .rows(database, "user_library_preferences", listOf("user_id", "auto_add", "personal_filters_json", "server_filters_json"))
+                .first { it[0] == "1" && it[1] == "1" }
+                .drop(2)
+                .map(StoredLibraryFilters::decode)
+
+        assertEquals(listOf(personal, server), filters(currentRestore))
+        assertEquals(listOf(LibraryFilters(), LibraryFilters()), filters(oldRestore))
+        DriverManager.getConnection("jdbc:sqlite:${currentRestore.toAbsolutePath()}").use { connection ->
+            connection.createStatement().use {
+                it.execute("PRAGMA foreign_keys = ON")
+                it.executeUpdate("DELETE FROM users WHERE public_id = '$ana'")
+            }
+        }
+        val remaining =
+            SqliteBackupDatabase.rows(currentRestore, "user_library_preferences", listOf("personal_filters_json", "server_filters_json"))
+        assertEquals(listOf(listOf(null, null)), remaining)
     }
 
     private fun restore(

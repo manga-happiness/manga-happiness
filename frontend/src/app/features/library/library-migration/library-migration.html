@@ -34,7 +34,7 @@
     <p role="status">{{ 'migration.loadingTargets' | translate }}</p>
   }
   <app-chapter-status-filter [(selected)]="statuses.selected" [feedback]="statuses" />
-  <app-nsfw-toggle [labelled]="false" class="mt-2" [hide]="nsfw.hide()" (hideChange)="nsfw.set($event)" />
+  <app-nsfw-toggle [labelled]="false" class="mt-2" [hide]="nsfw()" (hideChange)="nsfw.set($event)" />
   @for (source of targets(); track source.id) {
     <section class="migration-source" [attr.data-source-id]="source.id">
       <h3>{{ source.name }}</h3>

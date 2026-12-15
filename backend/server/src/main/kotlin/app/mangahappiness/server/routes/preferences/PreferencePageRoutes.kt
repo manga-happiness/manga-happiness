@@ -35,13 +35,7 @@ internal fun Route.preferencePageRoutes() {
             val body = call.receiveJson<InterfacePage>()
             val language = LanguagePreference(body.language)
             val user = call.session().user.id
-            call.respondFresh(
-                call.blocking {
-                    persistence.writePageSettings {
-                        InterfacePage(account.saveLanguage(user, language).language, account.saveHideNsfw(user, body.hideNsfw))
-                    }
-                },
-            )
+            call.respondFresh(InterfacePage(call.blocking { account.saveLanguage(user, language).language }))
         }
         put("/library") {
             val body = call.receiveJson<LibraryPage>()
@@ -115,7 +109,6 @@ internal fun Route.preferencePageRoutes() {
 @Serializable
 private data class InterfacePage(
     val language: String,
-    val hideNsfw: Boolean,
 )
 
 @Serializable

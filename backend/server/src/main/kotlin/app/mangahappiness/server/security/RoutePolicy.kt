@@ -139,6 +139,7 @@ object RoutePolicy {
             "/api/me/library/eligible",
             "/api/me/library/entries/{id}",
             "/api/me/library/preferences",
+            "/api/me/library/filters",
             "/api/me/library/default-categories",
             "/api/me/categories",
         )
@@ -181,7 +182,7 @@ object RoutePolicy {
             "/api/me/webhooks/{id}",
             "/api/me/reading-api-keys/{keyId}/opds",
         )
-        rule(RouteAccess.READER, "PATCH", "/api/me/reading-api-keys/{keyId}")
+        rule(RouteAccess.READER, "PATCH", "/api/me/reading-api-keys/{keyId}", "/api/me/library/filters")
         rule(
             RouteAccess.READER,
             "DELETE",
@@ -230,7 +231,8 @@ object RoutePolicy {
         )
 
         // Library writes, downloads, interventions and the installed sources with their preferences.
-        rule(RouteAccess.CURATOR, "GET", "/api/library", "/api/library/entries/{id}/affected-accounts")
+        rule(RouteAccess.CURATOR, "GET", "/api/library", "/api/library/entries/{id}/affected-accounts", "/api/library/filters")
+        rule(RouteAccess.CURATOR, "PATCH", "/api/library/filters")
         rule(RouteAccess.READER, "POST", "/api/me/library/entries", "/api/me/categories")
         rule(RouteAccess.READER, "DELETE", "/api/me/library/entries/{id}", "/api/me/categories/{id}")
         rule(

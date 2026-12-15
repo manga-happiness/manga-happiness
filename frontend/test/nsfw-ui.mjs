@@ -1,7 +1,7 @@
 /* global document -- evaluated only inside the test browser. */
 // The NSFW classification against the real application and the fixture runner, with the controlled
 // source installed as NSFW: the "Ocultar NSFW" switch (keyboard, accessible name, both languages),
-// the default preference, the search URL rule without new source queries, the work editor with its
+// saved library filters, loading skeletons, the search URL rule without new source queries, the work editor with its
 // conflict, direct access and the confirmed bulk disable in "Configurações do servidor".
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -231,8 +231,8 @@ try {
 
   browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
   const errors = [];
-  const open = async (cookie, locale = 'pt-BR') => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale });
+  const open = async (cookie, locale = 'pt-BR', viewport = { width: 1280, height: 900 }) => {
+    const context = await browser.newContext({ viewport, locale });
     const value = cookie.split('=')[1];
 
     await context.addCookies([{ name: 'manga_session', value, url: base }]);
@@ -269,7 +269,7 @@ try {
   await page.goto(`${base}/my-library`);
   await nsfwFilter().waitFor();
   assert.equal(await page.getByRole('group', { name: 'Conteúdo NSFW' }).count(), 1, 'the filter is named by its label');
-  assert.equal(await hidingNsfw(), true, 'the filter starts from the preference');
+  assert.equal(await hidingNsfw(), true, 'the library starts with NSFW hidden before any choice is saved');
   await page
     .getByText(/Nenhuma obra|Nenhum resultado|não corresponde/i)
     .first()
@@ -290,29 +290,159 @@ try {
   await page.locator('app-work-nsfw').scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(artifacts, 'work-reader.png') });
 
-  // 4.6: the preference starts the next list with the switch off.
-  await page.goto(`${base}/preferences`);
-  const preference = toggle('Ocultar obras NSFW por padrão');
-
-  await preference.waitFor();
-  assert.equal(await preference.isChecked(), true);
-  await preference.click();
-  assert.equal((await ana('/api/me/nsfw-preference')).body.hideNsfw, true, 'nothing is saved before "Salvar"');
-  await page.getByRole('button', { name: 'Salvar', exact: true }).click();
-  await page.getByText('Preferências salvas.').waitFor();
-  assert.equal((await ana('/api/me/nsfw-preference')).body.hideNsfw, false, 'the preference is on the server');
-  await page.goto(`${base}/my-library`);
-  await card().first().waitFor();
-  assert.equal(await hidingNsfw(), false);
-
-  // 4.3: a source search keeps the choice in the URL only when it differs from the preference, filters
-  // the returned page and never asks the source again; a global search keeps only the text.
-  await page.close();
   const bia = caller(biaCookie);
-  const setNsfwDefault = (hideNsfw) => bia('/api/me/nsfw-preference', { method: 'PUT', body: JSON.stringify({ hideNsfw }) });
-  const previousDefault = (await bia('/api/me/nsfw-preference')).body.hideNsfw;
+  const chooseFilter = async (target, item) => {
+    await target.focus();
+    await target.press('ArrowDown');
+    await page.getByRole('listbox').getByRole('option').getByText(item, { exact: true }).click();
+    await target.press('Escape');
+  };
+  const waitForSave = (work) => {
+    const saved = page.waitForResponse(
+      (response) => response.request().method() === 'PATCH' && response.url().endsWith('/library/filters'),
+    );
 
-  assert.equal((await setNsfwDefault(false)).status, 200);
+    return Promise.all([work(), saved]).then(([, response]) => assert.equal(response.status(), 200));
+  };
+  const verifyLoading = async (pathname, endpoint, count) => {
+    const filters = Promise.withResolvers();
+    const results = Promise.withResolvers();
+    const filterUrl = `**${endpoint}/filters`;
+    const resultsUrl = `**${endpoint}?**`;
+    const filtersRoute = async (route) => {
+      await filters.promise;
+      await route.continue();
+    };
+    const resultsRoute = async (route) => {
+      await results.promise;
+      await route.continue();
+    };
+
+    await page.route(filterUrl, filtersRoute);
+    await page.route(resultsUrl, resultsRoute);
+
+    try {
+      const reload = page.url() === `${base}${pathname}` ? page.reload() : page.goto(`${base}${pathname}`);
+
+      await reload;
+      await page.locator('.library-filter-skeleton p-skeleton').first().waitFor();
+      await page.locator('.library-card-skeleton p-skeleton').first().waitFor();
+      assert.equal(await page.locator('.library-filter-skeleton p-skeleton').count(), count * 2);
+      assert.equal(await page.getByText('Carregando biblioteca…', { exact: true }).count(), 0);
+      await page.screenshot({ path: path.join(artifacts, `${pathname.slice(1)}-skeleton-${page.viewportSize().width}.png`) });
+      const request = page.waitForRequest((item) => new URL(item.url()).pathname === endpoint);
+
+      filters.resolve();
+      const firstQuery = new URL((await request).url()).searchParams;
+
+      assert.equal(firstQuery.get('q'), '');
+      assert.equal(firstQuery.get('page'), '1');
+      assert.equal(
+        await page.locator('.library-filter-skeleton').isVisible(),
+        true,
+        'initial filters stay placeholders until the results arrive',
+      );
+      results.resolve();
+      await nsfwFilter().waitFor();
+      await page.locator('.library-card-skeleton').waitFor({ state: 'hidden' });
+
+      return firstQuery;
+    } finally {
+      filters.resolve();
+      results.resolve();
+      await page.unrouteAll({ behavior: 'wait' });
+    }
+  };
+  const verifyRestoration = async (pathname, endpoint, count, expectedQuery) => {
+    const loaded = await verifyLoading(pathname, endpoint, count);
+
+    for (const [key, value] of Object.entries(expectedQuery)) assert.equal(loaded.get(key), value, key);
+
+    assert.equal(await page.locator('#library-query').inputValue(), '');
+    assert.equal(await hidingNsfw(), false);
+    assert.match(await page.locator('app-chapter-status-filter').innerText(), /Não lido/);
+
+    for (const filter of await page.locator('app-category-multi-select').all()) assert.match(await filter.innerText(), /Sem categoria/);
+
+    if (count === 5) assert.equal(await page.getByLabel('Ordenar por').inputValue(), 'title-desc');
+  };
+  const exerciseLibrary = async (username, cookie, pathname, endpoint, personal) => {
+    const count = personal ? 5 : 3;
+
+    page = await open(cookie);
+    await verifyLoading(pathname, endpoint, count);
+
+    if (await hidingNsfw()) await waitForSave(() => nsfwChoice(false).click());
+    await waitForSave(() => chooseFilter(page.locator('app-chapter-status-filter').getByRole('combobox'), 'Não lido'));
+
+    for (const filter of await page.locator('app-category-multi-select').all()) {
+      await waitForSave(() => chooseFilter(filter.getByRole('combobox'), 'Sem categoria'));
+    }
+
+    if (personal) await waitForSave(() => page.getByLabel('Ordenar por').selectOption('title-desc'));
+
+    const query = { statuses: 'unread', hideNsfw: 'false', categories: 'UNCATEGORIZED' };
+    const saved = await caller(cookie)(`${endpoint}/filters`);
+
+    assert.equal(saved.body.hideNsfw, false);
+
+    if (personal) Object.assign(query, { personalCategories: 'UNCATEGORIZED', sort: 'title-desc' });
+    const continueList = Promise.withResolvers();
+    const listUrl = `**${endpoint}?**`;
+    const holdList = async (route) => {
+      if (new URL(route.request().url()).searchParams.get('q') === 'temporary search') await continueList.promise;
+      await route.continue();
+    };
+
+    await page.route(listUrl, holdList);
+
+    try {
+      const searchRequest = page.waitForRequest((request) => new URL(request.url()).searchParams.get('q') === 'temporary search');
+
+      await page.locator('#library-query').fill('temporary search');
+      await searchRequest;
+      await page.locator('.library-card-skeleton p-skeleton').first().waitFor();
+      assert.equal(await nsfwFilter().isVisible(), true);
+      assert.equal(await page.locator('.library-filter-skeleton').count(), 0);
+    } finally {
+      continueList.resolve();
+      await page.unrouteAll({ behavior: 'wait' });
+    }
+
+    await page.locator('.library-card-skeleton').waitFor({ state: 'hidden' });
+    const noResults = page.getByRole('heading', { name: 'Nenhuma obra corresponde aos filtros.' });
+
+    await noResults.waitFor();
+    await page.route(listUrl, (route) => route.fulfill({ status: 503, json: { code: 'RUNTIME_UNAVAILABLE' } }), { times: 1 });
+    await page.locator('#library-query').fill('temporary retry');
+    const retry = page.getByRole('alert').getByRole('button', { name: 'Tentar novamente' });
+
+    await retry.waitFor();
+    assert.equal(await page.locator('.library-card-skeleton').count(), 0);
+    await retry.click();
+    await noResults.waitFor();
+    await verifyRestoration(pathname, endpoint, count, query);
+    await page.context().close();
+    const independentLogin = await signIn('/auth/login', username, `${username}-password`);
+
+    assert.notEqual(independentLogin, cookie);
+    page = await open(independentLogin, 'pt-BR', { width: 390, height: 800 });
+    await verifyRestoration(pathname, endpoint, count, query);
+    await page.context().close();
+  };
+
+  await page.context().close();
+  await exerciseLibrary('ana', anaCookie, '/my-library', '/api/me/library', true);
+  await exerciseLibrary('bia', biaCookie, '/server-library', '/api/library', false);
+  assert.equal(
+    (await bia('/api/me/library/filters')).body.hideNsfw,
+    null,
+    'the server library saves independently from the personal library',
+  );
+  assert.equal((await admin('/api/library/filters')).body.hideNsfw, null, 'another curator or administrator gets their own filters');
+  console.log('Library filters and loading skeletons: all scenarios passed');
+
+  // A search starts with NSFW hidden. Source links can opt into showing it without a new source query.
   page = await open(biaCookie);
   const searches = [];
 
@@ -320,24 +450,25 @@ try {
     if (request.url().includes('/api/catalog/') && request.url().includes('/search')) searches.push(request.url());
   });
   await page.goto(`${base}/search?source=${WORK.sourceId}&query=Wire`);
-  await card().first().waitFor();
+  await page.getByText('Todos os resultados desta página foram ocultados pelo filtro NSFW.').waitFor();
   const before = searches.length;
 
   await flipNsfw();
-  await page.getByText('Todos os resultados desta página foram ocultados pelo filtro NSFW.').waitFor();
-  await page.waitForURL(/nsfw=hide/);
-  assert.equal(searches.length, before, 'switching never queries the source');
-  await flipNsfw();
   await card().first().waitFor();
+  await page.waitForURL(/nsfw=show/);
+  assert.equal(searches.length, before, 'switching never queries the source');
+  await page.reload();
+  await card().first().waitFor();
+  await flipNsfw();
+  await page.getByText('Todos os resultados desta página foram ocultados pelo filtro NSFW.').waitFor();
   await page.waitForURL((url) => !url.searchParams.has('nsfw'));
   await page.goto(`${base}/search?query=Wire`);
-  await card().first().waitFor();
+  await nsfwFilter().waitFor();
+  assert.equal(await hidingNsfw(), true);
   await flipNsfw();
-  await page.waitForTimeout(300);
+  await card().first().waitFor();
   assert.equal(new URL(page.url()).searchParams.has('nsfw'), false, 'the global search keeps only the text');
-  assert.equal(await card().count(), 0);
   await page.close();
-  assert.equal((await setNsfwDefault(previousDefault)).status, 200);
 
   // 4.5: the curator edits the classification; a concurrent change answers 409 and the page reloads it.
   page = await open(biaCookie);
@@ -410,9 +541,11 @@ try {
   await page.goto(`${base}/import/chapters`);
   const image = await readFile(path.join(project, 'packages/extractor-runner/test/fixtures/tall.png'));
 
-  await page
-    .locator('input[type="file"][accept=".cbz,.zip"]')
-    .setInputFiles({ name: 'Wire 1.cbz', mimeType: 'application/zip', buffer: zip([['001.png', image]]) });
+  await page.getByText(/por arquivo.*por importação/).waitFor();
+  const chooser = page.waitForEvent('filechooser');
+
+  await page.getByText('Escolher arquivos CBZ ou ZIP', { exact: true }).click();
+  await (await chooser).setFiles({ name: 'Wire 1.cbz', mimeType: 'application/zip', buffer: zip([['001.png', image]]) });
   await page.getByRole('button', { name: 'Analisar arquivos', exact: true }).click();
   const batch = page.getByLabel('Obra para os itens selecionados');
 

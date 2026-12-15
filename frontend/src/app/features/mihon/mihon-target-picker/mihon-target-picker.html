@@ -42,7 +42,7 @@
     <app-nsfw-toggle
       [labelled]="false"
       class="mt-2"
-      [hide]="nsfw.hide()"
+      [hide]="nsfw()"
       [hidden]="statuses.matches().length - shown().length"
       (hideChange)="nsfw.set($event)"
     />

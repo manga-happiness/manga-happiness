@@ -46,4 +46,6 @@ internal fun selectLibraryPage(
 internal fun matchesLibraryCategory(
     assigned: Set<String>,
     selected: Set<String>,
-): Boolean = selected.isEmpty() || if (assigned.isEmpty()) "UNCATEGORIZED" in selected else assigned.any(selected::contains)
+): Boolean = selected.isEmpty() || if (assigned.isEmpty()) UNCATEGORIZED in selected else assigned.any(selected::contains)
+
+internal const val UNCATEGORIZED = "UNCATEGORIZED"

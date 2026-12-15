@@ -9,7 +9,7 @@ import { PanelModule } from '@openng/optimus-ui/panel';
 import { ToggleSwitchModule } from '@openng/optimus-ui/toggleswitch';
 import type { OpdsKeyOptions, ReadingApiKey, ReadingApiKeyScope } from '../../../core/api/reading-api-keys.models.js';
 import { UiDate } from '../../../shared/presentation/ui-date.js';
-import { NsfwPreference } from '../../../core/library/nsfw-preference.js';
+import { NsfwApi } from '../../../core/api/nsfw-api.js';
 import { registerPagePart } from '../../../shared/ui/page-form.js';
 import { SettingsSection } from '../../../shared/ui/settings-section/settings-section.js';
 import { ReadingApiKeys } from '../data-access/reading-api-keys.js';
@@ -50,7 +50,7 @@ import { OpdsKeyOptionsEditor } from '../opds-key-options/opds-key-options.js';
 })
 export class ReadingApiKeysSettings {
   protected readonly keys = inject(ReadingApiKeys);
-  private readonly nsfw = inject(NsfwPreference);
+  private readonly nsfw = inject(NsfwApi);
   /** "Ocultar NSFW no OPDS", as a draft; null until the preference loads. */
   protected readonly hideNsfwOpds = signal<boolean | null>(null);
   private readonly document = inject(DOCUMENT);
@@ -81,12 +81,14 @@ export class ReadingApiKeysSettings {
       () => ({ hideNsfwOpds: this.hideNsfwOpds(), ...this.keys.draft() }),
       (saved) => {
         this.keys.applySaved(saved.keys);
-        this.nsfw.confirm({ hideNsfwOpds: saved.hideNsfwOpds });
         this.hideNsfwOpds.set(saved.hideNsfwOpds);
       },
     );
     void this.keys.load();
-    void this.nsfw.load().then(() => this.hideNsfwOpds.set(this.nsfw.hideOpds()));
+    void this.nsfw.opdsPreference().then(
+      (saved) => this.hideNsfwOpds.set(saved.hideNsfwOpds),
+      () => this.hideNsfwOpds.set(true),
+    );
   }
 
   protected openCreate() {

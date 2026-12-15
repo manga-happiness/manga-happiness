@@ -17,12 +17,10 @@
     </p-message>
   </div>
 
-  @if (hideNsfw() !== undefined) {
-    <div class="mb-5 flex flex-wrap items-end gap-3">
-      <app-chapter-status-filter [labelled]="true" [selected]="statuses()" (selectedChange)="setStatuses($event)" />
-      <app-nsfw-toggle [hide]="hideNsfw() ?? true" (hideChange)="setHideNsfw($event)" />
-    </div>
-  }
+  <div class="mb-5 flex flex-wrap items-end gap-3">
+    <app-chapter-status-filter [labelled]="true" [selected]="statuses()" (selectedChange)="setStatuses($event)" />
+    <app-nsfw-toggle [hide]="hideNsfw()" (hideChange)="setHideNsfw($event)" />
+  </div>
 
   <div class="calendar-layout grid gap-5">
     <section [attr.aria-label]="'updates.calendar.grid' | translate">

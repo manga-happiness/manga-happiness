@@ -18,20 +18,3 @@
     </select>
   </div>
 </app-settings-section>
-<app-settings-section
-  headingId="nsfw-preference-title"
-  [heading]="'nsfw.preference.title' | translate"
-  [description]="'nsfw.preference.description' | translate"
->
-  @if (hideNsfw() !== null) {
-    <div class="flex items-center gap-3">
-      <p-toggleswitch
-        inputId="hide-nsfw-default"
-        [ngModelOptions]="{ standalone: true }"
-        [ngModel]="hideNsfw()"
-        (ngModelChange)="hideNsfw.set($event)"
-      />
-      <label for="hide-nsfw-default">{{ 'nsfw.preference.label' | translate }}</label>
-    </div>
-  }
-</app-settings-section>

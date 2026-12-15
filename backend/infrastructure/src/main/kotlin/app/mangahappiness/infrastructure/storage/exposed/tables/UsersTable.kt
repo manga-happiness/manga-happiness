@@ -15,7 +15,7 @@ internal object UsersTable : Table("users") {
     val createdAt = long("created_at")
     val updatedAt = long("updated_at")
     val passwordChangedAt = long("password_changed_at")
-    val hideNsfw = bool("hide_nsfw")
+    private val legacyHideNsfw = bool("hide_nsfw").databaseGenerated()
     val hideNsfwOpds = bool("hide_nsfw_opds")
 
     override val primaryKey = PrimaryKey(id)

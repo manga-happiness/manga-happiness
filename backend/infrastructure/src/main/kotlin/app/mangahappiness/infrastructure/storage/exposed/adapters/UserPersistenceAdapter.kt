@@ -266,17 +266,6 @@ internal class UserPersistenceAdapter(
         if (changed == 0) throw AccountFailure(AccountFailure.USER_NOT_FOUND)
     }
 
-    override fun hideNsfw(userId: String): Boolean =
-        db.read { byPublicId(userId)?.get(UsersTable.hideNsfw) ?: throw AccountFailure(AccountFailure.USER_NOT_FOUND) }
-
-    override fun saveHideNsfw(
-        userId: String,
-        hide: Boolean,
-    ) = db.write {
-        val changed = UsersTable.update({ UsersTable.publicId eq userId }) { it[hideNsfw] = hide }
-        if (changed == 0) throw AccountFailure(AccountFailure.USER_NOT_FOUND)
-    }
-
     override fun hideNsfwOpds(userId: String): Boolean =
         db.read { byPublicId(userId)?.get(UsersTable.hideNsfwOpds) ?: throw AccountFailure(AccountFailure.USER_NOT_FOUND) }
 
@@ -311,7 +300,6 @@ internal class UserPersistenceAdapter(
             it[role] = user.role.wire
             it[disabled] = user.disabled.bit()
             it[language] = "auto"
-            it[hideNsfw] = true
             it[hideNsfwOpds] = true
             it[createdAt] = user.createdAt
             it[updatedAt] = user.updatedAt

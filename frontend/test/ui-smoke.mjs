@@ -1208,7 +1208,7 @@ try {
   await page.getByRole('heading', { name: 'Minha conta', exact: true }).waitFor();
   assert.equal(await page.getByLabel('Idioma da interface').count(), 0);
   await page.goto(`${base}/preferences`);
-  // Every preference is a draft: the language and the NSFW default change only with one "Salvar".
+  // The interface language stays a draft until "Salvar".
   const preferenceWrites = [];
   const capturePreferenceWrite = (request) => {
     const pathname = new URL(request.url()).pathname;
@@ -1217,14 +1217,10 @@ try {
       preferenceWrites.push(pathname);
     }
   };
-  const hideNsfwDefault = page.locator('#hide-nsfw-default');
 
   page.on('request', capturePreferenceWrite);
-  await hideNsfwDefault.waitFor({ state: 'attached' });
-  const hidingNsfw = await hideNsfwDefault.isChecked();
-
   await page.getByLabel('Idioma da interface').selectOption('en-us');
-  await page.locator('label[for="hide-nsfw-default"]').click();
+  assert.equal(await page.locator('#hide-nsfw-default').count(), 0);
   assert.notEqual(await page.locator('html').getAttribute('lang'), 'en-US');
   assert.deepEqual(preferenceWrites, []);
   await page.getByRole('button', { name: 'Salvar', exact: true }).click();
@@ -1232,15 +1228,9 @@ try {
   assert.deepEqual(preferenceWrites, ['/api/me/preferences/pages/interface']);
   page.off('request', capturePreferenceWrite);
   assert.equal(await page.locator('html').getAttribute('lang'), 'en-US');
-  assert.equal((await (await api('/api/me/nsfw-preference')).json()).hideNsfw, !hidingNsfw);
   await page.reload();
   await page.getByRole('heading', { name: 'Preferences', exact: true }).waitFor();
   assert.equal(await page.getByLabel('Interface language').inputValue(), 'en-us');
-  assert.equal(await hideNsfwDefault.isChecked(), !hidingNsfw);
-  await page.locator('label[for="hide-nsfw-default"]').click();
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.getByText('Preferences saved.', { exact: true }).waitFor();
-  assert.equal((await (await api('/api/me/nsfw-preference')).json()).hideNsfw, hidingNsfw);
   // The same save bar as the server settings: full width and at least 44 px tall on a phone.
   await page.setViewportSize({ width: 390, height: 800 });
   const preferencesSave = await page.locator('[data-save-bar]').boundingBox();
