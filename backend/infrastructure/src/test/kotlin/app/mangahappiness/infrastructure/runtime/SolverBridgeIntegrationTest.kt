@@ -22,10 +22,13 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeFalse
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.net.InetAddress
@@ -36,7 +39,7 @@ import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * The real runner and the real solver (headless Chromium) through the Kotlin solver bridge: a
+ * The real runner and the real solver (Chromium on its remote display) through the Kotlin solver bridge: a
  * source whose page list needs a browser collection runs to completion, and the cookie the page
  * sets never appears in any frame the JVM reads (it travels only in one-use delivery files).
  */
@@ -128,6 +131,34 @@ class SolverBridgeIntegrationTest {
 
     @Test
     fun `a browser collection runs through the bridge without cookie values in any frame`() {
+        assumeTrue(remoteDisplayAvailable(), "Needs Linux with Xvfb and x11vnc")
+        collect(mapOf("PLAYWRIGHT_BROWSERS_PATH" to browsersPath())) { done, base, launcher ->
+            assertEquals("SUCCEEDED", done.text("state"), "operation: ${done["error"]}")
+            assertTrue(done.toString().contains("$base/image/plain"))
+            assertTrue(launcher.commands.any { it.last() == "solver" }, "a solver process served the browser")
+            val frames = launcher.text()
+            assertTrue(frames.contains("\"t\":\"open-browser\""), "the runner asked the backend for a browser")
+            assertTrue(frames.contains("\"t\":\"browser-observation\""), "the solver's observations were relayed")
+            assertFalse(frames.contains(COOKIE), "a frame the JVM read carries the page cookie")
+        }
+    }
+
+    @Test
+    fun `without a remote display a browser collection fails and starts no solver`() {
+        assumeFalse(remoteDisplayAvailable(), "The host has a remote display")
+        collect { done, _, launcher ->
+            assertEquals("FAILED", done.text("state"))
+            assertEquals("BROWSER_UNAVAILABLE", (done["error"] as JsonObject).text("code"))
+            assertTrue(launcher.commands.none { it.last() == "solver" }, "no solver process can serve the browser")
+            assertFalse(launcher.text().contains("\"t\":\"open-browser\""), "the runner asked for a browser nobody can open")
+        }
+    }
+
+    /** Runs the page list of a source that needs a browser collection, and checks how it ended. */
+    private fun collect(
+        solverEnvironment: Map<String, String> = emptyMap(),
+        verify: (done: JsonObject, base: String, launcher: RecordingLauncher) -> Unit,
+    ) {
         val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
         val base = "http://127.0.0.1:${server.address.port}"
         server.createContext("/") { exchange ->
@@ -170,7 +201,7 @@ class SolverBridgeIntegrationTest {
                     RunnerHarness.launch,
                     launcher,
                     runtimeDirectory,
-                    extraEnvironment = mapOf("MANGA_SOLVER_HEADLESS" to "true", "PLAYWRIGHT_BROWSERS_PATH" to browsersPath()),
+                    extraEnvironment = solverEnvironment,
                 ).also { closeables += it }
             val operations =
                 RunnerOperations(
@@ -210,20 +241,28 @@ class SolverBridgeIntegrationTest {
                 client.await("collect", Duration.ofSeconds(150)) {
                     (it["state"] as? JsonPrimitive)?.content in setOf("SUCCEEDED", "FAILED", "EXPIRED", "CANCELLED")
                 }
-            assertEquals("SUCCEEDED", (done?.get("state") as? JsonPrimitive)?.content, "operation: ${done?.get("error")}")
-            assertTrue(done.toString().contains("$base/image/plain"))
-            assertTrue(launcher.commands.any { it.last() == "solver" }, "a solver process served the browser")
-            val frames = launcher.text()
-            assertTrue(frames.contains("\"t\":\"open-browser\""), "the runner asked the backend for a browser")
-            assertTrue(frames.contains("\"t\":\"browser-observation\""), "the solver's observations were relayed")
-            assertFalse(frames.contains(COOKIE), "a frame the JVM read carries the page cookie")
+            verify(checkNotNull(done) { "The operation did not end" }, base, launcher)
         } finally {
             closeables.asReversed().forEach { runCatching { it.close() } }
             server.stop(0)
         }
     }
 
+    private fun JsonObject.text(name: String): String? = (this[name] as? JsonPrimitive)?.content
+
     private companion object {
+        /** Mirrors the runner's own check (`remote-display-available.ts`), with the PATH it inherits. */
+        fun remoteDisplayAvailable(): Boolean {
+            if (!System.getProperty("os.name").lowercase().startsWith("linux")) return false
+            val folders =
+                System
+                    .getenv("PATH")
+                    .orEmpty()
+                    .split(File.pathSeparator)
+                    .filter(String::isNotBlank)
+            return listOf("Xvfb", "x11vnc").all { program -> folders.any { Files.isExecutable(Path.of(it, program)) } }
+        }
+
         /**
          * Where the test machine's Playwright keeps Chromium. The solver gets the runtime directory as
          * its HOME, so Playwright's default cache under the real home must be named explicitly.
