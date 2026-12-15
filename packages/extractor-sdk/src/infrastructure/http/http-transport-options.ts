@@ -11,4 +11,6 @@ export interface HttpTransportOptions {
   maxRedirects?: number;
   /** Network client that sends each exchange; Node's own `fetch` when absent. */
   wire?: HttpWire;
+  /** Observes each response as its headers arrive, including intermediate redirects. */
+  onResponse?: (status: number, method: string, origin: string) => void;
 }

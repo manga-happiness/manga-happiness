@@ -18,8 +18,8 @@ import java.time.Duration
  * unknown context keys, and removing control characters) becomes a structured record at its level.
  * Any other line, cut or invalid JSON included, becomes sanitized [LogLevel.INFO] text: it never
  * ends the generation nor counts as a contract violation. Records go out under a per-window rate
- * limit; suppressed and invalid lines are reported as counts only. Memory stays bounded however
- * long a line is.
+ * limit with a separate budget for trace records; suppressed and invalid lines are reported as
+ * counts only. Memory stays bounded however long a line is.
  */
 internal class ProcessStderrDrain(
     private val input: InputStream,
@@ -34,6 +34,7 @@ internal class ProcessStderrDrain(
     private var truncated = false
     private var windowStart = now()
     private var written = 0
+    private var traceWritten = 0
     private var suppressed = 0L
     private var invalid = 0L
 
@@ -71,12 +72,14 @@ internal class ProcessStderrDrain(
             report()
             windowStart = time
             written = 0
+            traceWritten = 0
         }
-        if (written >= linesPerWindow) {
+        val trace = entry.level == LogLevel.TRACE
+        if ((if (trace) traceWritten else written) >= linesPerWindow) {
             suppressed++
             return
         }
-        written++
+        if (trace) traceWritten++ else written++
         deliver(entry)
     }
 

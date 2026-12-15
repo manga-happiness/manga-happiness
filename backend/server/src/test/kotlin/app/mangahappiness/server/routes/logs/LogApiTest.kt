@@ -3,6 +3,9 @@ package app.mangahappiness.server.routes.logs
 import app.mangahappiness.application.models.LogFilter
 import app.mangahappiness.application.models.LogLevel
 import app.mangahappiness.application.models.LogOrigin
+import app.mangahappiness.infrastructure.runtime.channel.ProcessLogEntry
+import app.mangahappiness.infrastructure.runtime.channel.ProcessLogWriter
+import app.mangahappiness.infrastructure.runtime.channel.ProcessRole
 import app.mangahappiness.server.testing.RunnerFixture
 import app.mangahappiness.server.testing.TestJson
 import app.mangahappiness.server.testing.TestServer
@@ -234,6 +237,26 @@ class LogApiTest {
                     .path("level")
                     .asString(),
             )
+        }
+    }
+
+    @Test
+    fun `a runner trace reaches the administrator logs`() {
+        TestServer.start(directory).use { app ->
+            val admin = TestSessions.cookie(app)
+            val message = "Source HTTP 200 GET https://source.test"
+            ProcessLogWriter.of(ProcessRole.RUNNER, "runner-test")(
+                ProcessLogEntry(LogLevel.TRACE, message, context = mapOf("source" to "test.kotlin")),
+            )
+
+            val response = app.call("/logs?levels=trace&origin=runner&text=${encode(message)}", admin)
+            assertEquals(200, response.statusCode(), response.body())
+            val records = TestJson.readTree(response.body()).path("records")
+            assertEquals(1, records.size(), response.body())
+            val record = records.path(0)
+            assertEquals("trace", record.path("level").asString())
+            assertEquals(message, record.path("message").asString())
+            assertEquals("test.kotlin", record.path("context").path("source").asString())
         }
     }
 

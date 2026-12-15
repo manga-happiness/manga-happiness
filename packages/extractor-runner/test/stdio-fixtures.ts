@@ -41,7 +41,14 @@ const base = ${JSON.stringify(base)};
 export const createSource = defineSource(manifest, (context) => ({
   async getSearchManga(input, options) {
     if (input.query === 'loop') { for (;;) {} }
-    if (input.query === 'console') { console.log('source text on stdout'); process.stdout.write('more text'); }
+    if (input.query === 'console') {
+      console.log('source text on stdout');
+      process.stdout.write('more text');
+      for (const status of [404, 503]) {
+        const response = await context.http.request({ url: base + '/private/' + status + '?token=private-query', signal: options?.signal });
+        await response.body?.cancel();
+      }
+    }
     if (input.query === 'log') {
       sourceLog(context).warn('page without image', { cdn: 'b', source: 'other-source' });
       console.warn('console warning');
@@ -201,12 +208,25 @@ export class TestServer {
     this.fetchModes.push(request.headers['sec-fetch-mode'] as string | undefined);
 
     if (url.pathname === '/search') {
+      if (url.searchParams.get('q') === 'console') {
+        response.writeHead(302, { location: '/search?q=private-redirect' }).end();
+
+        return;
+      }
+
       if (url.searchParams.get('q')?.startsWith('slow')) {
         await new Promise<void>((resolve) => this.held.push(resolve));
       }
 
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ title: 'Found ' + url.searchParams.get('q'), token: 'private-token' }));
+
+      return;
+    }
+
+    if (url.pathname.startsWith('/private/')) {
+      response.writeHead(Number(url.pathname.split('/').at(-1)), { 'set-cookie': 'fixture=private-cookie; Path=/' });
+      response.end('private-body');
 
       return;
     }

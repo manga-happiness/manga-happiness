@@ -29,7 +29,8 @@ class ProcessStderrDrainTest {
     private fun line(
         message: String = "page without image",
         extra: String = "",
-    ) = """{"v":1,"t":"2026-12-03T10:15:30.123Z","l":"warn","m":"$message"$extra}""" + "\n"
+        level: String = "warn",
+    ) = """{"v":1,"t":"2026-12-03T10:15:30.123Z","l":"$level","m":"$message"$extra}""" + "\n"
 
     @Test
     fun `a valid line keeps its level, context and tags`() {
@@ -103,6 +104,13 @@ class ProcessStderrDrainTest {
         assertFalse(thread.isAlive)
         assertEquals(101, entries.size)
         assertEquals("suppressed=49900 stderr line(s) over the rate limit", entries.last().message)
+    }
+
+    @Test
+    fun `trace traffic cannot exhaust the budget for warnings and errors`() {
+        val records = drain(line(level = "trace").repeat(5) + line() + line(level = "error"), linesPerWindow = 2)
+        assertEquals(listOf(LogLevel.TRACE, LogLevel.TRACE, LogLevel.WARN, LogLevel.ERROR, LogLevel.WARN), records.map { it.level })
+        assertEquals("suppressed=3 stderr line(s) over the rate limit", records.last().message)
     }
 
     @Test

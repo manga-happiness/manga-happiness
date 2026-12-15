@@ -2,6 +2,7 @@ import { resolvePreferences } from '@manga-happiness/extractor-sdk';
 import type { JsonObject, PreferenceDefinition } from '@manga-happiness/extractor-sdk';
 import type { JsonValue, OperationSnapshot, RunnerRequest, SourceInfo } from '@manga-happiness/runtime-protocol';
 import type { RunnerOptions } from './runner-options.js';
+import type { ProcessLog } from '../application/ports/process-log.js';
 import { RevisionRegistry } from '../infrastructure/sources/revision-registry.js';
 import { DeliveryFiles } from '../infrastructure/deliveries/delivery-files.js';
 import { RelayBrowserController } from '../infrastructure/relay/relay-browser-controller.js';
@@ -31,9 +32,10 @@ export class Runner {
   constructor(private readonly options: RunnerOptions) {
     const now = options.now ?? Date.now;
     const deliveries = new DeliveryFiles(options.runtimeDirectory);
+    const log: ProcessLog = options.records ?? { write: (record) => options.log(record.message) };
 
     this.host = new SourceWorkerHost((key) => this.registry.binding(key), now);
-    this.budget = new SourceLogBudget(options.records ?? { write: (record) => options.log(record.message) }, now);
+    this.budget = new SourceLogBudget(log, now);
     this.pool = new WorkerPool({
       script: options.workerScript ?? new URL('./worker/source-worker.js', import.meta.url),
       packagesRoot: options.packagesRoot,
@@ -46,6 +48,7 @@ export class Runner {
       packagesRoot: options.packagesRoot,
       runtimeDirectory: options.runtimeDirectory,
       executor: this.pool,
+      log,
       browser: options.relay ? new RelayBrowserController(options.relay, deliveries) : new UnavailableBrowserController(),
       ...(options.relay ? { solver: new RelaySolverClient(options.relay, deliveries, now) } : {}),
       ...(options.openContext ? { openContext: options.openContext } : {}),

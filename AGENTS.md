@@ -642,6 +642,10 @@ Accounts, keys and outbound traffic:
   revision and each tab fetches records through the API.
 - Log each 5xx with method, path and code, never query strings, upstream messages
   or credentials, and log runner unavailability once per transition.
+- The runner logs each source HTTP exchange, including redirect hops, with its
+  status, method and origin only. The level is `trace` for 2xx, `warn` for 3xx, and
+  `error` for 4xx and 5xx. The per-process trace budget is independent of the budget
+  for other stderr records.
 - Keep FlareSolverr private to Docker. The runner and solver expose no network
   endpoint; the VNC socket of an intervention is reachable only by the backend.
 - FlareSolverr is optional: an empty address skips the solver queue and goes straight to

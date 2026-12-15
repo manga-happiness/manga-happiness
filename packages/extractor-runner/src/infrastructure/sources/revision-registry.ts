@@ -22,6 +22,7 @@ import type { WorkerBinding } from '../../application/models/worker-binding.js';
 import { RunnerError } from '../../domain/models/runtime/runner-error.js';
 
 const HASH = /^[a-f0-9]{64}$/;
+const HTTP_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'CONNECT', 'TRACE']);
 
 interface LoadedRevision {
   load: RevisionLoad;
@@ -424,6 +425,21 @@ export class RevisionRegistry implements SourceBindings {
 
     return createStandaloneContext({
       sourceId,
+      onHttpResponse: (status, method, origin) => {
+        if (status < 200 || status >= 600) {
+          return;
+        }
+
+        const verb = method.toUpperCase();
+        const safeMethod = HTTP_METHODS.has(verb) ? verb : 'OTHER';
+
+        this.options.log.write({
+          level: status < 300 ? 'trace' : status < 400 ? 'warn' : 'error',
+          message: `Source HTTP ${status} ${safeMethod} ${origin}`,
+          ctx: { source: sourceId },
+          tags: { method: safeMethod, status: String(status) },
+        });
+      },
       networkKey: route.routeId,
       managedNetwork: { ...(route.proxy ? { proxy: proxyUrl(route.proxy) } : {}) },
       ...(this.sharedUserAgent ? { managedUserAgent: this.sharedUserAgent } : {}),

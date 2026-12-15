@@ -26,6 +26,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Added
 
+- Server logs show source HTTP statuses, including redirects, with severity based on the status code.
 - Pause, resume, or stop all unfinished downloads from the Downloads page.
 - Administrators can request all available source updates from the installed sources page.
 - The chapter download menu can queue all available chapters that are not already downloaded or queued, even after the work has been read.

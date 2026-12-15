@@ -7,6 +7,7 @@ import type {
 } from '@manga-happiness/source-runtime';
 import type { SourceExecutor } from '../../application/ports/source-executor.js';
 import type { SourceBinding } from '../../application/models/source-binding.js';
+import type { ProcessLog } from '../../application/ports/process-log.js';
 
 export interface RegistryOptions {
   /** Read-only root of the backend's immutable package store (`<root>/<hash>/files`). */
@@ -14,6 +15,7 @@ export interface RegistryOptions {
   /** Writable runtime volume: sessions and browser profiles, by source. */
   runtimeDirectory: string;
   executor: SourceExecutor;
+  log: ProcessLog;
   /** Intervention browsers and automatic resolution, relayed to solver processes by the backend. */
   browser: BrowserController & BrowserIdentityBinding;
   solver?: SolverClient;

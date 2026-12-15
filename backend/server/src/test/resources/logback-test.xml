@@ -7,6 +7,7 @@
   <!-- Records the log screen tests write and read back from the in-memory buffer. -->
   <logger name="app.mangahappiness.test" level="INFO"/>
   <logger name="app.mangahappiness.process" level="WARN"/>
+  <logger name="app.mangahappiness.process.runner" level="TRACE"/>
   <root level="ERROR">
     <appender-ref ref="CONSOLE"/>
   </root>

@@ -124,6 +124,12 @@ export class DefaultHttpTransport implements HttpTransport {
         }
 
         try {
+          this.options.onResponse?.(response.status, method, url.origin);
+        } catch {
+          // A diagnostic sink cannot interrupt the transfer or hold the request slot.
+        }
+
+        try {
           await this.session.mergeCookies(url.href, response.headers.getSetCookie(), generation);
         } catch (error) {
           await response.body?.cancel().catch(() => {});

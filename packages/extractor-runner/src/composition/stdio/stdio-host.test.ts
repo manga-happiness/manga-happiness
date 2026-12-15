@@ -249,7 +249,7 @@ describe('stdio composition', () => {
 });
 
 describe('runner process', () => {
-  it('keeps source console output off the protocol channel', async () => {
+  it('writes source console and HTTP logs on stderr without exposing private HTTP details', async () => {
     const root = await mkdtemp(join(tmpdir(), 'process-packages-'));
     const hash = await storePackage(root, controlledModule(server.base));
     const child = spawn(process.execPath, [main], {
@@ -295,7 +295,7 @@ describe('runner process', () => {
         .toBeDefined();
       expect(stderr).toContain('source text on stdout');
       // Every stderr line is a structured record; source output carries the operation's context.
-      await expect.poll(() => stderr.includes('more text')).toBe(true);
+      await expect.poll(() => stderr.includes('more text') && stderr.includes('Source HTTP 200')).toBe(true);
       const records = stderr
         .split('\n')
         .filter((line) => line.trim())
@@ -306,6 +306,22 @@ describe('runner process', () => {
         ctx: { source: manifest.id, op: 'noisy', wait: 'interactive' },
       });
       expect(Object.keys(records.find((record) => record.m === 'more text')?.ctx ?? {})).toEqual(['worker']);
+      expect(records.filter((record) => record.m.startsWith('Source HTTP '))).toEqual(
+        [
+          [404, 'error'],
+          [503, 'error'],
+          [302, 'warn'],
+          [200, 'trace'],
+        ].map(([status, level]) =>
+          expect.objectContaining({
+            l: level,
+            m: `Source HTTP ${status} GET ${server.base}`,
+            ctx: { source: manifest.id },
+            tags: { method: 'GET', status: String(status) },
+          }),
+        ),
+      );
+      expect(stderr).not.toMatch(/private-(?:query|redirect|cookie|body|token)|\/private\//);
     } finally {
       child.stdin.end();
       await new Promise((resolve) => child.once('exit', resolve));

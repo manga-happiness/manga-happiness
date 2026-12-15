@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createDefaultContext, DefaultHttpTransport, SourceError } from '@manga-happiness/extractor-sdk';
-import type { Clock, HttpWire, JsonValue, SessionIdentity } from '@manga-happiness/extractor-sdk';
+import type { Clock, HttpTransportOptions, HttpWire, JsonValue, SessionIdentity } from '@manga-happiness/extractor-sdk';
 import type { StandaloneContext } from './standalone-context.js';
 import type { SessionStore } from '../application/stores/session-store.js';
 import { SessionManager } from '../application/services/session-manager.js';
@@ -63,6 +63,7 @@ export async function createStandaloneContext(options: {
    * client takes its place.
    */
   wire?: HttpWire;
+  onHttpResponse?: Exclude<HttpTransportOptions['onResponse'], undefined>;
 }): Promise<StandaloneContext> {
   const wire = options.wire ?? (await loadChromeWire());
   const manager = options.manager ?? new SessionManager(options.store ?? new InMemorySessionStore(), options.clock);
@@ -91,6 +92,7 @@ export async function createStandaloneContext(options: {
   const http = new DefaultHttpTransport({
     session,
     wire,
+    ...(options.onHttpResponse ? { onResponse: options.onHttpResponse } : {}),
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.requestsPerSecond !== undefined ? { requestsPerSecond: options.requestsPerSecond } : {}),
     ...(options.maxConcurrent !== undefined ? { maxConcurrent: options.maxConcurrent } : {}),
