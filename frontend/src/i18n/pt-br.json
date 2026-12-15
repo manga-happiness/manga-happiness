@@ -1017,6 +1017,7 @@
     "STALE_LIBRARY_BINDING": "O vínculo salvo da fonte mudou. Recarregue a obra antes de continuar.",
     "LIBRARY_SOURCE_UNKNOWN": "Esta obra não tem fonte. Migre antes de iniciar um download.",
     "NO_CHAPTERS": "A fonte não listou nenhum capítulo. Nada foi alterado; tente de novo mais tarde.",
+    "INVALID_CHAPTER_LIST": "A fonte enviou uma lista de capítulos inválida para esta obra. Atualize a lista e tente novamente.",
     "LIBRARY_BINDING_CONFLICT": "A obra de destino já está salva em outra entrada da biblioteca. Nenhuma entrada foi mesclada.",
     "MIGRATION_TARGET_UNAVAILABLE": "A fonte selecionada deixou de estar disponível ou compatível.",
     "MIGRATION_SELECTION_EXPIRED": "Este resultado de busca expirou. Busque e selecione novamente.",

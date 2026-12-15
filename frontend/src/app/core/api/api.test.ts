@@ -18,6 +18,9 @@ it('maps public codes to translation keys without exposing private diagnostics',
   expect(errorMessage(error(400, { code: 'INVALID_REQUEST' }))).toBe('errors.INVALID_REQUEST');
   expect(errorMessage(error(409, { code: 'CATALOG_EXPIRED' }))).toBe('catalog.expired');
   expect(errorMessage(error(404, { code: 'LIBRARY_NOT_FOUND' }))).toBe('library.notFound');
+  expect(errorMessage(error(502, { code: 'INVALID_CHAPTER_LIST', message: 'source diagnostic' }))).toBe(
+    'lifecycleErrors.INVALID_CHAPTER_LIST',
+  );
   expect(errorMessage(error(422, { code: 'REPOSITORY_INDEX_NOT_FOUND', message: 'server diagnostic' }))).toBe(
     'lifecycleErrors.HTTP_NOT_FOUND',
   );

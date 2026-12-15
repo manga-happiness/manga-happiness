@@ -1017,6 +1017,7 @@
     "STALE_LIBRARY_BINDING": "The saved source binding changed. Reload this work before continuing.",
     "LIBRARY_SOURCE_UNKNOWN": "This work has no source. Migrate it before starting a download.",
     "NO_CHAPTERS": "The source listed no chapters. Nothing was changed; try again later.",
+    "INVALID_CHAPTER_LIST": "The source returned an invalid chapter list for this title. Refresh the list and try again.",
     "LIBRARY_BINDING_CONFLICT": "The destination work is already saved in another library entry. No entries were merged.",
     "MIGRATION_TARGET_UNAVAILABLE": "The selected source is no longer available or compatible.",
     "MIGRATION_SELECTION_EXPIRED": "This search result expired. Search and select it again.",

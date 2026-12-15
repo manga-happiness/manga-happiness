@@ -173,6 +173,13 @@ export const createSource = defineSource(manifest, (context) => ({
       throw new SourceError('CHALLENGE', 'Fixture challenge');
     }
 
+    const listed = input.fetchChapters && !control.emptyChapters ? withComments(chapters(control.chapterCount), control) : [];
+    const mangaId = control.chapterMangaId ?? input.manga.id;
+
+    if (control.duplicateChapter && listed.length > 0) {
+      listed.push({ ...listed.at(-1), name: 'Duplicate entry' });
+    }
+
     return {
       manga: input.fetchDetails
         ? {
@@ -184,13 +191,9 @@ export const createSource = defineSource(manifest, (context) => ({
       ...(input.fetchChapters
         ? {
             // Chapters belong to the requested work (other works than the fixture's own reuse its list).
-            chapters: control.emptyChapters
-              ? []
-              : withComments(chapters(control.chapterCount), control).map((item) =>
-                  item.mangaId === input.manga.id
-                    ? item
-                    : { ...item, mangaId: input.manga.id, metadata: { ...item.metadata, mangaId: input.manga.id } },
-                ),
+            chapters: listed.map((item) =>
+              item.mangaId === mangaId ? item : { ...item, mangaId, metadata: { ...item.metadata, mangaId } },
+            ),
           }
         : {}),
     };
