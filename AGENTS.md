@@ -644,8 +644,8 @@ Accounts, keys and outbound traffic:
   or credentials, and log runner unavailability once per transition.
 - Keep FlareSolverr private to Docker. The runner and solver expose no network
   endpoint; the VNC socket of an intervention is reachable only by the backend.
-- FlareSolverr is optional: an empty address sends every verification straight to a
-  person, the example `compose.yaml` starts it only with the `flaresolverr` profile and
+- FlareSolverr is optional: an empty address skips the solver queue and goes straight to
+  manual recovery where available. The example `compose.yaml` starts it only with the `flaresolverr` profile and
   no service depends on it, and the documentation never makes it a setup step.
 - Every verification ends with an `endReason` the runner publishes with its terminal
   state (`RESOLVED`, `EXPIRED`, `NO_LONGER_NEEDED`, `CANCELLED`, `BROWSER_LOST`,

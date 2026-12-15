@@ -385,6 +385,10 @@ class ProcessSolverBridge(
         val deadline = if (interactive) (header["deadline"] as? JsonPrimitive)?.longOrNull else null
         val request = text(header, "request")
         val entry = Entry(Kind.SOLVE, request, generation, header, reply, interactive, deadline, 0)
+        if (settings().flareSolverrUrl.isNullOrBlank()) {
+            fail(entry, unavailable())
+            return
+        }
         if (deadline != null && deadline - clock() < MIN_TIMEOUT_MILLIS) {
             // Already past (or too close to) its deadline: it never takes a slot.
             fail(entry, timedOut())

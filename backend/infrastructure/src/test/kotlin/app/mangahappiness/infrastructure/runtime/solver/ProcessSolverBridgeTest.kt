@@ -31,7 +31,7 @@ class ProcessSolverBridgeTest {
     @TempDir lateinit var directory: Path
 
     private val clock = AtomicLong(1_000_000)
-    private var settings = SolverProcessSettings(idlePeriod = Duration.ofMinutes(5))
+    private var settings = SolverProcessSettings(flareSolverrUrl = "http://127.0.0.1:8191", idlePeriod = Duration.ofMinutes(5))
     private val closeables = mutableListOf<AutoCloseable>()
 
     /** Everything the bridge answered to the runner, validated against the runner contract. */
@@ -111,6 +111,19 @@ class ProcessSolverBridgeTest {
     private fun solves(launcher: FakeSolverLauncher) = launcher.started.flatMap { it.requests("solve") }
 
     private fun answers(type: String) = toRunner.filter { it["t"] == JsonPrimitive(type) }
+
+    @Test
+    fun `an unconfigured automatic solver never takes a slot or starts a process`() {
+        settings = settings.copy(flareSolverrUrl = null)
+        val launcher = FakeSolverLauncher()
+        val bridge = bridge(launcher)
+        bridge.receive(need("no-solver"))
+        assertEquals(0, bridge.waiting())
+        assertTrue(launcher.started.isEmpty())
+        eventually { answers("solver-failed").size == 1 }
+        val error = answers("solver-failed").single()["error"] as JsonObject
+        assertEquals(JsonPrimitive("CHALLENGE_SOLVER_UNAVAILABLE"), error["code"])
+    }
 
     private fun rid(request: JsonObject) = (request["rid"] as JsonPrimitive).longOrNull!!
 
