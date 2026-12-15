@@ -8,6 +8,10 @@ services:
     extends:
       file: docker-compose-build.yml
       service: flaresolverr
+    ports:
+      - '8191:8191'
+    environment:
+      LOG_LEVEL: info
 
   # Build-only: never started by `up`; the backend runs it per generation.
   runner:
