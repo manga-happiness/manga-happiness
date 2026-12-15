@@ -69,6 +69,16 @@ Every change keeps all checks green. They never rewrite files; the fix commands 
 
 The CI runs the same checks on every push and pull request, on Linux and, for what depends on the operating system, on Windows. The Docker workflow also builds the image and runs `infra/image-checks.sh` on it.
 
+For changes to event sharing between tabs or session handling, run the shared SSE browser test on demand. It needs the frontend build and Playwright Chromium:
+
+```sh
+npm run build --workspace @manga-happiness/frontend
+npx --no-install playwright install chromium
+npm run test:sse --workspace @manga-happiness/frontend
+```
+
+For changes to the proxy settings screen, run `npm run test:proxies --workspace @manga-happiness/frontend` on demand. In addition to the frontend build and Chromium above, it needs `npm run build:packages`, the executable server from `./gradlew :backend:server:executable`, and working libvips tools (see [libvips](#libvips)).
+
 ## Pull requests
 
 - Keep each pull request focused, with tests for the behavior it changes.

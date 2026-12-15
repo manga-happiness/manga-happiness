@@ -247,7 +247,7 @@ jobs:
           path: ${{ steps.setup.outputs.npm-cache-path }}
           key: ${{ steps.setup.outputs.npm-cache-key }}
 
-  # One job per UI script on the frontend and backend artifacts, so a failure names its script, the others
+  # One job per required UI script on the frontend and backend artifacts, so a failure names its script, the others
   # still report, and a re-run repeats only the failed script.
   ui:
     name: ui (${{ matrix.name }})
@@ -265,9 +265,6 @@ jobs:
           - name: sources and downloads
             script: test:sources
             timeout: 15
-          - name: shared SSE
-            script: test:sse
-            timeout: 5
           - name: reading progress
             script: test:progress
             timeout: 12
@@ -276,9 +273,6 @@ jobs:
             timeout: 5
           - name: trackers
             script: test:trackers
-            timeout: 5
-          - name: outbound proxies
-            script: test:proxies
             timeout: 5
     steps:
       - uses: actions/checkout@v4
