@@ -3365,6 +3365,22 @@
     }
   },
   {
+    "call": "anonymous POST /api/reader/visits/{visitId}/cancel unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "anonymous POST /api/restore unknown",
     "status": 401,
     "headers": {
@@ -12279,6 +12295,22 @@
     "status": 204,
     "headers": {},
     "body": null
+  },
+  {
+    "call": "admin POST /api/reader/visits/{visitId}/cancel unknown",
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "INVALID_REQUEST",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
   },
   {
     "call": "admin POST /api/restore unknown",
