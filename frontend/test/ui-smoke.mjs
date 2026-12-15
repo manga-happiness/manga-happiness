@@ -1373,14 +1373,23 @@ try {
     await signIn(cbzPage, 'curador-cbz', 'senha-curador-cbz');
     await cbzPage.waitForURL((url) => url.pathname === '/read/test.gone/gone-work/gone-1');
     await cbzPage.waitForFunction(() => {
-      const image = document.querySelector('app-paged-viewer .stage img');
+      const image = document.querySelector('app-vertical-viewer figure[data-index="0"] img');
 
-      return image instanceof HTMLImageElement && image.complete && image.naturalWidth === 20;
+      return image instanceof HTMLImageElement && image.complete && image.naturalWidth === 20 && image.naturalHeight === 120;
     });
     assert.equal(await cbzPage.getByRole('img', { name: 'Imagem 1 de 3', exact: true }).count(), 1);
     // Only the images: no application navigation and the controls hidden.
     assert.equal(await cbzPage.getByRole('navigation', { name: 'Navegação principal' }).count(), 0);
     assert.equal(await cbzPage.locator('app-reader-controls .bar.shown').count(), 0);
+    await cbzPage.mouse.move(640, 4);
+    await cbzPage.getByRole('button', { name: 'Preferências do leitor', exact: true }).click();
+    const cbzPreferences = cbzPage.getByRole('dialog', { name: 'Preferências do leitor' });
+
+    assert.equal(await cbzPreferences.getByRole('radio', { name: 'Automático' }).isChecked(), true);
+    await cbzPreferences.getByRole('radio', { name: 'Paginado' }).check();
+    await cbzPreferences.getByText('Personalizado para esta obra.', { exact: true }).waitFor();
+    await cbzPreferences.getByRole('button', { name: 'Concluir', exact: true }).click();
+    await cbzPage.locator('app-paged-viewer .stage img').waitFor();
     await cbzPage.keyboard.press('ArrowLeft');
     await cbzPage.getByRole('img', { name: 'Imagem 2 de 3', exact: true }).waitFor();
     await cbzPage.waitForURL((url) => url.searchParams.get('image') === '2');
@@ -1407,6 +1416,11 @@ try {
     await cbzContext.close();
     assert.equal((await api(`/api/users/${curatorId}`, { method: 'DELETE' })).status, 204);
     // The same reader in English, opened at its last image by address.
+    const pagedPreferences = await page.request.put(`${base}/api/me/reader-preferences/works?sourceId=test.gone&mangaId=gone-work`, {
+      data: { mode: 'paged', direction: 'rtl', doublePage: false, doublePageStart: 1, fit: 'width' },
+    });
+
+    assert.equal(pagedPreferences.status(), 200);
     await page.goto(`${base}/read/test.gone/gone-work/gone-1?image=3`);
     await page.getByRole('img', { name: 'Image 3 of 3', exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Reader preferences', exact: true }).count(), 1);
@@ -2020,9 +2034,10 @@ try {
       return images.length > 0 && images.every((image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0);
     });
 
-  await loadedScreen();
-  assert.equal(await screen.count(), 1);
-  assert.match((await screen.first().getAttribute('src')) ?? '', /^blob:/);
+  const onlineImage = readerPage.locator('app-vertical-viewer').getByRole('img', { name: 'Imagem 1 de 5', exact: true });
+
+  await onlineImage.waitFor();
+  assert.match((await onlineImage.getAttribute('src')) ?? '', /^blob:/);
   assert.equal(await (await readerContext.request.get(`${base}/api/downloads`)).status(), 403);
   // The pop-up customizes this work: vertical, then paged Japanese with double page from image 2.
   await readerPage.mouse.move(640, 4);

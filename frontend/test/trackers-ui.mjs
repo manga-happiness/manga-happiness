@@ -334,6 +334,12 @@ try {
   );
 
   const ana = caller(await signIn('/auth/login', 'ana', 'ana-password'));
+  const readerPreferences = await ana('/api/me/reader-preferences', {
+    method: 'PUT',
+    body: JSON.stringify({ mode: 'paged', direction: 'rtl', doublePage: false, doublePageStart: 1, fit: 'width' }),
+  });
+
+  assert.equal(readerPreferences.status, 200);
   const progress = async (as = ana) => (await as(`/api/me/reading-progress?sourceId=${WORK.sourceId}&mangaId=${WORK.mangaId}`)).body;
   const chapterState = async (number, as = ana) =>
     (await progress(as)).chapters.find((chapter) => chapter.chapterId === `chapter-${number}`)?.state;

@@ -115,6 +115,17 @@ try {
       (await admin('/api/users', { method: 'POST', body: JSON.stringify({ username, password: `${username}-password`, role }) })).status,
       200,
     );
+
+    // The keyboard navigation scenarios use paged mode with the tall image fixture.
+    if (!updatesOnly && !statusOnly) {
+      const account = caller(await signIn('/auth/login', username, `${username}-password`));
+      const preferences = await account('/api/me/reader-preferences', {
+        method: 'PUT',
+        body: JSON.stringify({ mode: 'paged', direction: 'rtl', doublePage: false, doublePageStart: 1, fit: 'width' }),
+      });
+
+      assert.equal(preferences.status, 200);
+    }
   }
 
   const anaCookie = await signIn('/auth/login', 'ana', 'ana-password');
