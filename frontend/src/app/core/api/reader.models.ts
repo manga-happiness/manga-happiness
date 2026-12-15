@@ -2,7 +2,8 @@
 // chapter ids; download jobs never appear here.
 import type { ChapterProgress } from './reading-progress.models.js';
 
-export type ReaderMode = 'vertical' | 'paged';
+export type ReaderDisplayMode = 'vertical' | 'paged';
+export type ReaderMode = 'automatic' | ReaderDisplayMode;
 export type ReaderDirection = 'ltr' | 'rtl';
 export type ReaderFit = 'width' | 'screen';
 export type ReaderOrigin = 'downloaded' | 'online';
@@ -17,9 +18,9 @@ export interface ReaderOptions {
   fit: ReaderFit;
 }
 
-/** Paged, Japanese direction, single page from image 1, fit to screen. */
+/** Automatic mode, Japanese direction, single page from image 1, fit to screen. */
 export const DEFAULT_READER_OPTIONS: ReaderOptions = {
-  mode: 'paged',
+  mode: 'automatic',
   direction: 'rtl',
   doublePage: false,
   doublePageStart: 1,

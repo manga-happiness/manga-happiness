@@ -1,16 +1,16 @@
-<div class="reader" [class.vertical]="options().mode === 'vertical'">
+<div class="reader" [class.vertical]="mode() === 'vertical'">
   @switch (session.status()) {
     @case ('ready') {
       @if (chapter(); as current) {
         <h1 class="sr-only">{{ current.work.title }} · {{ current.chapter.name }}</h1>
-        @if (options().mode === 'vertical') {
+        @if (mode() === 'vertical') {
           <app-vertical-viewer
             [images]="current.images"
             [sizes]="session.sizes()"
             [sources]="session.sources()"
             [online]="current.origin === 'online'"
             [fit]="options().fit"
-            [start]="start()"
+            [start]="position()"
             (want)="session.want($event)"
             (position)="positionChanged($event)"
             (measured)="session.measure($event.index, $event.width, $event.height)"
@@ -92,7 +92,7 @@
     [chapter]="chapter()?.chapter?.name ?? ''"
     [position]="position() + 1"
     [total]="chapter()?.images?.length ?? 0"
-    [mode]="options().mode"
+    [mode]="mode()"
     [direction]="options().direction"
     [fit]="options().fit"
     [fullscreen]="fullscreen()"

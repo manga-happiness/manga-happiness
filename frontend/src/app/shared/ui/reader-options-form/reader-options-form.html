@@ -3,6 +3,10 @@
     <legend>{{ 'readerOptions.mode.label' | translate }}</legend>
     <div class="flex flex-wrap gap-4">
       <label class="choice"
+        ><input type="radio" [name]="id + '-mode'" [checked]="options().mode === 'automatic'" (change)="set({ mode: 'automatic' })" />
+        {{ 'readerOptions.mode.automatic' | translate }}</label
+      >
+      <label class="choice"
         ><input type="radio" [name]="id + '-mode'" [checked]="options().mode === 'paged'" (change)="set({ mode: 'paged' })" />
         {{ 'readerOptions.mode.paged' | translate }}</label
       >

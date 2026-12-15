@@ -15,7 +15,7 @@ class ReaderOptionsTest {
     @Test
     fun `built-in default is paged, Japanese, single page from image 1 and fit to screen`() {
         val default = ReaderOptions.DEFAULT
-        assertEquals(ReaderMode.PAGED, default.mode)
+        assertEquals(ReaderMode.AUTOMATIC, default.mode)
         assertEquals(ReaderDirection.RTL, default.direction)
         assertEquals(false, default.doublePage)
         assertEquals(1, default.doublePageStart)

@@ -83,7 +83,6 @@ export class ReaderPage {
   protected readonly preferencesOpen = signal(false);
   protected readonly fullscreen = signal(false);
   protected readonly fullscreenAvailable = !!this.document.fullscreenEnabled;
-  protected readonly start = computed(() => this.session.start().index);
   private readonly vertical = viewChild(VerticalViewer);
   private readonly paged = viewChild(PagedViewer);
   private readonly params = toSignal(this.route.paramMap.pipe(map((params) => params)));
@@ -96,11 +95,12 @@ export class ReaderPage {
 
   protected readonly chapter = this.session.chapter;
   protected readonly options = this.session.options;
+  protected readonly mode = this.session.mode;
   protected readonly screens = computed(
     () =>
       layout(
         this.session.sizes().map((size) => size ?? {}),
-        this.options(),
+        { ...this.options(), mode: this.mode() },
         0,
       ).screens,
   );
@@ -126,7 +126,7 @@ export class ReaderPage {
     });
     // Paged mode asks for the current screen first, then its neighbours.
     effect(() => {
-      if (this.session.status() !== 'ready' || this.options().mode !== 'paged') {
+      if (this.session.status() !== 'ready' || this.mode() !== 'paged') {
         return;
       }
 
@@ -148,7 +148,7 @@ export class ReaderPage {
 
       const loaded = this.session.loaded();
       const failed = this.session.failed();
-      const paged = this.options().mode === 'paged';
+      const paged = this.mode() === 'paged';
       const shown = paged ? (this.screens()[this.current()] ?? []) : [this.position()];
 
       if (!shown.length || !shown.every((index) => loaded.has(index) && !failed.has(index))) {
@@ -303,9 +303,9 @@ export class ReaderPage {
       return;
     }
 
-    const action = keyAction(event.key, this.options().mode, this.options().direction, event.shiftKey);
+    const action = keyAction(event.key, this.mode(), this.options().direction, event.shiftKey);
 
-    if (action && (action !== 'zoomIn' && action !== 'zoomOut' && action !== 'zoomReset' ? true : this.options().mode === 'paged')) {
+    if (action && (action !== 'zoomIn' && action !== 'zoomOut' && action !== 'zoomReset' ? true : this.mode() === 'paged')) {
       event.preventDefault();
       this.act(action);
     }
@@ -325,7 +325,7 @@ export class ReaderPage {
       return;
     }
 
-    const action = swipeAction(event.clientX - start.x, event.clientY - start.y, this.options().mode, this.options().direction);
+    const action = swipeAction(event.clientX - start.x, event.clientY - start.y, this.mode(), this.options().direction);
 
     if (action) {
       this.swiped = true;
@@ -348,7 +348,7 @@ export class ReaderPage {
 
     const bounds = this.host.nativeElement.getBoundingClientRect();
 
-    this.act(zoneAction(zoneAt(event.clientX - bounds.left, bounds.width), this.options().mode, this.options().direction));
+    this.act(zoneAction(zoneAt(event.clientX - bounds.left, bounds.width), this.mode(), this.options().direction));
   }
 
   /** Desktop: the controls appear while the mouse is near the top or bottom edge. */
@@ -436,7 +436,7 @@ export class ReaderPage {
       return;
     }
 
-    if (this.options().mode === 'vertical') {
+    if (this.mode() === 'vertical') {
       if (!this.vertical()?.stepImage(forward, this.position()) && forward) {
         this.transition.set('next');
       }
@@ -462,7 +462,7 @@ export class ReaderPage {
       return;
     }
 
-    if (this.options().mode === 'vertical') {
+    if (this.mode() === 'vertical') {
       if (!this.vertical()?.scrollPage(true)) {
         this.transition.set('next');
       }
@@ -491,7 +491,7 @@ export class ReaderPage {
       return;
     }
 
-    if (this.options().mode === 'vertical') {
+    if (this.mode() === 'vertical') {
       if (!this.vertical()?.scrollPage(false)) {
         this.transition.set('previous');
       }

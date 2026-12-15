@@ -2030,6 +2030,7 @@ try {
   const readerDialog = readerPage.getByRole('dialog', { name: 'Preferências do leitor' });
 
   await readerDialog.getByText('Esta obra segue o seu padrão.', { exact: false }).waitFor();
+  assert.equal(await readerDialog.getByRole('radio', { name: 'Automático' }).isChecked(), true);
   await readerDialog.getByRole('radio', { name: 'Vertical (rolagem contínua)' }).check();
   await readerPage.waitForFunction(() => document.querySelectorAll('app-vertical-viewer figure').length === 5);
   await readerDialog.getByText('Personalizado para esta obra.', { exact: true }).waitFor();
@@ -2068,7 +2069,7 @@ try {
   );
   const untouched = await effective('another-work');
 
-  assert.deepEqual([untouched.customized, untouched.mode, untouched.doublePage], [false, 'paged', false]);
+  assert.deepEqual([untouched.customized, untouched.mode, untouched.doublePage], [false, 'automatic', false]);
   // Online reading created no download job.
   assert.equal((await (await api('/api/downloads/history')).json()).total, jobsBeforeReading);
 

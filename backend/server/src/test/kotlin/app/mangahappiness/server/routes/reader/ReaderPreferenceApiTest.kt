@@ -48,7 +48,7 @@ class ReaderPreferenceApiTest {
     private fun HttpResponse<String>.tree(): JsonNode = TestJson.readTree(body())
 
     private fun options(
-        mode: String = "paged",
+        mode: String = "automatic",
         direction: String = "rtl",
         doublePage: Boolean = false,
         start: String = "1",
@@ -84,7 +84,7 @@ class ReaderPreferenceApiTest {
             val effective = "/api/me/reader-preferences/effective?sourceId=toon&mangaId=18446744073709551615"
 
             val initial = app.call("/api/me/reader-preferences", ana).tree()
-            assertEquals("paged", initial.path("mode").asString())
+            assertEquals("automatic", initial.path("mode").asString())
             assertEquals("rtl", initial.path("direction").asString())
             assertFalse(initial.path("doublePage").asBoolean())
             assertEquals(1, initial.path("doublePageStart").asInt())
@@ -99,6 +99,7 @@ class ReaderPreferenceApiTest {
 
             val saved = app.call("/api/me/reader-preferences", ana, "PUT", options(doublePage = true, start = "2"))
             assertEquals(200, saved.statusCode(), saved.body())
+            assertEquals("automatic", saved.tree().path("mode").asString())
             assertEquals(
                 2,
                 app
@@ -118,6 +119,7 @@ class ReaderPreferenceApiTest {
 
             val customized = app.call(work, ana, "PUT", options(direction = "ltr"))
             assertEquals(200, customized.statusCode(), customized.body())
+            assertEquals("automatic", customized.tree().path("mode").asString())
             assertTrue(customized.tree().path("customized").asBoolean())
             assertEquals(
                 "ltr",

@@ -4,7 +4,7 @@ import { Injector } from '@angular/core';
 import { describe, expect, it, vi } from 'vitest';
 import { ReaderApi } from '../../../core/api/reader-api.js';
 import { ReaderPreferencesApi } from '../../../core/api/reader-preferences-api.js';
-import type { ChapterIdentity, EffectiveReaderPreferences, ReaderChapter } from '../../../core/api/reader.models.js';
+import type { ChapterIdentity, EffectiveReaderPreferences, ReaderChapter, ReaderOptions } from '../../../core/api/reader.models.js';
 import { NAVIGATION_PROTOCOL } from './online-concurrency.js';
 import { ReaderSession } from './reader-session.js';
 
@@ -52,7 +52,7 @@ const failure = (status: number, body: unknown, blob = false) =>
   new HttpErrorResponse({ status, error: blob ? new Blob([JSON.stringify(body)]) : body });
 
 const effective: EffectiveReaderPreferences = {
-  mode: 'paged',
+  mode: 'automatic',
   direction: 'rtl',
   doublePage: false,
   doublePageStart: 1,
@@ -87,6 +87,71 @@ function harness(
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('reader session', () => {
+  it('opens a downloaded webtoon in vertical mode even when its tall page was split', async () => {
+    const downloaded = chapter('d', 'downloaded');
+
+    downloaded.images[0] = { ...downloaded.images[0]!, width: 800, height: 1200 };
+    downloaded.images[1] = { ...downloaded.images[1]!, sourcePage: 0, part: 2, width: 800, height: 800 };
+    const { session, injector } = harness({ chapter: vi.fn(async () => downloaded) });
+
+    try {
+      await session.open(identity('d'));
+      expect(session.mode()).toBe('vertical');
+      expect(session.options().mode).toBe('automatic');
+    } finally {
+      injector.destroy();
+    }
+  });
+
+  it('detects a webtoon using normally loaded online images and remembers it for the current work', async () => {
+    const { session, injector } = harness({ chapter: vi.fn(async (value: ChapterIdentity) => chapter(value.chapterId)) });
+
+    try {
+      await session.open(identity('1'), 2);
+      session.measure(2, 800, 1200);
+      session.measure(3, 800, 1200);
+      expect(session.mode()).toBe('paged');
+      session.measure(4, 800, 2500);
+      expect(session.mode()).toBe('vertical');
+
+      await session.open(identity('2'));
+      expect(session.mode()).toBe('vertical');
+
+      await session.open({ ...identity('3'), mangaId: 'another-work' });
+      expect(session.mode()).toBe('paged');
+    } finally {
+      injector.destroy();
+    }
+  });
+
+  it('waits for manual preferences and applies mode changes without saving a guessed mode', async () => {
+    const delayed = Promise.withResolvers<EffectiveReaderPreferences>();
+    const customize = vi.fn(async (_sourceId: string, _mangaId: string, options: ReaderOptions) => ({ ...options, customized: true }));
+    const { session, injector } = harness({ chapter: vi.fn(async () => chapter('1')) }, { effective: () => delayed.promise, customize });
+
+    try {
+      const opened = session.open(identity('1'));
+
+      await settle();
+      expect(session.status()).toBe('loading');
+      delayed.resolve({ ...effective, mode: 'paged', customized: true });
+      await opened;
+
+      session.measure(0, 800, 2500);
+      expect(session.mode()).toBe('paged');
+      expect(customize).not.toHaveBeenCalled();
+
+      await session.customize({ mode: 'automatic' });
+      expect(session.mode()).toBe('vertical');
+      expect(customize).toHaveBeenLastCalledWith('toon', '42', expect.objectContaining({ mode: 'automatic' }));
+
+      await session.customize({ mode: 'paged' });
+      expect(session.mode()).toBe('paged');
+    } finally {
+      injector.destroy();
+    }
+  });
+
   it('ignores the late page list of a previous chapter', async () => {
     const replies = new Map<string, (value: ReaderChapter) => void>();
     const { session, injector } = harness({

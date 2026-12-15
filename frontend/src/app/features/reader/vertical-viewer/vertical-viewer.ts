@@ -56,7 +56,7 @@ export class VerticalViewer {
   readonly sources = input<ReadonlyMap<number, string>>(new Map());
   readonly online = input(false);
   readonly fit = input<ReaderFit>('width');
-  /** Image shown first. */
+  /** Image to anchor at creation and while visibility is being measured. */
   readonly start = input(0);
   readonly want = output<number[]>();
   readonly position = output<number>();
@@ -206,6 +206,8 @@ export class VerticalViewer {
   }
 
   private emitWindow() {
-    this.want.emit(verticalWindow([...this.visible], [...this.near], this.images().length, this.online()));
+    const visible = this.visible.size > 0 ? [...this.visible] : [this.start()];
+
+    this.want.emit(verticalWindow(visible, [...this.near], this.images().length, this.online()));
   }
 }

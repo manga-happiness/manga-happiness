@@ -4,11 +4,13 @@ import { errorMessage } from '../../../core/api/api-errors.js';
 import { ReaderApi } from '../../../core/api/reader-api.js';
 import { ReaderPreferencesApi } from '../../../core/api/reader-preferences-api.js';
 import { DEFAULT_READER_OPTIONS } from '../../../core/api/reader.models.js';
+import { hasWebtoonPage } from '../reader-layout.js';
 import { resumeIndex } from '../reading-position.js';
 import { NAVIGATION_PROTOCOL, effectiveOnlineConcurrency } from './online-concurrency.js';
 import type {
   ChapterIdentity,
   ReaderChapter,
+  ReaderDisplayMode,
   ReaderErrorBody,
   ReaderOptions,
   ReaderVerification,
@@ -38,6 +40,7 @@ export class ReaderSession {
   private readonly reasonState = signal<string | null>(null);
   private readonly verificationState = signal<ReaderVerification | null>(null);
   private readonly optionsState = signal<ReaderOptions>(DEFAULT_READER_OPTIONS);
+  private readonly detectedWebtoon = signal(false);
   private readonly customizedState = signal(false);
   private readonly preferencesSavingState = signal(false);
   private readonly preferencesErrorState = signal('');
@@ -67,6 +70,15 @@ export class ReaderSession {
       (image) => measured.get(image.index) ?? (image.width && image.height ? { width: image.width, height: image.height } : null),
     );
   });
+  readonly mode = computed<ReaderDisplayMode>(() => {
+    const { mode } = this.options();
+
+    if (mode !== 'automatic') {
+      return mode;
+    }
+
+    return this.detectedWebtoon() || hasWebtoonPage(this.chapter()?.images ?? [], this.sizes()) ? 'vertical' : 'paged';
+  });
   /** Address of each image ready to show. */
   readonly sources = this.sourcesState.asReadonly();
   readonly failed = this.failedState.asReadonly();
@@ -83,6 +95,7 @@ export class ReaderSession {
   private controller: AbortController | undefined;
   private confirmed: ReaderOptions = DEFAULT_READER_OPTIONS;
   private saveToken = 0;
+  private preferencesLoading?: Promise<void>;
   private wanted: number[] = [];
   private readonly inFlight = new Map<number, AbortController>();
   private readonly objectUrls = new Set<string>();
@@ -101,6 +114,17 @@ export class ReaderSession {
    * [requested] is the 0-based image of an explicit `?image=`, which wins over saved progress.
    */
   async open(identity: ChapterIdentity, requested: number | null = null): Promise<void> {
+    const sameWork = this.identity?.sourceId === identity.sourceId && this.identity.mangaId === identity.mangaId;
+
+    this.detectedWebtoon.set(sameWork && this.options().mode === 'automatic' && this.mode() === 'vertical');
+
+    if (!sameWork) {
+      this.saveToken++;
+      this.accept({ ...DEFAULT_READER_OPTIONS, customized: false });
+      this.preferencesSavingState.set(false);
+      this.preferencesErrorState.set('');
+    }
+
     this.release();
     this.identity = identity;
     this.requested = requested;
@@ -114,7 +138,7 @@ export class ReaderSession {
     this.errorState.set('');
     this.statusState.set('loading');
     this.reloads = 0;
-    void this.loadPreferences(identity, token);
+    this.preferencesLoading = this.loadPreferences(identity, token);
     await this.loadChapter(token);
   }
 
@@ -286,10 +310,13 @@ export class ReaderSession {
   }
 
   private async loadPreferences(identity: ChapterIdentity, token: number) {
+    const saveToken = this.saveToken;
+    const saving = this.preferencesSaving();
+
     try {
       const value = await this.preferencesApi.effective(identity.sourceId, identity.mangaId, this.controller?.signal);
 
-      if (token === this.visit) {
+      if (token === this.visit && !saving && saveToken === this.saveToken) {
         this.accept(value);
       }
     } catch {
@@ -305,7 +332,7 @@ export class ReaderSession {
     }
 
     try {
-      const chapter = await this.api.chapter(identity, this.controller?.signal);
+      const [chapter] = await Promise.all([this.api.chapter(identity, this.controller?.signal), this.preferencesLoading]);
 
       if (token !== this.visit) {
         return false;
