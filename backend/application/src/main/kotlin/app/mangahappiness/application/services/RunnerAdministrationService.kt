@@ -30,6 +30,8 @@ class RunnerAdministrationService(
     private val browserUserAgent: () -> BrowserUserAgent? = { null },
     /** Another FlareSolverr address was saved: its User-Agent is asked again, outside the request. */
     private val flareSolverrChanged: () -> Unit = {},
+    /** Settings were saved and committed: runs before the other effects, so they see the saved values. */
+    private val saved: () -> Unit = {},
 ) {
     @Volatile private var nextCheckAt: Long? = null
 
@@ -48,8 +50,14 @@ class RunnerAdministrationService(
         val previous = store.runnerSettings()
         settings.checkWorkers(availableProcessors(), previous.workers)
         store.saveRunnerSettings(settings)
-        if (settings.updatePolicy != previous.updatePolicy) afterCommit { nextCheckAt = null }
-        if (settings.flareSolverrUrl != previous.flareSolverrUrl) afterCommit(flareSolverrChanged)
+        val policyChanged = settings.updatePolicy != previous.updatePolicy
+        val flareSolverrMoved = settings.flareSolverrUrl != previous.flareSolverrUrl
+        // One action: a caller may keep a single after-commit action per service.
+        afterCommit {
+            saved()
+            if (policyChanged) nextCheckAt = null
+            if (flareSolverrMoved) flareSolverrChanged()
+        }
         return view(settings)
     }
 

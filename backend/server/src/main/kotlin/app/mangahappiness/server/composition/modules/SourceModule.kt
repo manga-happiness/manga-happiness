@@ -279,6 +279,8 @@ class SourceModule(
                 supervisor,
                 browserUserAgent = browserUserAgent::current,
                 flareSolverrChanged = ::refreshBrowserUserAgent,
+                // Without this, the solver asked right after a save could still be welcomed with the old address.
+                saved = runnerTunables::invalidate,
             ),
         )
 
