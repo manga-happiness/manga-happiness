@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { validateMessage } from '@manga-happiness/runtime-protocol';
 import { encodeFrame } from '../stdio/frames.js';
 import { DeliveryFiles } from '../../infrastructure/deliveries/delivery-files.js';
+import { remoteDisplayAvailable } from '../../infrastructure/display/remote-display-available.js';
 import {
   browserManifest,
   browserModule,
@@ -39,9 +40,15 @@ afterEach(async () => {
 });
 
 /** A child process speaking frames: validated headers in, frames out. */
-function processOf(role: 'runner' | 'solver', script: string, runtime: string, onMessage: (header: Record<string, unknown>) => void) {
+function processOf(
+  role: 'runner' | 'solver',
+  script: string,
+  runtime: string,
+  onMessage: (header: Record<string, unknown>) => void,
+  headless = true,
+) {
   const child = spawn(process.execPath, ['--import', detector, script], {
-    env: { ...process.env, MANGA_RUNTIME_DIRECTORY: runtime, MANGA_SOLVER_HEADLESS: 'true' },
+    env: { ...process.env, MANGA_RUNTIME_DIRECTORY: runtime, MANGA_SOLVER_HEADLESS: String(headless) },
   });
   let buffered = Buffer.alloc(0);
   let stderr = '';
@@ -327,112 +334,135 @@ describe('solver process', () => {
     await expect.poll(() => reply(5), { timeout: 10000 }).toMatchObject({ data: { browser: 'b1', delivery: null } });
     expect(solver.stderr()).not.toMatch(/COOKIEVALUE123|SEEDVALUE/);
   }, 60000);
-  it('runs a source browser collection through the backend bridge without cookie values in any frame', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'bridge-packages-'));
-    const runtime = await mkdtemp(join(tmpdir(), 'bridge-runtime-'));
-    const declared = browserManifest;
-    const hash = await storePackage(root, browserModule(server.base), declared);
-    const frames: Record<string, unknown>[] = [];
-    const fromRunner: Record<string, unknown>[] = [];
-    let rid = 100;
-    const pending = new Map<number, (header: Record<string, unknown>) => void>();
-    // eslint-disable-next-line prefer-const
-    let runner: ReturnType<typeof processOf>;
-    const solver = processOf('solver', dist('composition/solver/main.js'), runtime, (header) => {
-      frames.push(header);
+  it.each(remoteDisplayAvailable() ? [true, false] : [true])(
+    'admits source browser collection only with a display (headless=%s)',
+    async (headless) => {
+      const root = await mkdtemp(join(tmpdir(), 'bridge-packages-'));
+      const runtime = await mkdtemp(join(tmpdir(), 'bridge-runtime-'));
+      const declared = browserManifest;
+      const hash = await storePackage(root, browserModule(server.base), declared);
+      const frames: Record<string, unknown>[] = [];
+      const fromRunner: Record<string, unknown>[] = [];
+      let rid = 100;
+      const pending = new Map<number, (header: Record<string, unknown>) => void>();
+      // eslint-disable-next-line prefer-const
+      let runner: ReturnType<typeof processOf>;
+      const solver = processOf(
+        'solver',
+        dist('composition/solver/main.js'),
+        runtime,
+        (header) => {
+          frames.push(header);
 
-      if (header.t === 'reply' || header.t === 'error') {
-        pending.get(header.rid as number)?.(header);
-      } else if (header.t === 'browser-observation') {
-        runner.send({ ...header, t: 'browser-observation' });
-      } else if (header.t === 'browser-lost') {
-        runner.send({ t: 'browser-closed', browser: header.browser, delivery: null, lost: true });
-      }
-    });
-    const ask = (request: Record<string, unknown>) =>
-      new Promise<Record<string, unknown>>((resolve) => {
-        const id = rid++;
+          if (header.t === 'reply' || header.t === 'error') {
+            pending.get(header.rid as number)?.(header);
+          } else if (header.t === 'browser-observation') {
+            runner.send({ ...header, t: 'browser-observation' });
+          } else if (header.t === 'browser-lost') {
+            runner.send({ t: 'browser-closed', browser: header.browser, delivery: null, lost: true });
+          }
+        },
+        headless,
+      );
+      const ask = (request: Record<string, unknown>) =>
+        new Promise<Record<string, unknown>>((resolve) => {
+          const id = rid++;
 
-        pending.set(id, resolve);
-        solver.send({ t: 'request', rid: id, ...request });
+          pending.set(id, resolve);
+          solver.send({ t: 'request', rid: id, ...request });
+        });
+
+      // The test plays the backend: it relays between both processes and only sees frame headers.
+      runner = processOf(
+        'runner',
+        dist('composition/main.js'),
+        runtime,
+        (header) => {
+          frames.push(header);
+          fromRunner.push(header);
+          const { t, ...rest } = header;
+
+          if (t === 'open-browser') {
+            void ask({ of: 'open-browser', ...rest }).then((answer) =>
+              runner.send(
+                answer.t === 'reply'
+                  ? { t: 'browser-opened', browser: rest.browser }
+                  : { t: 'browser-closed', browser: rest.browser, delivery: null, lost: true },
+              ),
+            );
+          } else if (t === 'browser-call') {
+            void ask({ of: 'browser', browser: rest.browser, request: rest.request }).then((answer) =>
+              runner.send(
+                answer.t === 'reply'
+                  ? { t: 'browser-result', call: rest.call, result: answer.data }
+                  : { t: 'browser-error', call: rest.call, error: answer.error },
+              ),
+            );
+          } else if (t === 'browser-decision') {
+            solver.send(header);
+          } else if (t === 'close-browser') {
+            void ask({ of: 'close-browser', browser: rest.browser, collectCookies: false }).then(() =>
+              runner.send({ t: 'browser-closed', browser: rest.browser, delivery: null, lost: false }),
+            );
+          }
+        },
+        headless,
+      );
+      await expect.poll(() => fromRunner[0], { timeout: 10000 }).toMatchObject({ t: 'hello' });
+      await expect.poll(() => frames.find((header) => header.role === 'solver'), { timeout: 10000 }).toBeDefined();
+      solver.send({ t: 'welcome', level: '1.0', settings: { flareSolverrTimeoutMs: 60000 } });
+      runner.send({
+        t: 'welcome',
+        level: '1.0',
+        generation: 1,
+        packagesRoot: root,
+        settings: { workers: 1, heartbeatMs: 1000, maxChunkBytes: 65536, userAgent: FIXTURE_USER_AGENT },
       });
+      runner.send({
+        t: 'request',
+        rid: 1,
+        of: 'load-revision',
+        operationId: 'l',
+        sourceId: 'test.browser',
+        revision: 'rev-1',
+        hash,
+        packageVersion: 1,
+        manifest: declared,
+      });
+      runner.send({ t: 'request', rid: 2, of: 'configure-network', routes: [{ sourceId: 'test.browser', routeId: 'direct' }] });
+      await expect.poll(() => fromRunner.find((header) => header.rid === 1), { timeout: 10000 }).toBeDefined();
+      runner.send({
+        t: 'submit',
+        operationId: 'collect',
+        sourceId: 'test.browser',
+        sourceRevision: 'rev-1',
+        method: 'getPageList',
+        input: { chapter: { sourceId: 'test.browser', id: 'c1', mangaId: 'm1', name: '1', url: server.base + '/page', metadata: {} } },
+        wait: 'interactive',
+        timeoutMs: 60000,
+      });
+      const done = () =>
+        fromRunner.find(
+          (header) =>
+            header.t === 'operation' &&
+            ['SUCCEEDED', 'FAILED', 'EXPIRED'].includes((header.operation as { state: string }).state) &&
+            (header.operation as { operationId: string }).operationId === 'collect',
+        ) as { operation: { state: string; result?: { imageUrl: string }[]; error?: { code: string } } } | undefined;
 
-    // The test plays the backend: it relays between both processes and only sees frame headers.
-    runner = processOf('runner', dist('composition/main.js'), runtime, (header) => {
-      frames.push(header);
-      fromRunner.push(header);
-      const { t, ...rest } = header;
+      await expect.poll(done, { timeout: 60000 }).toBeDefined();
 
-      if (t === 'open-browser') {
-        void ask({ of: 'open-browser', ...rest }).then((answer) =>
-          runner.send(
-            answer.t === 'reply'
-              ? { t: 'browser-opened', browser: rest.browser }
-              : { t: 'browser-closed', browser: rest.browser, delivery: null, lost: true },
-          ),
-        );
-      } else if (t === 'browser-call') {
-        void ask({ of: 'browser', browser: rest.browser, request: rest.request }).then((answer) =>
-          runner.send(
-            answer.t === 'reply'
-              ? { t: 'browser-result', call: rest.call, result: answer.data }
-              : { t: 'browser-error', call: rest.call, error: answer.error },
-          ),
-        );
-      } else if (t === 'browser-decision') {
-        solver.send(header);
-      } else if (t === 'close-browser') {
-        void ask({ of: 'close-browser', browser: rest.browser, collectCookies: false }).then(() =>
-          runner.send({ t: 'browser-closed', browser: rest.browser, delivery: null, lost: false }),
-        );
+      if (headless) {
+        expect(done()!.operation).toMatchObject({ state: 'FAILED', error: { code: 'BROWSER_UNAVAILABLE' } });
+        expect(fromRunner.some((header) => ['intervention', 'open-browser', 'need-solver'].includes(String(header.t)))).toBe(false);
+      } else {
+        expect(done()!.operation.state).toBe('SUCCEEDED');
+        expect(done()!.operation.result?.map((page) => page.imageUrl)).toContain(server.base + '/image/plain');
+        expect(fromRunner.some((header) => header.t === 'open-browser')).toBe(true);
       }
-    });
-    await expect.poll(() => fromRunner[0], { timeout: 10000 }).toMatchObject({ t: 'hello' });
-    await expect.poll(() => frames.find((header) => header.role === 'solver'), { timeout: 10000 }).toBeDefined();
-    solver.send({ t: 'welcome', level: '1.0', settings: { flareSolverrTimeoutMs: 60000 } });
-    runner.send({
-      t: 'welcome',
-      level: '1.0',
-      generation: 1,
-      packagesRoot: root,
-      settings: { workers: 1, heartbeatMs: 1000, maxChunkBytes: 65536, userAgent: FIXTURE_USER_AGENT },
-    });
-    runner.send({
-      t: 'request',
-      rid: 1,
-      of: 'load-revision',
-      operationId: 'l',
-      sourceId: 'test.browser',
-      revision: 'rev-1',
-      hash,
-      packageVersion: 1,
-      manifest: declared,
-    });
-    runner.send({ t: 'request', rid: 2, of: 'configure-network', routes: [{ sourceId: 'test.browser', routeId: 'direct' }] });
-    await expect.poll(() => fromRunner.find((header) => header.rid === 1), { timeout: 10000 }).toBeDefined();
-    runner.send({
-      t: 'submit',
-      operationId: 'collect',
-      sourceId: 'test.browser',
-      sourceRevision: 'rev-1',
-      method: 'getPageList',
-      input: { chapter: { sourceId: 'test.browser', id: 'c1', mangaId: 'm1', name: '1', url: server.base + '/page', metadata: {} } },
-      wait: 'interactive',
-      timeoutMs: 60000,
-    });
-    const done = () =>
-      fromRunner.find(
-        (header) =>
-          header.t === 'operation' &&
-          ['SUCCEEDED', 'FAILED', 'EXPIRED'].includes((header.operation as { state: string }).state) &&
-          (header.operation as { operationId: string }).operationId === 'collect',
-      ) as { operation: { state: string; result: { imageUrl: string }[] } } | undefined;
 
-    await expect.poll(done, { timeout: 60000 }).toBeDefined();
-    expect(done()!.operation.state).toBe('SUCCEEDED');
-    expect(done()!.operation.result.map((page) => page.imageUrl)).toContain(server.base + '/image/plain');
-    expect(fromRunner.some((header) => header.t === 'open-browser')).toBe(true);
-    expect(JSON.stringify(frames)).not.toContain('COOKIEVALUE123');
-    expect(runner.stderr()).not.toContain('PLAYWRIGHT_LOADED');
-  }, 90000);
+      expect(JSON.stringify(frames)).not.toContain('COOKIEVALUE123');
+      expect(runner.stderr()).not.toContain('PLAYWRIGHT_LOADED');
+    },
+    90000,
+  );
 });

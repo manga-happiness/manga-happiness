@@ -12,7 +12,13 @@
 @if (status() !== 'browser.connected' && endReason(); as reason) {
   <p class="notice">{{ endText(reason) | translate }}</p>
 }
-<div #screen class="verification-screen" role="group" [attr.aria-label]="'browser.text05' | translate"></div>
+<div
+  #screen
+  class="verification-screen"
+  role="group"
+  [hidden]="status() !== 'browser.connecting' && status() !== 'browser.connected'"
+  [attr.aria-label]="'browser.text05' | translate"
+></div>
 <p class="browser-help">
   {{ 'browser.text06' | translate }}
 </p>

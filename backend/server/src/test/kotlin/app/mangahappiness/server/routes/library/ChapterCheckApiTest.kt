@@ -106,15 +106,15 @@ class ChapterCheckApiTest {
                     assertEquals("AUTO", schedule.path("mode").asString())
                     assertTrue(schedule.path("nextCheckAt").asLong() > 0)
 
-                    // A challenged source is skipped for the run and asked only once.
+                    // A challenge without a verification URL fails the check without asking for a person.
                     Files.writeString(control, """{"chapterCount":3,"chaptersChallenge":true}""")
                     val before = chapterCalls(stats)
                     assertEquals(200, call(app, "/automation/checks/run", "POST", "{}").statusCode())
                     val challenged = finished(app).path("latest")
                     assertEquals("MANUAL", challenged.path("origin").asString())
-                    val skipped = challenged.path("items").path(0)
-                    assertEquals("SKIPPED", skipped.path("outcome").asString())
-                    assertEquals("INTERVENTION_REQUIRED", skipped.path("reason").asString())
+                    val failed = challenged.path("items").path(0)
+                    assertEquals("FAILED", failed.path("outcome").asString())
+                    assertEquals("BROWSER_FAILED", failed.path("reason").asString())
                     assertEquals(before + 1, chapterCalls(stats))
                     // Nothing vanished: the failed refresh changed no chapter.
                     assertEquals(3, call(app, "/library/entries/$libraryId").tree().path("chapters").size())

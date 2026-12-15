@@ -11,9 +11,11 @@ import { prepareSolverIdentity } from './proxy-identity.js';
 import { RelayBrowser } from './relay-browser.js';
 import { RelayPage } from './relay-page.js';
 import type { DeliveryFiles } from '../deliveries/delivery-files.js';
+import { remoteDisplayAvailable } from '../display/remote-display-available.js';
 
 /** Opens intervention browsers in a solver process through the backend. */
 export class RelayBrowserController implements BrowserController, BrowserIdentityBinding {
+  readonly humanAvailable = remoteDisplayAvailable();
   private browsers = new Map<string, RelayBrowser>();
 
   constructor(
@@ -22,6 +24,10 @@ export class RelayBrowserController implements BrowserController, BrowserIdentit
   ) {}
 
   async open(session: RuntimeSession, signal?: AbortSignal, opening?: BrowserOpening): Promise<RuntimeBrowser> {
+    if (!this.humanAvailable) {
+      throw new SourceError('BROWSER_UNAVAILABLE', 'The host has no remote verification display');
+    }
+
     if (!opening) {
       throw new SourceError('BROWSER_LOST', 'A relayed browser needs its intervention');
     }

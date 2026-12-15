@@ -42,6 +42,8 @@ npm start --workspace @manga-happiness/frontend
 
 Open <http://localhost:4200>; the Angular proxy sends `/api` to the backend on port 8080. `dev.env` runs the runner from your checkout (`MANGA_RUNNER_COMMAND`) and libvips from the container (`MANGA_VIPS_COMMAND`, on Linux you can leave it empty to use the host libvips). Both variables exist only for development. FlareSolverr stays on the private Compose network; to use it from a backend on the host, publish its port `8191` in a Compose override and set `http://localhost:8191` in **Server settings > Runner**.
 
+To test the remote verification desktop on Windows, run the full application image (`make up-build`). The native Windows development solver can open headless Chromium but cannot provide the Xvfb/x11vnc desktop. For development on Linux (including WSL), run the backend and solver together on Linux, with Xvfb and x11vnc installed and the runtime directory on a Linux filesystem.
+
 ## libvips
 
 The backend uses libvips for all image transformations. Before serving requests it checks `vips --version`, converts small JPEG, PNG, GIF, WebP and AVIF images, and verifies a split with `manga-vips-split`. The application image installs pinned `libvips-tools` and `libheif-plugin-aomdec` and builds the splitter against the matching `libvips-dev` package.

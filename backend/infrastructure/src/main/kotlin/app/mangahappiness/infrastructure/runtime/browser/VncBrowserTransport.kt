@@ -45,7 +45,11 @@ class VncBrowserTransport(
         )
     }
 
-    override val enabled: Boolean = true
+    override fun available(
+        interventionId: String,
+        sessionId: String,
+        sessionGeneration: Long,
+    ): Boolean = socketTarget(interventionId, sessionId, sessionGeneration) != null
 
     override fun connect(
         interventionId: String,
@@ -53,12 +57,10 @@ class VncBrowserTransport(
         sessionGeneration: Long,
         peer: BrowserPeer,
     ): BrowserPipe {
-        val target = targets.vnc(interventionId, sessionId, sessionGeneration) ?: throw BrowserAccessFailure("BROWSER_UNAVAILABLE")
-        val socket = target.socket
-        if (!safe(socket)) throw BrowserAccessFailure("BROWSER_UNAVAILABLE")
+        val target = socketTarget(interventionId, sessionId, sessionGeneration) ?: throw BrowserAccessFailure("BROWSER_UNAVAILABLE")
         val channel =
             try {
-                SocketChannel.open(StandardProtocolFamily.UNIX).also { it.connect(UnixDomainSocketAddress.of(socket)) }
+                SocketChannel.open(StandardProtocolFamily.UNIX).also { it.connect(UnixDomainSocketAddress.of(target.socket)) }
             } catch (_: IOException) {
                 throw BrowserAccessFailure("BROWSER_UNAVAILABLE")
             } catch (_: UnsupportedOperationException) {
@@ -72,6 +74,15 @@ class VncBrowserTransport(
         relay.start()
         return relay
     }
+
+    private fun socketTarget(
+        interventionId: String,
+        sessionId: String,
+        sessionGeneration: Long,
+    ): SolverVncTarget? =
+        targets.vnc(interventionId, sessionId, sessionGeneration)?.takeIf {
+            safe(it.socket) && Files.exists(it.socket)
+        }
 
     /** The socket is a plain entry of its directory, neither it nor its directory a link. */
     private fun safe(socket: Path): Boolean = !Files.isSymbolicLink(socket) && !Files.isSymbolicLink(socket.parent)

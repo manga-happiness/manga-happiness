@@ -3,6 +3,7 @@ import { SourceError } from '@manga-happiness/extractor-sdk';
 import type { Clock } from '@manga-happiness/extractor-sdk';
 import { PlaywrightBrowserController, SessionManager, StandaloneRecovery, InMemorySessionStore } from '../../index.js';
 import type { InterventionSnapshot, RuntimeBrowser, RuntimeSession } from '../../index.js';
+import { AutomaticRecovery } from './automatic-recovery.js';
 
 class ControlledBrowsers extends PlaywrightBrowserController {
   opens = 0;
@@ -86,6 +87,57 @@ const blocked = new SourceError('CHALLENGE', 'Controlled block', {
 });
 const sessionFor = (manager: SessionManager, sourceId: string) => manager.open({ sourceId, accountId: 'default', networkKey: 'direct' });
 
+it.each(['unavailable', 'accepted', 'rechallenged'] as const)(
+  'keeps automatic recovery private without a human display (%s)',
+  async (outcome) => {
+    const session = await new SessionManager(new InMemorySessionStore()).open(
+      { sourceId: 'test.no-display', accountId: 'default', networkKey: 'direct' },
+      { identity: { userAgent: 'Test/1', policy: 'allow-joint-update' } },
+    );
+    const browser = Object.assign(new ControlledBrowsers(), { humanAvailable: false });
+    let solverCalled = false;
+    const recovery = new StandaloneRecovery(
+      browser,
+      new AutomaticRecovery({
+        async solve() {
+          solverCalled = true;
+
+          if (outcome === 'unavailable') {
+            throw new SourceError('CHALLENGE_SOLVER_UNAVAILABLE', 'No automatic solver');
+          }
+
+          return { generation: session.generation, userAgent: 'Test/1', networkKey: 'direct', cookies: [], challenge: true };
+        },
+      }),
+    );
+    const events: InterventionSnapshot[] = [];
+
+    recovery.subscribe((snapshot) => events.push(snapshot));
+    const replay = async () => {
+      if (outcome === 'rechallenged') {
+        throw new SourceError('CHALLENGE', 'Still challenged', { status: 403 });
+      }
+
+      return 'pages';
+    };
+    const result = recovery.recover(session, blocked, replay);
+
+    if (outcome === 'accepted') {
+      await expect(result).resolves.toBe('pages');
+    } else if (outcome === 'rechallenged') {
+      await expect(result).rejects.toMatchObject({ code: 'CHALLENGE_REPLAY_BLOCKED', details: { status: 403 } });
+    } else {
+      await expect(result).rejects.toMatchObject({ code: 'BROWSER_UNAVAILABLE' });
+    }
+
+    expect(solverCalled).toBe(true);
+    expect(events).toEqual([]);
+    expect(recovery.snapshot()).toEqual([]);
+    expect(browser.opens).toBe(0);
+    await recovery.close();
+  },
+);
+
 describe('correlated shared interventions', () => {
   it('shares one intervention/browser across blocked pages and cancels only the requested operation', async () => {
     const session = await sessionFor(new SessionManager(new InMemorySessionStore()), 'test.pages');
@@ -156,7 +208,7 @@ describe('correlated shared interventions', () => {
       return 'two';
     });
 
-    await expect.poll(() => recovery.snapshot().find((item) => item.sessionId === two.id)?.state).toBe('WAITING_FOR_BROWSER');
+    await expect.poll(() => recovery.snapshot().find((item) => item.sessionId === two.id)?.state).toBe('AUTO_SOLVING');
     expect(browser.opens).toBe(1);
     firstReady = true;
     expect(await first).toBe('one');
@@ -227,7 +279,8 @@ describe('correlated shared interventions', () => {
       { operationId: 'search' },
     );
 
-    await expect.poll(() => visited).toEqual(['https://source.test/api', 'https://source.test/']);
+    await expect.poll(() => recovery.snapshot()[0]?.browserAvailable).toBe(true);
+    expect(visited).toEqual(['https://source.test/api', 'https://source.test/']);
     expect(recovery.snapshot()[0]?.state).toMatch(/^(WAITING_FOR_HUMAN|VALIDATING)$/);
     expect(recovery.snapshot()[0]?.browserAvailable).toBe(true);
     ready = true;
@@ -408,7 +461,7 @@ describe('verification end reasons', () => {
     })();
     const navigation = new StandaloneRecovery(failing, undefined, { pollIntervalMs: 5, timeoutMs: 1000 });
 
-    await expect(navigation.recover(unreachable, blocked, challenged)).rejects.toMatchObject({ code: 'INTERVENTION_REQUIRED' });
+    await expect(navigation.recover(unreachable, blocked, challenged)).rejects.toMatchObject({ code: 'BROWSER_FAILED' });
     expect(ended(navigation)).toEqual([{ state: 'CANCELLED', endReason: 'BROWSER_FAILED' }]);
     expect(failing.active).toBe(0);
     await navigation.close();
@@ -420,9 +473,9 @@ describe('verification end reasons', () => {
     })();
     const opening = new StandaloneRecovery(broken, undefined, { pollIntervalMs: 5, timeoutMs: 1000 });
 
-    await expect(opening.recover(await sessionFor(manager, 'test.broken'), blocked, challenged)).rejects.toThrow(
-      'Chromium could not start',
-    );
+    await expect(opening.recover(await sessionFor(manager, 'test.broken'), blocked, challenged)).rejects.toMatchObject({
+      code: 'BROWSER_FAILED',
+    });
     expect(ended(opening)).toEqual([{ state: 'CANCELLED', endReason: 'BROWSER_FAILED' }]);
     await opening.close();
   });
@@ -436,6 +489,9 @@ describe('a site that blocks the server', () => {
     const recovery = new StandaloneRecovery(browser, undefined, { pollIntervalMs: 5, timeoutMs: 60000, clock });
     let validations = 0;
 
+    const snapshots: InterventionSnapshot[] = [];
+
+    recovery.subscribe((snapshot) => snapshots.push(snapshot));
     browser.challengeShown = false;
     await expect(
       recovery.recover(session, blocked, async () => {
@@ -445,8 +501,100 @@ describe('a site that blocks the server', () => {
       }),
     ).rejects.toMatchObject({ code: 'SERVER_BLOCKED', details: { pausedUntil: clock.current + 20 * 60 * 1000 } });
     expect(validations).toBe(3);
+    expect(snapshots.some((snapshot) => snapshot.browserAvailable || snapshot.state.startsWith('WAITING_FOR_'))).toBe(false);
     expect(ended(recovery)).toEqual([{ state: 'CANCELLED', endReason: 'SERVER_BLOCKED' }]);
     expect(browser.active).toBe(0);
+    await recovery.close();
+  });
+
+  it('returns a failed replay to its own waiter and still checks a second operation for a challenge', async () => {
+    const session = await sessionFor(new SessionManager(new InMemorySessionStore()), 'test.shared-failure');
+    const recovery = new StandaloneRecovery(new ControlledBrowsers(), undefined, { pollIntervalMs: 5, timeoutMs: 1000 });
+    const failure = new SourceError('HTTP_ERROR', 'Source is unavailable', { status: 503 });
+    const first = recovery.recover(
+      session,
+      blocked,
+      async () => {
+        throw failure;
+      },
+      { operationId: 'first' },
+    );
+    const second = recovery.recover(session, blocked, challenged, { operationId: 'second' });
+    const cancelled = expect(second).rejects.toMatchObject({ code: 'CANCELLED' });
+
+    await expect(first).rejects.toBe(failure);
+    await expect.poll(() => recovery.waitingForHuman('second')).toBe(true);
+    expect(recovery.waitingForHuman('first')).toBe(false);
+    expect(recovery.snapshot()[0]?.operationIds).toEqual(['second']);
+    await recovery.close();
+    await cancelled;
+  });
+
+  it('stops retrying a reader verification when its replay returns an ordinary HTTP error', async () => {
+    const session = await sessionFor(new SessionManager(new InMemorySessionStore()), 'test.reader-replay');
+    const recovery = new StandaloneRecovery(new ControlledBrowsers(), undefined, { pollIntervalMs: 5, timeoutMs: 1000 });
+    const verification = new SourceError('READER_VERIFICATION_REQUIRED', 'Reader needs verification', {
+      url: 'https://source.test/reader',
+    });
+    const forbidden = new SourceError('HTTP_ERROR', 'Access denied', { status: 403 });
+    let attempts = 0;
+
+    await expect(
+      recovery.recover(session, verification, async () => {
+        attempts++;
+
+        throw forbidden;
+      }),
+    ).rejects.toBe(forbidden);
+    expect(attempts).toBe(1);
+    await recovery.close();
+  });
+
+  it('lets a reader collector share the browser after a failed HTTP replay', async () => {
+    const session = await sessionFor(new SessionManager(new InMemorySessionStore()), 'test.shared-reader');
+    const browser = new ControlledBrowsers();
+    const recovery = new StandaloneRecovery(browser, undefined, { pollIntervalMs: 5, timeoutMs: 1000 });
+    const failure = new SourceError('HTTP_ERROR', 'Source is unavailable', { status: 503 });
+
+    browser.challengeShown = false;
+    const first = recovery.recover(session, blocked, async () => {
+      throw failure;
+    });
+    const second = recovery.collect(session, {
+      url: 'https://source.test/reader',
+      origin: 'https://source.test',
+      operationId: 'collector',
+      reference: {},
+      reason: 'Reader verification',
+      timeoutMs: 1000,
+      async collect() {
+        expect(recovery.waitingForHuman('collector')).toBe(true);
+
+        return 'reader data';
+      },
+      validate: (value) => value === 'reader data',
+    });
+
+    await expect(first).rejects.toBe(failure);
+    await expect(second).resolves.toBe('reader data');
+    expect(browser.opens).toBe(1);
+    await recovery.close();
+  });
+
+  it.each(['HTTP_ERROR', 'INVALID_RESPONSE', 'INVALID_IMAGE'] as const)('ends recovery with the replay error %s', async (code) => {
+    const session = await sessionFor(new SessionManager(new InMemorySessionStore()), 'test.failed-replay');
+    const recovery = new StandaloneRecovery(new ControlledBrowsers(), undefined, { pollIntervalMs: 5, timeoutMs: 1000 });
+    const snapshots: InterventionSnapshot[] = [];
+    const failure = new SourceError(code, 'Ordinary source failure', { status: 503 });
+
+    recovery.subscribe((snapshot) => snapshots.push(snapshot));
+    await expect(
+      recovery.recover(session, blocked, async () => {
+        throw failure;
+      }),
+    ).rejects.toBe(failure);
+    expect(snapshots.some((snapshot) => snapshot.browserAvailable || snapshot.state.startsWith('WAITING_FOR_'))).toBe(false);
+    expect(recovery.snapshot()[0]).toMatchObject({ endReason: 'NO_LONGER_NEEDED', lastError: code });
     await recovery.close();
   });
 

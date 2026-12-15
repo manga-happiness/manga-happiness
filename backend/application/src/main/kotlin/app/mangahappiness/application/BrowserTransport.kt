@@ -11,7 +11,12 @@ interface BrowserPipe : AutoCloseable {
 }
 
 interface BrowserTransport {
-    val enabled: Boolean
+    /** Whether this intervention has a live remote display for the given session generation. */
+    fun available(
+        interventionId: String,
+        sessionId: String,
+        sessionGeneration: Long,
+    ): Boolean
 
     /**
      * Connects [peer] to the remote browser of [interventionId], which must belong to [sessionId]

@@ -3,6 +3,8 @@ import type { BrowserController, BrowserIdentityBinding, RuntimeBrowser } from '
 
 /** Recovery without a backend (manual subcommands): no browser can be opened. */
 export class UnavailableBrowserController implements BrowserController, BrowserIdentityBinding {
+  readonly humanAvailable = false;
+
   async open(): Promise<RuntimeBrowser> {
     throw new SourceError('INTERVENTION_REQUIRED', 'No browser is available without the backend');
   }

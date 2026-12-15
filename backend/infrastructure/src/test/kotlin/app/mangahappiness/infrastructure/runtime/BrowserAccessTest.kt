@@ -65,9 +65,14 @@ class BrowserAccessTest {
                 cacheSettings = repository,
             )
         val connected = mutableListOf<String>()
+        var displayReady = false
         val transport =
             object : BrowserTransport {
-                override val enabled = true
+                override fun available(
+                    interventionId: String,
+                    sessionId: String,
+                    sessionGeneration: Long,
+                ): Boolean = displayReady && interventionId == "first" && sessionId == "session" && sessionGeneration == generation
 
                 override fun connect(
                     interventionId: String,
@@ -99,6 +104,8 @@ class BrowserAccessTest {
             }
 
         fun ticket(): String = access.issue("first").url.substringAfter("ticket=")
+        assertEquals("BROWSER_UNAVAILABLE", assertThrows(BrowserAccessFailure::class.java) { ticket() }.code)
+        displayReady = true
         val once = ticket()
         access.connect("first", once, peer).close()
         assertThrows(BrowserAccessFailure::class.java) { access.connect("first", once, peer) }

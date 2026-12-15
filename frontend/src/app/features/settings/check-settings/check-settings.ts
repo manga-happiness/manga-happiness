@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslatePipe } from '@ngx-translate/core';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { CHECK_INTERVALS } from '../../../core/api/automation.models.js';
+import { errorCodeMessage } from '../../../core/api/api-errors.js';
 import type { CategoryRule } from '../../../core/api/categories.models.js';
 import { LibraryCategories } from '../../../core/library/library-categories.js';
 import { UiDate } from '../../../shared/presentation/ui-date.js';
@@ -45,6 +46,12 @@ export class CheckSettings {
 
   /** Translation key of the typed reason of a skip or failure; unknown codes read as a generic failure. */
   protected reasonKey(code: string): string {
-    return `checks.reason.${KNOWN_REASONS.has(code) ? code : 'OTHER'}`;
+    if (KNOWN_REASONS.has(code)) {
+      return `checks.reason.${code}`;
+    }
+
+    const message = errorCodeMessage(code);
+
+    return message === 'errors.generic' ? 'checks.reason.OTHER' : message;
   }
 }

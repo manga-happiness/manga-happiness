@@ -15,6 +15,7 @@ import kotlinx.serialization.json.putJsonObject
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -155,8 +156,10 @@ class VncBrowserTransportTest {
     fun `an authorized desktop relays RFB bytes both ways and closes with its browser`() {
         val bridge = bridge(vnc = true)
         bridge.open("b1", "i1")
-        val rfb = RfbPeer(bridge.socketPath("b1")).also { closeables += it }
         val transport = VncBrowserTransport(bridge)
+        assertFalse(transport.available("i1", "session-1", 1))
+        val rfb = RfbPeer(bridge.socketPath("b1")).also { closeables += it }
+        assertTrue(transport.available("i1", "session-1", 1))
         val peer = RecordingPeer()
 
         val pipe = transport.connect("i1", "session-1", 1, peer)
@@ -203,6 +206,7 @@ class VncBrowserTransportTest {
         val impostor = RfbPeer(bridge.socketPath("b1")).also { closeables += it }
         val other = RfbPeer(bridge.socketPath("other")).also { closeables += it }
         val transport = VncBrowserTransport(bridge)
+        assertFalse(transport.available("i1", "session-1", 1))
         assertThrows(BrowserAccessFailure::class.java) { transport.connect("i1", "session-1", 1, RecordingPeer()) }
         assertThrows(BrowserAccessFailure::class.java) { transport.connect("other", "session-1", 1, RecordingPeer()) }
         assertEquals(1L, impostor.accepted.count)

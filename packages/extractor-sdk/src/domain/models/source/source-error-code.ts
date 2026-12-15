@@ -23,6 +23,8 @@ export type SourceErrorCode =
   | 'INVALID_RESPONSE'
   | 'INTERVENTION_REQUIRED'
   | 'INTERVENTION_EXPIRED'
+  | 'BROWSER_FAILED'
+  | 'BROWSER_UNAVAILABLE'
   | 'BROWSER_LOST'
   | 'CHALLENGE_SOLVER_TIMEOUT'
   /**
@@ -30,4 +32,5 @@ export type SourceErrorCode =
    * verification does not help; retryable, with `pausedUntil` while the source pauses its verifications.
    */
   | 'SERVER_BLOCKED'
+  | 'CHALLENGE_REPLAY_BLOCKED'
   | 'CANCELLED';

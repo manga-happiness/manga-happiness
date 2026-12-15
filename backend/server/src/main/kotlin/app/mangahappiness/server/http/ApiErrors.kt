@@ -262,7 +262,7 @@ object ApiErrors {
                 HttpStatusCode.Conflict
             }
 
-            code in setOf("CATALOG_CAPACITY", "RUNTIME_UNAVAILABLE", "INCOMPATIBLE_VERSION") -> {
+            code in setOf("BROWSER_UNAVAILABLE", "CATALOG_CAPACITY", "RUNTIME_UNAVAILABLE", "INCOMPATIBLE_VERSION") -> {
                 HttpStatusCode.ServiceUnavailable
             }
 

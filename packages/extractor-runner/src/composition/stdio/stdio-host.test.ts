@@ -254,7 +254,7 @@ describe('runner process', () => {
     const hash = await storePackage(root, controlledModule(server.base));
     const child = spawn(process.execPath, [main], {
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, MANGA_RUNTIME_DIRECTORY: await mkdtemp(join(tmpdir(), 'process-runtime-')) },
+      env: { ...process.env, MANGA_RUNTIME_DIRECTORY: await mkdtemp(join(tmpdir(), 'process-runtime-')), MANGA_SOLVER_HEADLESS: 'true' },
     });
     const output = new PassThrough();
     const seen = frames(output);
@@ -352,6 +352,22 @@ describe('runner process', () => {
       await expect
         .poll(() => seen.headers.find((header) => header.t === 'need-solver'))
         .toMatchObject({ t: 'need-solver', sourceId: manifest.id });
+
+      send({
+        t: 'solver-failed',
+        request: seen.headers.find((header) => header.t === 'need-solver')!.request,
+        error: { code: 'CHALLENGE_SOLVER_UNAVAILABLE', message: 'No automatic solver', retryable: true },
+      });
+      await expect
+        .poll(() =>
+          seen.headers.find((header) => {
+            const operation = header.operation as { operationId: string; state: string } | undefined;
+
+            return header.t === 'operation' && operation?.operationId === 'real-403' && operation.state === 'FAILED';
+          }),
+        )
+        .toMatchObject({ operation: { error: { code: 'BROWSER_UNAVAILABLE' } } });
+      expect(seen.headers.some((header) => header.t === 'intervention' || header.t === 'open-browser')).toBe(false);
     } finally {
       child.stdin.end();
       await new Promise((resolve) => child.once('exit', resolve));

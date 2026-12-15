@@ -240,6 +240,27 @@ describe('bounded FlareSolverr recovery', () => {
     await recovery.close();
   });
 
+  it('reports a non-challenge error after FlareSolverr validation without opening a browser', async () => {
+    const browser = new CountedBrowsers();
+    const session = await new SessionManager(new InMemorySessionStore()).open(scope, {
+      identity: { userAgent: 'Configured/1', policy: 'allow-joint-update' },
+    });
+    const recovery = new StandaloneRecovery(
+      browser,
+      new AutomaticRecovery(new FlareSolverrClient({ endpoint, networkKey: scope.networkKey, timeoutMs: 1000 })),
+    );
+    const failure = new SourceError('HTTP_ERROR', 'Source is unavailable', { status: 503 });
+
+    await expect(
+      recovery.recover(session, challenge, async () => {
+        throw failure;
+      }),
+    ).rejects.toBe(failure);
+    expect(browser.opens).toBe(0);
+    expect(calls).toBe(1);
+    await recovery.close();
+  });
+
   it('follows the usual course when FlareSolverr met a challenge and its cookies still fail', async () => {
     const browser = new CountedBrowsers();
     const session = await new SessionManager(new InMemorySessionStore()).open(scope, {

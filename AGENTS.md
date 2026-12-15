@@ -213,6 +213,14 @@ add APK execution, Suwayomi, or automatic source updates.
 - The SDK uses the same Cloudflare interstitial markers for HTML, JSON and images.
   A Cloudflare-branded error page or an ordinary HTTP failure never starts recovery.
   The interstitial title and a Turnstile placeholder alone do not identify a challenge.
+  Challenge recovery offers the manual browser only after it finds a challenge on
+  the page. If replay exposes an unrelated error, that operation ends with its own
+  failure. A source's explicit reader verification keeps its own browser criterion.
+  The runner checks its host's ability to provide a remote display before admitting
+  a manual intervention. Without one, automatic recovery can still run, but it never
+  publishes a verification; operations that require a person fail with `BROWSER_UNAVAILABLE`.
+  If the source challenges the automatic replay and there is no manual display,
+  the operation reports `CHALLENGE_REPLAY_BLOCKED`.
 - Source requests, FlareSolverr and the challenge browser share one User-Agent:
   FlareSolverr's own, from its `GET /` (it ignores any other and its cookies only
   work with it), or without a reachable FlareSolverr the challenge browser's

@@ -207,10 +207,14 @@ export class SolverHost {
   }
 
   private async open(message: Extract<SolverRequestMessage, { of: 'open-browser' }>) {
-    const session = await this.session(message.sourceId, message.identity, message.seed);
-    const display = message.human
-      ? await VirtualDisplay.start(this.options.runtimeDirectory, message.browser, this.options.log)
-      : undefined;
+    const display =
+      message.human && !this.options.headless
+        ? await VirtualDisplay.start(this.options.runtimeDirectory, message.browser, this.options.log)
+        : undefined;
+
+    if (message.human && !display) {
+      throw new RunnerError('BROWSER_UNAVAILABLE', 503, 'The solver could not provide a remote verification display');
+    }
 
     if (display) {
       process.env.DISPLAY = display.display;
@@ -220,6 +224,7 @@ export class SolverHost {
     const controller = new PlaywrightBrowserController({ headless: this.options.headless ?? !display });
 
     try {
+      const session = await this.session(message.sourceId, message.identity, message.seed);
       const handle = await controller.open(session, AbortSignal.timeout(60000));
 
       this.browsers.set(message.browser, { handle, controller, observers: new Map(), ...(display ? { display } : {}) });

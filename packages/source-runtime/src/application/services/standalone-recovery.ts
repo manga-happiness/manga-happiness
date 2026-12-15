@@ -41,6 +41,8 @@ interface RecoveryEntry {
   controller: AbortController;
   waiters: Map<string, Waiter>;
   done: Promise<void>;
+  snapshot: InterventionSnapshot;
+  humanAvailable: boolean;
   generation: number;
   browser?: RuntimeBrowser;
   timeoutMs: number;
@@ -76,7 +78,8 @@ const SERVER_BLOCKED_PAUSE_MS = 20 * 60 * 1000;
 /** Validations in a row that must stay challenged, with no challenge on the page, before the server counts as blocked. */
 const SERVER_BLOCKED_CHECKS = 3;
 
-const challenged = (error: unknown) => error instanceof SourceError && error.code === 'CHALLENGE';
+const challenged = (error: unknown): error is SourceError => error instanceof SourceError && error.code === 'CHALLENGE';
+const browserUnavailable = () => new SourceError('BROWSER_UNAVAILABLE', 'This host cannot offer a manual browser verification');
 
 /** The reason of an end nobody named: the error that stopped the verification. */
 function endReasonOf(reason: unknown): InterventionEndReason {
@@ -229,14 +232,14 @@ export class StandaloneRecovery {
     return () => this.listeners.delete(listener);
   }
 
-  private publish(id: string, update: Partial<InterventionSnapshot>): void {
-    const record = this.snapshots.get(id);
-
-    if (!record) {
-      return;
-    }
+  private publish(entry: RecoveryEntry, update: Partial<InterventionSnapshot>): void {
+    const record = entry.snapshot;
 
     Object.assign(record, update, { updatedAt: this.clock.now(), revision: record.revision + 1 });
+
+    if (!entry.humanAvailable) {
+      return;
+    }
 
     for (const listener of this.listeners) {
       try {
@@ -248,15 +251,16 @@ export class StandaloneRecovery {
   }
 
   private async transition(entry: RecoveryEntry, state: SessionStatus, endReason?: InterventionEndReason): Promise<void> {
-    this.publish(entry.id, {
+    this.publish(entry, {
       state: state === 'ACTIVE' ? 'RESOLVED' : state === 'UNVALIDATED' ? 'WAITING_FOR_BROWSER' : state,
       generation: entry.session.generation,
+      ...(state === 'WAITING_FOR_HUMAN' ? { browserAvailable: true } : {}),
       ...(state === 'ACTIVE' ? { endReason: 'RESOLVED' as const } : endReason ? { endReason } : {}),
     });
     const other = [...this.entries.values()].find(
-      (candidate) => candidate !== entry && candidate.session.id === entry.session.id && !terminal(this.snapshots.get(candidate.id)!.state),
+      (candidate) => candidate !== entry && candidate.session.id === entry.session.id && !terminal(candidate.snapshot.state),
     );
-    const status = state === 'ACTIVE' && other ? (this.snapshots.get(other.id)!.state as SessionStatus) : state;
+    const status = state === 'ACTIVE' && other ? (other.snapshot.state as SessionStatus) : state;
 
     await entry.session.setStatus(status);
   }
@@ -298,7 +302,7 @@ export class StandaloneRecovery {
    */
   waitingForHuman(id: string): boolean {
     for (const entry of this.entries.values()) {
-      if (!entry.automatic && !entry.controller.signal.aborted && entry.waiters.has(id)) {
+      if (entry.snapshot.browserAvailable && !entry.automatic && !entry.controller.signal.aborted && entry.waiters.has(id)) {
         return true;
       }
     }
@@ -330,6 +334,10 @@ export class StandaloneRecovery {
     operation: (signal: AbortSignal) => Promise<T>,
     options: OperationOptions = {},
   ): Promise<T> {
+    if (error.code !== 'CHALLENGE' && error.code !== 'READER_VERIFICATION_REQUIRED') {
+      throw error;
+    }
+
     return this.register(session, error, operation, options);
   }
 
@@ -341,10 +349,16 @@ export class StandaloneRecovery {
     browserRequest?: BrowserRequest,
   ): Promise<T> {
     options.signal?.throwIfAborted();
-    const url = String(error.details.url ?? '');
+    const humanAvailable = this.browser.humanAvailable !== false;
 
-    if (!url) {
-      throw new SourceError('INTERVENTION_REQUIRED', 'Source did not provide a recovery URL');
+    if (!humanAvailable && (error.code !== 'CHALLENGE' || !this.automatic.canAttempt(session))) {
+      throw browserUnavailable();
+    }
+
+    const url = typeof error.details.url === 'string' ? URL.parse(error.details.url) : null;
+
+    if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:')) {
+      throw new SourceError('BROWSER_FAILED', 'Source did not provide a valid verification URL');
     }
 
     if (error.code === 'CHALLENGE' && !browserRequest) {
@@ -357,7 +371,7 @@ export class StandaloneRecovery {
       this.paused.delete(session.id);
     }
 
-    const key = session.id + ':' + new URL(url).origin;
+    const key = session.id + ':' + url.origin;
     let entry = this.entries.get(key);
     let start = false;
 
@@ -368,13 +382,33 @@ export class StandaloneRecovery {
         throw new RangeError('Browser timeout must be positive');
       }
 
+      const id = randomUUID();
+      const now = this.clock.now();
+      const snapshot: InterventionSnapshot = {
+        id,
+        sessionId: session.id,
+        sourceId: session.scope.sourceId,
+        origin: url.origin,
+        reason: error.code,
+        generation: session.generation,
+        operationIds: [],
+        state: 'AUTO_SOLVING',
+        revision: 0,
+        createdAt: now,
+        updatedAt: now,
+        expiresAt: now + timeoutMs,
+        browserAvailable: false,
+      };
+
       entry = {
-        id: randomUUID(),
+        id,
         session,
-        url,
+        url: url.href,
         controller: new AbortController(),
         waiters: new Map(),
         done: Promise.resolve(),
+        snapshot,
+        humanAvailable,
         generation: session.generation,
         timeoutMs,
         sessionValidated: false,
@@ -382,24 +416,11 @@ export class StandaloneRecovery {
       };
       this.entries.set(key, entry);
       start = true;
-      const now = this.clock.now();
 
-      this.snapshots.set(entry.id, {
-        id: entry.id,
-        sessionId: session.id,
-        sourceId: session.scope.sourceId,
-        origin: new URL(url).origin,
-        reason: error.code,
-        generation: session.generation,
-        operationIds: [],
-        // A recognized challenge starts with the automatic phase; only then may it need a person.
-        state: error.code === 'CHALLENGE' ? 'AUTO_SOLVING' : 'WAITING_FOR_BROWSER',
-        revision: 0,
-        createdAt: now,
-        updatedAt: now,
-        expiresAt: now + timeoutMs,
-        browserAvailable: false,
-      });
+      // An automatic-only attempt never appears as a verification the user can open.
+      if (humanAvailable) {
+        this.snapshots.set(entry.id, snapshot);
+      }
     }
 
     const target = entry;
@@ -432,8 +453,8 @@ export class StandaloneRecovery {
       };
 
       target.waiters.set(id, waiter);
-      this.publish(target.id, {
-        operationIds: [...new Set([...this.snapshots.get(target.id)!.operationIds, id])],
+      this.publish(target, {
+        operationIds: [...new Set([...target.snapshot.operationIds, id])],
       });
       options.signal?.addEventListener('abort', abort, { once: true });
 
@@ -503,14 +524,53 @@ export class StandaloneRecovery {
   }
 
   private async validate(entry: RecoveryEntry): Promise<boolean> {
-    const candidate = entry.waiters.values().next().value as Waiter | undefined;
+    const snapshot = entry.snapshot;
 
-    if (!candidate) {
-      this.end(entry, 'NO_LONGER_NEEDED', new SourceError('CANCELLED', 'Intervention no longer has waiting work'));
+    for (const candidate of entry.waiters.values()) {
+      if (candidate.browserRequest && !snapshot.browserAvailable) {
+        return false;
+      }
 
-      return false;
+      try {
+        return await this.validateCandidate(entry, candidate);
+      } catch (error) {
+        entry.controller.signal.throwIfAborted();
+
+        if (entry.generation !== entry.session.generation || (error instanceof SourceError && error.code === 'STALE_SESSION')) {
+          throw new SourceError('STALE_SESSION', 'Identity changed during validation');
+        }
+
+        if (!entry.waiters.has(candidate.id)) {
+          continue;
+        }
+
+        if (candidate.browserRequest || (error instanceof SourceError && error.code === snapshot.reason)) {
+          throw error;
+        }
+
+        const lastError = error instanceof SourceError ? error.code : 'VALIDATION_FAILED';
+
+        // This operation now fails for a different reason. Other operations still need their own result.
+        if (entry.waiters.size === 1) {
+          entry.endReason ??= 'NO_LONGER_NEEDED';
+          this.publish(entry, { lastError });
+
+          throw error;
+        }
+
+        entry.waiters.delete(candidate.id);
+        candidate.dispose();
+        this.publish(entry, { lastError, operationIds: snapshot.operationIds.filter((id) => id !== candidate.id) });
+        candidate.reject(error);
+      }
     }
 
+    this.end(entry, 'NO_LONGER_NEEDED', new SourceError('CANCELLED', 'Intervention no longer has waiting work'));
+
+    return false;
+  }
+
+  private async validateCandidate(entry: RecoveryEntry, candidate: Waiter): Promise<boolean> {
     const candidateSignal = candidate.signal ? AbortSignal.any([candidate.signal, entry.controller.signal]) : entry.controller.signal;
     const request = candidate.browserRequest;
     const result = request ? await request.collect(entry.browser!.page, candidateSignal) : await candidate.operation(candidateSignal);
@@ -562,7 +622,7 @@ export class StandaloneRecovery {
         result: structuredClone(result),
         expiresAt: this.clock.now() + 300000,
       });
-      this.publish(entry.id, { resultAvailable: true });
+      this.publish(entry, { resultAvailable: true });
     } else {
       entry.sessionValidated = true;
     }
@@ -588,7 +648,7 @@ export class StandaloneRecovery {
       if (entry.sessionValidated) {
         await this.transition(entry, 'ACTIVE');
       } else {
-        this.publish(entry.id, { state: 'RESOLVED', sessionValidated: false, endReason: 'RESOLVED' });
+        this.publish(entry, { state: 'RESOLVED', sessionValidated: false, endReason: 'RESOLVED' });
         await entry.session.setStatus('UNVALIDATED');
       }
     }
@@ -604,28 +664,37 @@ export class StandaloneRecovery {
     let browser: RuntimeBrowser | undefined;
     let releaseBrowser: (() => void) | undefined;
     let removeLost: (() => void) | undefined;
+    const startDeadline = () => {
+      clearTimeout(timeout);
+      const error = entry.automatic
+        ? new SourceError('CHALLENGE_SOLVER_TIMEOUT', 'Browser verification could not be confirmed in time')
+        : new SourceError('INTERVENTION_EXPIRED', 'Human intervention timed out');
+
+      timeout = setTimeout(() => this.end(entry, 'EXPIRED', error), entry.timeoutMs);
+      this.publish(entry, { expiresAt: this.clock.now() + entry.timeoutMs });
+    };
+    const startHumanPhase = () => {
+      entry.automatic = false;
+      startDeadline();
+    };
 
     try {
-      this.publish(entry.id, { state: 'AUTO_SOLVING' });
-      const automatic =
-        this.snapshots.get(entry.id)!.reason === 'CHALLENGE'
-          ? await this.automatic.tryOnce(entry.session, {
-              interventionId: entry.id,
-              url: entry.url,
-              signal,
-              priority: () => this.priority(entry),
-              remainingMs: () => this.remaining(entry),
-            })
-          : { state: 'INTERVENTION_REQUIRED' as const, reason: 'SOURCE_BROWSER_VERIFICATION' };
+      this.publish(entry, { state: 'AUTO_SOLVING' });
+      const reason = entry.snapshot.reason;
+      const challenge = reason === 'CHALLENGE';
+      const automatic = challenge
+        ? await this.automatic.tryOnce(entry.session, {
+            interventionId: entry.id,
+            url: entry.url,
+            signal,
+            priority: () => this.priority(entry),
+            remainingMs: () => this.remaining(entry),
+          })
+        : { state: 'INTERVENTION_REQUIRED' as const, reason: 'SOURCE_BROWSER_VERIFICATION' };
 
       entry.generation = entry.session.generation;
-      // The human deadline starts after the automatic phase: queue waits are bounded per caller.
-      entry.automatic = false;
-      timeout = setTimeout(
-        () => this.end(entry, 'EXPIRED', new SourceError('INTERVENTION_EXPIRED', 'Human intervention timed out')),
-        entry.timeoutMs,
-      );
-      this.publish(entry.id, { expiresAt: this.clock.now() + entry.timeoutMs });
+      entry.automatic = challenge;
+      startDeadline();
 
       if (automatic.state === 'VALIDATION_REQUIRED') {
         await this.transition(entry, 'VALIDATING');
@@ -635,53 +704,78 @@ export class StandaloneRecovery {
             return;
           }
         } catch (error) {
+          signal.throwIfAborted();
+
+          if (!challenged(error)) {
+            throw error;
+          }
+
           // FlareSolverr saw the site without a challenge and its cookies still do not get the server through:
           // a person would see the same site, so no human phase can help.
-          if (automatic.challenge === false && challenged(error) && !signal.aborted) {
+          if (automatic.challenge === false) {
             throw this.blocked(entry);
           }
 
-          /* Adopted cookies still need operation validation. */
+          if (!entry.humanAvailable) {
+            throw new SourceError('CHALLENGE_REPLAY_BLOCKED', 'The source still challenges requests after automatic verification', {
+              ...(typeof error.details.status === 'number' ? { status: error.details.status } : {}),
+            });
+          }
         }
       }
 
       signal.throwIfAborted();
-      await this.transition(entry, 'WAITING_FOR_BROWSER');
+
+      if (!entry.humanAvailable) {
+        throw browserUnavailable();
+      }
+
       releaseBrowser = await this.acquireBrowser(entry);
       signal.throwIfAborted();
 
       try {
         browser = await this.browser.open(entry.session, signal, { interventionId: entry.id, url: entry.url, timeoutMs: entry.timeoutMs });
       } catch (error) {
-        if (!signal.aborted) {
-          entry.endReason ??= 'BROWSER_FAILED';
+        signal.throwIfAborted();
+
+        if (error instanceof SourceError && (error.code === 'BROWSER_LOST' || error.code === 'BROWSER_UNAVAILABLE')) {
+          throw error;
         }
 
-        throw error;
+        throw new SourceError('BROWSER_FAILED', 'Could not start the verification browser', {}, { cause: error });
       }
 
       entry.browser = browser;
-      this.publish(entry.id, { browserAvailable: true });
       removeLost = browser.onLost(() => this.end(entry, 'BROWSER_LOST', new SourceError('BROWSER_LOST', 'Intervention browser was lost')));
-      await this.transition(entry, 'WAITING_FOR_HUMAN');
+
+      if (!challenge) {
+        await this.transition(entry, 'WAITING_FOR_HUMAN');
+      }
 
       if (!entry.waiters.values().next().value?.browserRequest) {
         await this.openPage(entry, browser, signal);
       }
 
-      const challenge = this.snapshots.get(entry.id)!.reason === 'CHALLENGE';
       let blockedChecks = 0;
 
       for (;;) {
         signal.throwIfAborted();
         await browser.syncCookies();
-        await this.transition(entry, 'VALIDATING');
         const browserCriterion = entry.waiters.values().next().value?.browserRequest;
+
+        if (browserCriterion && entry.automatic) {
+          startHumanPhase();
+          await this.transition(entry, 'WAITING_FOR_HUMAN');
+        }
+
+        await this.transition(entry, 'VALIDATING');
 
         try {
           if (await this.validate(entry)) {
             return;
           }
+
+          blockedChecks = 0;
         } catch (error) {
           if (signal.aborted) {
             throw signal.reason;
@@ -691,29 +785,37 @@ export class StandaloneRecovery {
             throw error;
           }
 
-          this.publish(entry.id, {
+          this.publish(entry, {
             lastError: error instanceof SourceError ? error.code : 'VALIDATION_FAILED',
           });
 
           // Collectors own their bounded polling. Repeating one navigates again
           // and can start another upstream verification in the same session.
-          if (browserCriterion) {
+          if (browserCriterion || !(error instanceof SourceError && error.code === reason)) {
             throw error;
           }
 
           // The browser shows the site without a challenge while the source's requests stay challenged.
-          if (challenge && challenged(error)) {
-            blockedChecks = (await browser.showsChallenge().catch(() => true)) ? 0 : blockedChecks + 1;
+          if (challenge) {
+            const visible = await browser.showsChallenge();
+
+            signal.throwIfAborted();
+            blockedChecks = visible ? 0 : blockedChecks + 1;
 
             if (blockedChecks >= SERVER_BLOCKED_CHECKS) {
               throw this.blocked(entry);
             }
-          } else {
-            blockedChecks = 0;
+
+            if (visible && entry.automatic) {
+              startHumanPhase();
+            }
           }
         }
 
-        await this.transition(entry, 'WAITING_FOR_HUMAN');
+        if (!entry.automatic) {
+          await this.transition(entry, 'WAITING_FOR_HUMAN');
+        }
+
         await this.clock.sleep(this.pollIntervalMs, signal);
       }
     } catch (error) {
@@ -732,7 +834,7 @@ export class StandaloneRecovery {
       entry.automatic = false;
       clearTimeout(timeout);
       removeLost?.();
-      this.publish(entry.id, { browserAvailable: false });
+      this.publish(entry, { browserAvailable: false });
 
       try {
         await browser?.close();
@@ -783,7 +885,7 @@ export class StandaloneRecovery {
 
     entry.endReason ??= 'BROWSER_FAILED';
 
-    throw new SourceError('INTERVENTION_REQUIRED', 'The verification browser could not open the site', { origin: new URL(root).origin });
+    throw new SourceError('BROWSER_FAILED', 'The verification browser could not open the site');
   }
 
   /** Interactive callers are served first; one is enough to promote a shared attempt. */

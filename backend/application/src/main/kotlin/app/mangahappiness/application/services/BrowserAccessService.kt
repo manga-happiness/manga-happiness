@@ -29,7 +29,6 @@ class BrowserAccessService(
 
     @Synchronized
     fun issue(interventionId: String): BrowserAccess {
-        if (!transport.enabled) throw BrowserAccessFailure("BROWSER_UNAVAILABLE")
         tickets.entries.removeIf { it.value.expiresAt <= now() }
         if (tickets.size >= 64) throw BrowserAccessFailure("BROWSER_CAPACITY_EXCEEDED")
         val state = sources.refreshState()
@@ -39,6 +38,7 @@ class BrowserAccessService(
                     it.state in setOf("WAITING_FOR_HUMAN", "VALIDATING")
             } ?: throw BrowserAccessFailure("INTERVENTION_EXPIRED")
         val session = state.sessions.firstOrNull { it.id == intervention.sessionId } ?: throw BrowserAccessFailure("INTERVENTION_EXPIRED")
+        if (!transport.available(interventionId, session.id, session.generation)) throw BrowserAccessFailure("BROWSER_UNAVAILABLE")
         val token = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(36).also(random::nextBytes))
         val expiry = now() + 30_000
         tickets[hash(token)] = Ticket(interventionId, session.id, session.generation, expiry)

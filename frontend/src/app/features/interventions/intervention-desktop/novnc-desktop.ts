@@ -32,9 +32,19 @@ export class NoVncDesktop {
         }
       });
 
-    on('connect', () => events.connected());
+    let connected = false;
+
+    on('connect', () => {
+      connected = true;
+      events.connected();
+    });
     on('disconnect', () => {
-      events.ended();
+      if (connected) {
+        events.ended();
+      } else {
+        events.unavailable();
+      }
+
       this.screen.replaceChildren();
     });
     on('securityfailure', () => {

@@ -17,6 +17,10 @@ export class AutomaticRecovery {
     private queue = new SolverQueue(),
   ) {}
 
+  canAttempt(session: RuntimeSession): boolean {
+    return this.solver !== undefined && session.identity.policy !== 'fixed';
+  }
+
   async tryOnce(session: RuntimeSession, request: SolverRequest): Promise<AutomaticRecoveryResult> {
     const key = `${session.id}:${request.interventionId}`;
     const prior = this.attempts.get(key);

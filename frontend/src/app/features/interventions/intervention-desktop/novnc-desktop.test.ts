@@ -43,3 +43,22 @@ it('disposes a connection without letting its late events affect the next one', 
   expect(connections[1]!.disconnect).toHaveBeenCalledOnce();
   expect(connections.map((connection) => connection.url)).toEqual(['ws://local/a?ticket=one', 'ws://local/b?ticket=two']);
 });
+
+it('distinguishes a failed connection from a desktop that disconnected after opening', () => {
+  const screen = { replaceChildren: vi.fn() } as unknown as HTMLElement;
+  const events = { connected: vi.fn(), ended: vi.fn(), unavailable: vi.fn() };
+
+  const desktop = new NoVncDesktop(screen, 'ws://local/desktop', events);
+
+  connections.at(-1)!.dispatchEvent(new Event('disconnect'));
+  expect(events.unavailable).toHaveBeenCalledOnce();
+  expect(events.ended).not.toHaveBeenCalled();
+  desktop.dispose();
+
+  new NoVncDesktop(screen, 'ws://local/desktop', events);
+  connections.at(-1)!.dispatchEvent(new Event('connect'));
+  connections.at(-1)!.dispatchEvent(new Event('disconnect'));
+  expect(events.connected).toHaveBeenCalledOnce();
+  expect(events.ended).toHaveBeenCalledOnce();
+  expect(events.unavailable).toHaveBeenCalledOnce();
+});
