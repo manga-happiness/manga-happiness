@@ -20,6 +20,7 @@ import {
   LucideTag,
   LucideX,
 } from '@lucide/angular';
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, DestroyRef, DOCUMENT, effect, ElementRef, inject, signal, untracked, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import {
@@ -73,6 +74,7 @@ declare const MANGA_BUILD_VERSION: string | undefined;
     LucideScrollText,
     LucideUsers,
     LucideX,
+    NgTemplateOutlet,
     ConfirmDialog,
     TranslatePipe,
     UiNumber,
@@ -88,7 +90,14 @@ export class Shell {
   private readonly moreDialog = viewChild<ElementRef<HTMLDialogElement>>('moreDialog');
   private readonly moreVisible = signal(false);
   protected readonly auth = inject(AuthSession);
-  protected readonly buildVersion = typeof MANGA_BUILD_VERSION === 'string' ? MANGA_BUILD_VERSION : 'dev';
+  private readonly buildRef = typeof MANGA_BUILD_VERSION === 'string' ? MANGA_BUILD_VERSION : 'dev';
+  private readonly isCommitBuild = /^[a-f\d]{7,64}$/i.test(this.buildRef);
+  protected readonly repositoryUrl = 'https://github.com/manga-happiness/manga-happiness/';
+  protected readonly buildVersion = this.isCommitBuild ? this.buildRef.slice(0, 7) : this.buildRef;
+  protected readonly buildVersionUrl =
+    this.buildRef === 'dev'
+      ? null
+      : `${this.repositoryUrl}${this.isCommitBuild ? 'commit/' : 'releases/tag/'}${encodeURIComponent(this.buildRef)}`;
   protected readonly language = inject(Language);
   protected readonly runtime = inject(RuntimeStatus);
   protected readonly sources = inject(SourceAvailability);

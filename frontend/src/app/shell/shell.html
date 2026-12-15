@@ -1,3 +1,25 @@
+<ng-template #menuFooter>
+  <div class="menu-footer shrink-0">
+    <small class="block wrap-anywhere">
+      {{ 'shell.buildLabel' | translate }}&ngsp;
+      @if (buildVersionUrl; as url) {
+        <a class="menu-version-link underline" [href]="url" target="_blank" rel="noopener noreferrer">{{ buildVersion }}</a>
+      } @else {
+        {{ buildVersion }}
+      }
+    </small>
+    <a
+      class="menu-github mt-2 inline-grid size-6 place-items-center"
+      [href]="repositoryUrl"
+      target="_blank"
+      rel="noopener noreferrer"
+      [attr.aria-label]="'shell.github' | translate"
+      [attr.title]="'shell.github' | translate"
+    >
+      <img src="assets/github.svg" width="12" height="12" alt="" />
+    </a>
+  </div>
+</ng-template>
 @if (!readerRoute()) {
   <a class="skip" href="#content"> {{ 'shell.text01' | translate }} </a>
 }
@@ -12,7 +34,7 @@
         ></a
       >
       <span class="nav-caption"> {{ 'shell.text04' | translate }} </span>
-      <nav [attr.aria-label]="'shell.text05' | translate">
+      <nav class="min-h-0 flex-1 overflow-y-auto overscroll-contain" [attr.aria-label]="'shell.text05' | translate">
         <a routerLink="/my-library" routerLinkActive="selected" ariaCurrentWhenActive="page" [class.selected]="personalMangaRoute()">
           <svg lucideLibraryBig aria-hidden="true"></svg>{{ 'library.personalTitle' | translate }}
         </a>
@@ -73,10 +95,7 @@
           </a>
         }
       </nav>
-      <div class="sidebar-bottom mt-auto">
-        <p>{{ 'shell.text12' | translate }}</p>
-        <small>{{ 'shell.buildVersion' | translate: { version: buildVersion } }}</small>
-      </div>
+      <ng-container [ngTemplateOutlet]="menuFooter" />
     </aside>
   }
   <div class="workspace flex min-h-screen flex-col" [class.blocked]="compatibility.blocked()" [class.reading]="readerRoute()">
@@ -174,18 +193,21 @@
               <dialog
                 #moreDialog
                 id="mobile-more-dialog"
-                class="mobile-more-dialog"
+                class="mobile-more-dialog flex-col overflow-hidden open:flex"
                 closedby="any"
                 aria-labelledby="mobile-more-title"
                 (close)="syncMoreState()"
               >
-                <div class="mobile-more-heading flex items-center justify-between">
+                <div class="mobile-more-heading flex shrink-0 items-center justify-between">
                   <h2 id="mobile-more-title">{{ 'shell.moreOptions' | translate }}</h2>
                   <button type="button" class="mobile-more-close" [attr.aria-label]="'shell.closeMore' | translate" (click)="closeMore()">
                     <svg lucideX aria-hidden="true"></svg>
                   </button>
                 </div>
-                <nav class="mobile-more-links" [attr.aria-label]="'shell.moreOptions' | translate">
+                <nav
+                  class="mobile-more-links min-h-0 overflow-y-auto overscroll-contain"
+                  [attr.aria-label]="'shell.moreOptions' | translate"
+                >
                   <a routerLink="/history" routerLinkActive="selected" ariaCurrentWhenActive="page" (click)="closeMore()">
                     <svg lucideHistory aria-hidden="true"></svg>{{ 'history.navigation' | translate
                     }}<svg lucideChevronRight class="mobile-more-chevron" aria-hidden="true"></svg>
@@ -249,6 +271,7 @@
                     </a>
                   }
                 </nav>
+                <ng-container [ngTemplateOutlet]="menuFooter" />
               </dialog>
             </div>
           </nav>

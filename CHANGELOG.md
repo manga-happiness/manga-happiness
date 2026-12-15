@@ -6,6 +6,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Fixed
 
+- The desktop sidebar spaces its section headings consistently and adjusts to fit the full navigation on Full HD displays without scrolling.
 - Library transfer buttons use an upload icon for import and a download icon for export.
 - Mihon imports group migrated and merged works by backup identities and combine their progress. Manual work selection shows covers and links to the source site when available.
 - Mihon review selects an exact title match from the original source's search results when the backup identity cannot be resolved. Pending entries can be analyzed again before confirmation, and the manual picker opens with the original source when it can identify it.
@@ -15,7 +16,8 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 - Downloads now shows unfinished jobs in scheduling order, followed by completed downloads with the most recent first.
 - My Library now sorts by latest chapter release by default and can also sort by title in either direction.
-- The sidebar footer shows the release tag or short commit ID of the running build, and displays `dev` when neither is available.
+- The sidebar footer links the running build's release tag or short commit ID to the corresponding GitHub release or commit. It displays `dev` when neither is available.
+- The version and GitHub link stay visible while scrolling the sidebar or the mobile More menu. The browser tab uses the green Manga Happiness logo.
 - Source requests leave with the TLS and HTTP/2 handshake of the browser their User-Agent names, through the native impit client the image provides, so sites that refuse clients that are not browsers answer without a verification. The runner does not start without that client.
 - Sources can declare what a request is for (a page, a fetch or an image); the server then sends the fetch metadata a browser sends for it. Covers and chapter images fetched through the SDK helpers go as image loads, which sites that refuse other image requests accept.
 - FlareSolverr is optional and off in the example `compose.yaml`, which no longer waits for it. If you download the new `compose.yaml` and want to keep FlareSolverr, set `COMPOSE_PROFILES=flaresolverr` in `.env`.

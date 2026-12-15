@@ -43,6 +43,11 @@
             },
             "assets": [
               {
+                "glob": "*.svg",
+                "input": "src/assets",
+                "output": "assets"
+              },
+              {
                 "glob": "**/*",
                 "input": ".angular/third-party/novnc",
                 "output": "third-party/novnc"

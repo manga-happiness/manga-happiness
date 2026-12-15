@@ -19,14 +19,14 @@ function buildVersion() {
   const supplied = process.env.MANGA_BUILD_VERSION?.trim() ?? '';
 
   if (releaseTag.test(supplied)) return supplied;
-  if (commitHash.test(supplied)) return supplied.slice(0, 7);
+  if (commitHash.test(supplied)) return supplied;
   if (!existsSync(new URL('.git', project))) return 'dev';
   const tag = git('tag', '--points-at', 'HEAD', '--sort=-version:refname')
     .split(/\r?\n/)
     .find((name) => releaseTag.test(name));
   const commit = tag ? '' : git('rev-parse', '--verify', 'HEAD');
 
-  return tag ?? (commitHash.test(commit) ? commit.slice(0, 7) : 'dev');
+  return tag ?? (commitHash.test(commit) ? commit : 'dev');
 }
 
 // Runs the Angular CLI of the frontend workspace (`ng build`, `ng serve`) with a fresh frontend

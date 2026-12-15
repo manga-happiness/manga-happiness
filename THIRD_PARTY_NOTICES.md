@@ -55,6 +55,12 @@ subdirectories/files. Retain upstream copyright/license notices verbatim where
 present. Describe modifications prominently in adapted source files. Apache-2.0
 adaptations are not represented as exclusively MIT.
 
+## Primer Octicons
+
+- Upstream: https://github.com/primer/octicons/blob/v19.19.0/icons/mark-github-16.svg
+- Path: `frontend/src/assets/github.svg` (the GitHub mark, tinted to match the sidebar).
+- Terms: MIT; the upstream license is retained in `LICENSES/Primer-Octicons-MIT.txt`.
+
 ## Distribution
 
 Every distribution must contain `LICENSE`, this file, and the entire `LICENSES/`
