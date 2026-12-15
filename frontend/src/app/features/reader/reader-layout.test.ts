@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_READER_OPTIONS } from '../../core/api/reader.models.js';
-import type { ReaderOptions } from '../../core/api/reader.models.js';
+import type { ReaderDisplayMode, ReaderOptions } from '../../core/api/reader.models.js';
 import { displayOrder, layout, screenOf, sideMovesForward } from './reader-layout.js';
 import type { LayoutImage } from './reader-layout.js';
 
 const portrait = (count: number): LayoutImage[] => Array.from({ length: count }, () => ({ width: 800, height: 1200 }));
-const paged = (overrides: Partial<ReaderOptions> = {}): ReaderOptions => ({ ...DEFAULT_READER_OPTIONS, ...overrides });
+const paged = (overrides: Partial<ReaderOptions & { mode: ReaderDisplayMode }> = {}): ReaderOptions & { mode: ReaderDisplayMode } => ({
+  ...DEFAULT_READER_OPTIONS,
+  mode: 'paged',
+  ...overrides,
+});
 const numbered = (screens: readonly (readonly number[])[]) => screens.map((screen) => screen.map((index) => index + 1));
 
 describe('reader layout', () => {

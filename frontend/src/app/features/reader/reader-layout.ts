@@ -1,7 +1,7 @@
 // Pure layout of chapter images into screens. Behavior follows Komikku's pager (Apache-2.0,
 // reference 290267dd4c99f5b46812240fb0e4bc6b3ee8c562); no code was copied.
 
-import type { ReaderDirection, ReaderOptions } from '../../core/api/reader.models.js';
+import type { ReaderDirection, ReaderDisplayMode, ReaderImage, ReaderOptions } from '../../core/api/reader.models.js';
 
 /** Size of an image when known; images of unknown size are laid out as portrait. */
 export interface LayoutImage {
@@ -22,12 +22,41 @@ export function isWide(image: LayoutImage | undefined): boolean {
   return !!image?.width && !!image.height && image.width > image.height;
 }
 
+/** A page at least 2.5 times as tall as it is wide suggests a continuous strip. */
+export function hasWebtoonPage(
+  images: ReadonlyArray<Pick<ReaderImage, 'index' | 'sourcePage'>>,
+  sizes: readonly (LayoutImage | null)[],
+): boolean {
+  let sourcePage: number | undefined;
+  let ratio = 0;
+
+  for (const image of images) {
+    if (image.sourcePage !== sourcePage) {
+      sourcePage = image.sourcePage;
+      ratio = 0;
+    }
+
+    // Parts of one original page are displayed at the same width in the strip.
+    const size = sizes[image.index];
+
+    if (size?.width && size.height) {
+      ratio += size.height / size.width;
+
+      if (ratio >= 2.5) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 /**
  * Screens for [images]. Vertical mode is one gapless strip. In paged mode with double page, images
  * before the start image are alone; from it, images are paired; a wide image is always alone and
  * pairing restarts after it; a last image without a pair is alone. Direction never changes pairing.
  */
-export function layout(images: readonly LayoutImage[], options: ReaderOptions, anchorImage = 0): Layout {
+export function layout(images: readonly LayoutImage[], options: ReaderOptions & { mode: ReaderDisplayMode }, anchorImage = 0): Layout {
   if (images.length === 0) {
     return { screens: [], anchor: 0 };
   }

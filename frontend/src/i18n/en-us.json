@@ -1316,6 +1316,7 @@
   "preferences.reader.applyAll.cancel": "Keep customizations",
   "preferences.reader.applyAll.done": "{{count}} customizations discarded. Every work follows the default.",
   "readerOptions.mode.label": "Reading mode",
+  "readerOptions.mode.automatic": "Automatic",
   "readerOptions.mode.paged": "Paged",
   "readerOptions.mode.vertical": "Vertical (continuous scroll)",
   "readerOptions.direction.label": "Direction",

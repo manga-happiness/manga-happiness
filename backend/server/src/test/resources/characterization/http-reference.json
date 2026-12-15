@@ -8803,7 +8803,7 @@
       "doublePage": false,
       "doublePageStart": 1,
       "fit": "screen",
-      "mode": "paged"
+      "mode": "automatic"
     }
   },
   {

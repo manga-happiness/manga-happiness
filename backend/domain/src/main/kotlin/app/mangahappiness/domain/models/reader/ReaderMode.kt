@@ -4,6 +4,7 @@ package app.mangahappiness.domain.models.reader
 enum class ReaderMode(
     val wire: String,
 ) {
+    AUTOMATIC("automatic"),
     VERTICAL("vertical"),
     PAGED("paged"),
     ;

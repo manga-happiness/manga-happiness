@@ -193,7 +193,7 @@ describe('reader toolbar', () => {
 
     return Object.assign(Object.create(ReaderPage.prototype) as object, {
       chapter: () => null,
-      options: () => ({ mode, direction: 'rtl', doublePage: true, doublePageStart: 2, fit: 'screen' }),
+      mode: () => mode,
       position,
       transition: signal<TransitionKind | null>(null),
       screens: () => screens,

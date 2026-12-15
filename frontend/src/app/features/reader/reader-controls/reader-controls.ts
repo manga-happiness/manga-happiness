@@ -15,7 +15,7 @@ import {
 } from '@lucide/angular';
 import { Component, computed, input, output } from '@angular/core';
 import { TranslatePipe } from '@ngx-translate/core';
-import type { ReaderDirection, ReaderFit, ReaderMode } from '../../../core/api/reader.models.js';
+import type { ReaderDirection, ReaderDisplayMode, ReaderFit } from '../../../core/api/reader.models.js';
 
 export type ReaderCommand =
   | 'back'
@@ -90,7 +90,7 @@ export class ReaderControls {
   /** 1-based first image of the current screen. */
   readonly position = input(1);
   readonly total = input(0);
-  readonly mode = input<ReaderMode>('paged');
+  readonly mode = input<ReaderDisplayMode>('paged');
   readonly direction = input<ReaderDirection>('ltr');
   readonly fit = input<ReaderFit>('screen');
   readonly fullscreen = input(false);
