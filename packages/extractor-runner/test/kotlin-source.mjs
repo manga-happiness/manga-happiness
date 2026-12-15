@@ -175,6 +175,7 @@ export const createSource = defineSource(manifest, (context) => ({
 
     const listed = input.fetchChapters && !control.emptyChapters ? withComments(chapters(control.chapterCount), control) : [];
     const mangaId = control.chapterMangaId ?? input.manga.id;
+
     if (control.duplicateChapter && listed.length > 0) {
       listed.push({ ...listed.at(-1), name: 'Duplicate entry' });
     }
