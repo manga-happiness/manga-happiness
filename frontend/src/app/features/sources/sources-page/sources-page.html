@@ -13,9 +13,12 @@
     <span class="source-tab-disabled" role="link" aria-disabled="true">{{ 'sourceManager.tabSearch' | translate }}</span>
   }
   @if (sourcesTabEnabled()) {
-    <a routerLink="/sources/installed" routerLinkActive="active" ariaCurrentWhenActive="page">{{
-      'sourceManager.tabSources' | translate
-    }}</a>
+    <a routerLink="/sources/installed" routerLinkActive="active" ariaCurrentWhenActive="page">
+      {{ 'sourceManager.tabSources' | translate }}
+      @if (availability.pendingUpdates(); as count) {
+        <span>{{ count | uiNumber }}</span>
+      }
+    </a>
   } @else {
     <span class="source-tab-disabled" role="link" aria-disabled="true">{{ 'sourceManager.tabSources' | translate }}</span>
   }

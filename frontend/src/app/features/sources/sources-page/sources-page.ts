@@ -8,6 +8,7 @@ import type { RepositoryRefreshes } from '../../../core/api/automation.models.js
 import { AuthSession } from '../../../core/auth/auth-session.js';
 import { RuntimeStatus } from '../../../core/runtime-status/runtime-status.js';
 import { SourceAvailability } from '../../../core/source-availability/source-availability.js';
+import { UiNumber } from '../../../shared/presentation/ui-number.js';
 import { SearchPage } from '../../catalog/search-page/search-page.js';
 import { RepositoryManagement } from '../repository-management/repository-management.js';
 import { SourceInstallations } from '../source-installations/source-installations.js';
@@ -30,7 +31,7 @@ export function repositoryRefreshDue(state: RepositoryRefreshes, now: number): b
 /** Hosts discovery and management tabs. */
 @Component({
   selector: 'app-sources-page',
-  imports: [TranslatePipe, RouterLink, RouterLinkActive, RepositoryManagement, SourceInstallations, SearchPage],
+  imports: [TranslatePipe, UiNumber, RouterLink, RouterLinkActive, RepositoryManagement, SourceInstallations, SearchPage],
   templateUrl: './sources-page.html',
   styleUrl: './sources-page.scss',
 })
