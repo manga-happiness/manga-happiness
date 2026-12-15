@@ -260,6 +260,60 @@ class ReaderApiTest {
     }
 
     @Test
+    fun `closing the reader cancels a pending page list and a pending image in the runner`() {
+        val control = Files.writeString(directory.resolve("control.json"), """{"holdPageLists":true}""")
+        val stats = directory.resolve("stats.json")
+        val data = directory.resolve("business")
+        TestServer
+            .start(directory, properties = mapOf("manga.data-directory" to data.toString(), "manga.scheduler-enabled" to "false"))
+            .use { app ->
+                RunnerFixture.install(app, data, control, stats)
+                val admin = TestSessions.cookie(app)
+                val settings = String(app.call("/settings/runner", admin).body()).replace(Regex("""workers":\d+"""), """workers":1""")
+                assertEquals(200, app.call("/settings/runner", admin, "PUT", settings).statusCode())
+                assertEquals(200, app.call("/catalog/test.kotlin/search", admin, "POST", """{"query":"Wire"}""").statusCode())
+                assertEquals(200, app.call("/library/test.kotlin/9007199254740993", admin, "PUT").statusCode())
+                val firstId = "1".repeat(32)
+                val secondId = "2".repeat(32)
+                val chapter = "/reader/chapters?sourceId=test.kotlin&mangaId=9007199254740993&chapterId=chapter-1"
+
+                fun opening(visitId: String) =
+                    http.sendAsync(
+                        HttpRequest
+                            .newBuilder(URI("${app.base}/api$chapter&visitId=$visitId"))
+                            .header("Cookie", admin)
+                            .build(),
+                        HttpResponse.BodyHandlers.ofByteArray(),
+                    )
+
+                val first = opening(firstId)
+                eventually("the page list must start") {
+                    check(!first.isDone) { "The page list failed before cancellation: ${String(first.join().body())}" }
+                    counter(stats, "pageLists") == 1
+                }
+                assertEquals(204, app.call("/reader/close?visitId=$firstId", admin, "POST").statusCode())
+                eventually("closing the first tab must cancel its page list") { counter(stats, "pageListsCancelled") == 1 }
+                assertEquals(410, first.get(20, TimeUnit.SECONDS).statusCode())
+                assertEquals(410, app.call("$chapter&visitId=$firstId", admin).statusCode())
+                assertEquals(1, counter(stats, "pageLists"))
+
+                Files.writeString(control, """{"holdImages":true}""")
+                val result = opening(secondId).get(20, TimeUnit.SECONDS)
+                assertEquals(200, result.statusCode(), String(result.body()))
+                val readingId = result.tree().path("readingId").asString()
+                val image = "/reader/readings/$readingId/images/0"
+                Socket("127.0.0.1", app.port).use { socket ->
+                    socket.getOutputStream().write(request(image, admin).toByteArray())
+                    socket.getOutputStream().flush()
+                    eventually("the image must start") { counter(stats, "images") == 1 }
+                }
+                assertEquals(204, app.call("/reader/close?visitId=$secondId", admin, "POST").statusCode())
+                eventually("closing the second tab must cancel its image") { counter(stats, "imagesCancelled") == 1 }
+                assertEquals(410, app.call(image, admin).statusCode())
+            }
+    }
+
+    @Test
     fun `a reader reads online and downloaded chapters without job ids or curator actions`() {
         // The source lists a comments link for its chapter.
         val control = Files.writeString(directory.resolve("control.json"), """{"commentsUrls":true}""")

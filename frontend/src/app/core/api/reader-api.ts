@@ -8,8 +8,9 @@ import { request, segment } from './http-request.js';
 export class ReaderApi {
   private readonly http = inject(HttpClient);
 
-  chapter(identity: ChapterIdentity, signal?: AbortSignal) {
-    const query = `sourceId=${segment(identity.sourceId)}&mangaId=${segment(identity.mangaId)}&chapterId=${segment(identity.chapterId)}`;
+  chapter(identity: ChapterIdentity, signal?: AbortSignal, visitId?: string) {
+    const visit = visitId ? `&visitId=${segment(visitId)}` : '';
+    const query = `sourceId=${segment(identity.sourceId)}&mangaId=${segment(identity.mangaId)}&chapterId=${segment(identity.chapterId)}${visit}`;
 
     return request(this.http.get<ReaderChapter>(`api/reader/chapters?${query}`), signal);
   }
@@ -34,17 +35,28 @@ export class ReaderApi {
     );
   }
 
-  /** The reader closed: the server runs the removals the reading left pending. */
-  close() {
-    return request(this.http.post<null>('api/reader/close', {}, { observe: 'body' }));
+  /** Cancels this chapter's source work when the reader switches chapters. */
+  abandonVisit(visitId: string) {
+    return request(this.http.post<null>(`api/reader/visits/${segment(visitId)}/cancel`, {})).catch(() => undefined);
+  }
+
+  /** The reader closed: cancel its visit and run the removals left pending. */
+  close(visitId?: string) {
+    return request(this.http.post<null>(this.closeUrl(visitId), {}, { observe: 'body' })).catch(() => undefined);
   }
 
   /** The page is going away: the same notice, sent even while the page unloads. */
-  closeOnUnload(navigator: Navigator | undefined) {
-    navigator?.sendBeacon?.('api/reader/close');
+  closeOnUnload(navigator: Navigator | undefined, visitId?: string) {
+    if (!navigator?.sendBeacon?.(this.closeUrl(visitId))) {
+      void this.close(visitId);
+    }
   }
 
   verification(id: string, signal?: AbortSignal) {
     return request(this.http.get<ReaderVerification>(`api/reader/verifications/${segment(id)}`), signal);
+  }
+
+  private closeUrl(visitId?: string): string {
+    return visitId ? `api/reader/close?visitId=${segment(visitId)}` : 'api/reader/close';
   }
 }

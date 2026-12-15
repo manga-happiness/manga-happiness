@@ -65,6 +65,8 @@ const calls = {
   imagesCancelled: 0,
   identitiesHeld: 0,
   identitiesCancelled: 0,
+  pageLists: 0,
+  pageListsCancelled: 0,
 };
 let statsWrite = Promise.resolve();
 
@@ -198,10 +200,22 @@ export const createSource = defineSource(manifest, (context) => ({
         : {}),
     };
   },
-  async getPageList(requested) {
+  async getPageList(requested, options) {
     // UI tests may ask for more pages (`pageCount`) to exercise the reader layouts.
     const control = await readControl();
     const chapterId = requested?.id ?? chapter.id;
+
+    await count('pageLists');
+
+    try {
+      while ((await readControl()).holdPageLists) {
+        await delay(25, undefined, { signal: options?.signal });
+      }
+    } catch (error) {
+      if (options?.signal?.aborted) await count('pageListsCancelled');
+
+      throw error;
+    }
 
     return Array.from({ length: control.pageCount ?? 2 }, (_, index) => index).map((index) => ({
       sourceId: manifest.id,

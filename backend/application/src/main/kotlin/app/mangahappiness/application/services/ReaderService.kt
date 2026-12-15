@@ -11,6 +11,7 @@ import app.mangahappiness.application.models.ReaderImage
 import app.mangahappiness.application.models.ReaderImageContent
 import app.mangahappiness.application.models.ReaderOrigin
 import app.mangahappiness.application.models.ReaderVerification
+import app.mangahappiness.application.models.ReaderVisit
 import app.mangahappiness.application.models.Reading
 import app.mangahappiness.application.models.RealTimeImageSource
 import app.mangahappiness.application.models.RunnerLeaseKind
@@ -60,7 +61,8 @@ import java.util.concurrent.atomic.AtomicReference
  * expiry, and the request it interrupted continues with the same operation once asked again.
  *
  * An online image the reader gives up on is cancelled in the runner, also before it is ready: by
- * [abandonImage], or by interrupting the thread that waits for it.
+ * [abandonImage], or by interrupting the thread that waits for it. Work paused for an intervention
+ * follows the intervention's deadline even if the reader leaves.
  *
  * Images are served through [conversion] for the web reader ([ImageConsumer.WEB_READER]): the
  * image list of a downloaded chapter announces the type each image is served in, the reading id of
@@ -92,7 +94,7 @@ class ReaderService(
     /** Per-process key that makes downloaded reading ids stable for a user, so browsers reuse cached images. */
     private val secret = ByteArray(32).also(SecureRandom()::nextBytes)
 
-    /** Runner operations of online images being waited for or transferred, by reading and image. */
+    /** Active runner operation IDs mapped to their page list or image key. */
     private val active = ConcurrentHashMap<String, String>()
 
     /** Online images being converted, by reading and image, so [abandonImage] can stop them. */
@@ -112,10 +114,13 @@ class ReaderService(
         mangaId: String,
         chapterId: String,
         role: UserRole,
+        visitId: String? = null,
     ): ReaderChapter {
         if (listOf(sourceId, mangaId, chapterId).any { it.isBlank() || it.length > MAX_ID }) {
             throw ReaderFailure(ReaderFailure.CHAPTER_UNAVAILABLE, "INVALID_CHAPTER")
         }
+        val visit = visitId?.let { ReaderVisit(userId, it) }
+        ensureVisitOpen(visit)
         val listing = listing(sourceId, mangaId, role)
         val binding = listing?.entry?.binding
         val downloaded = downloads.ofWork(listing?.libraryId, binding?.sourceId ?: sourceId, binding?.mangaId ?: mangaId)
@@ -198,8 +203,10 @@ class ReaderService(
                 if (failure.code in UNREADABLE) throw ReaderFailure(ReaderFailure.CHAPTER_UNAVAILABLE, "SOURCE_UNAVAILABLE")
                 throw failure
             }
+        val pageKey =
+            visit?.let { "${it.operationPrefix}pages:$sourceId:$mangaId:$chapterId" } ?: "pages:$userId:$sourceId:$mangaId:$chapterId"
         val work =
-            await(userId, "pages:$userId:$sourceId:$mangaId:$chapterId", reusable = setOf(SourceWorkState.COMPLETE)) { operation ->
+            await(userId, pageKey, setOf(SourceWorkState.COMPLETE), visit) { operation ->
                 runtime.beginReaderPages(chapter, operation, revision)
             }
         val current = listing(sourceId, mangaId, role) ?: listing
@@ -215,10 +222,16 @@ class ReaderService(
                 pages.size,
                 pages = pages,
                 sourceRevision = revision,
+                visit = visit,
             )
-        saveOpening(reading)
         // A live reading keeps the runner up while its reader looks at the pages.
         leases.hold(RunnerLeaseKind.READING, reading.id, clock() + ttl())
+        try {
+            saveOpening(reading)
+        } catch (failure: RuntimeException) {
+            leases.release(RunnerLeaseKind.READING, reading.id)
+            throw failure
+        }
         val (before, after) = neighbours()
         return ReaderChapter(
             ReaderOrigin.ONLINE,
@@ -269,20 +282,22 @@ class ReaderService(
         if (reading.origin == ReaderOrigin.DOWNLOADED) return downloadedImage(reading, index, held)
         val page = reading.pages[index]
         leases.hold(RunnerLeaseKind.READING, reading.id, clock() + ttl())
-        val key = imageKey(reading.id, index)
+        ensureVisitOpen(reading.visit) { leases.release(RunnerLeaseKind.READING, reading.id) }
+        val key = imageKey(reading, index)
         val work =
-            await(userId, key, reusable = setOf(SourceWorkState.IMAGE_READY)) { operation ->
+            await(userId, key, setOf(SourceWorkState.IMAGE_READY), reading.visit) { operation ->
                 runtime.beginReaderImage(page, operation, reading.sourceRevision)
             }
         // Until its transfer ends, the image can still be abandoned.
-        active[key] = work.id
-        val release = { active.remove(key, work.id) }
+        active[work.id] = key
+        val release = { active.remove(work.id, key) }
         val cancel = {
             release()
             runCatching { runtime.cancel(work.id) }
         }
         val image =
             try {
+                ensureVisitOpen(reading.visit)
                 runtime.image(work.id)
             } catch (failure: Exception) {
                 cancel()
@@ -309,7 +324,13 @@ class ReaderService(
         val content = ReaderImageContent(type, image.contentLength, null, released) { cancel() }
         val conversion = conversion ?: return content
         // Only an image, never a challenge page, reaches the conversion, which closes or cancels it.
-        return convert(key) { conversion.serve(ImageConsumer.WEB_READER, RealTimeImageSource.Online(content, "${reading.id}:$index")) }
+        return convert(key) {
+            ensureVisitOpen(reading.visit) {
+                content.cancel()
+                content.close()
+            }
+            conversion.serve(ImageConsumer.WEB_READER, RealTimeImageSource.Online(content, "${reading.id}:$index"))
+        }
     }
 
     /**
@@ -381,17 +402,56 @@ class ReaderService(
     ) {
         val reading = readings.reading(readingId, userId, ttl()) ?: return
         if (reading.origin != ReaderOrigin.ONLINE) return
-        val key = imageKey(reading.id, index)
-        active[key]?.let { operation -> runCatching { runtime.cancel(operation) } }
+        val key = imageKey(reading, index)
+        val pending = readings.pendingOperation(key)
+        (active.filterValues { it == key }.keys + listOfNotNull(pending)).forEach { cancelUnlessVerifying(it, key) }
         // An image already transferred may still be converting: its conversion stops too.
-        converting[key]?.let { entry ->
-            synchronized(entry) {
-                if (!entry.finished) {
-                    entry.abandoned = true
-                    entry.thread.interrupt()
-                }
+        converting[key]?.let(::abandonConversion)
+    }
+
+    /** Closes the reading and cancels ordinary work; the interventions screen can still use the verification. */
+    fun closeVisit(
+        userId: String,
+        visitId: String,
+    ) {
+        val visit = ReaderVisit(userId, visitId)
+        val closed = readings.closeVisit(visit, maxOf(ttl(), waitTimeout.toMillis()))
+        val operations = active.filterValues { it.startsWith(visit.operationPrefix) }.keys + closed.pendingOperations
+        operations.forEach { cancelUnlessVerifying(it) }
+        converting.forEach { (key, entry) ->
+            if (key.startsWith(visit.operationPrefix)) abandonConversion(entry)
+        }
+        closed.readingIds.forEach { leases.release(RunnerLeaseKind.READING, it) }
+    }
+
+    private fun abandonConversion(entry: Conversion) {
+        synchronized(entry) {
+            if (!entry.finished) {
+                entry.abandoned = true
+                entry.thread.interrupt()
             }
         }
+    }
+
+    private fun ensureVisitOpen(
+        visit: ReaderVisit?,
+        cancel: () -> Unit = {},
+    ) {
+        if (visit != null && readings.visitClosed(visit)) {
+            cancel()
+            throw ReaderFailure(ReaderFailure.READING_EXPIRED)
+        }
+    }
+
+    private fun cancelUnlessVerifying(
+        operationId: String,
+        key: String? = null,
+    ) {
+        // The runner can have entered its human phase since the last reader poll, including during a disconnect.
+        val work = runCatching { runtime.work(operationId) }.getOrNull()
+        if (work?.state == SourceWorkState.WAITING && work.interventionId != null) return
+        if (key != null) readings.clearPendingOperation(key, operationId)
+        runCatching { runtime.cancel(operationId) }
     }
 
     /** State and expiry of a verification met by one of the caller's readings. */
@@ -418,24 +478,26 @@ class ReaderService(
         userId: String,
         key: String,
         reusable: Set<SourceWorkState>,
+        visit: ReaderVisit?,
         start: (String) -> SourceWork,
     ): SourceWork {
         val pending =
             readings.pendingOperation(key)?.let { id ->
                 runCatching { runtime.work(id) }.getOrNull()?.takeIf { it.state in reusable + ACTIVE }
             }
-        val work = pending ?: start(newId())
+        val id = pending?.id ?: newId()
         val deadline = nanoTime() + waitTimeout.toNanos()
-        active[key] = work.id
+        active[id] = key
         try {
-            return poll(userId, key, reusable, work, deadline)
+            ensureVisitOpen(visit)
+            val work = pending ?: start(id)
+            return poll(userId, key, reusable, work, deadline, visit)
         } catch (interrupted: InterruptedException) {
             // The request was abandoned while waiting: the operation is not needed anymore.
-            readings.clearPendingOperation(key, work.id)
-            runCatching { runtime.cancel(work.id) }
+            cancelUnlessVerifying(id, key)
             throw interrupted
         } finally {
-            active.remove(key, work.id)
+            active.remove(id, key)
         }
     }
 
@@ -445,9 +507,11 @@ class ReaderService(
         reusable: Set<SourceWorkState>,
         started: SourceWork,
         deadline: Long,
+        visit: ReaderVisit?,
     ): SourceWork {
         var work = started
         while (true) {
+            ensureVisitOpen(visit) { cancelUnlessVerifying(work.id, key) }
             when (work.state) {
                 SourceWorkState.RUNNING -> {
                     if (nanoTime() >= deadline) {
@@ -461,6 +525,7 @@ class ReaderService(
 
                 SourceWorkState.WAITING -> {
                     readings.savePendingOperation(key, work.id, ttl())
+                    ensureVisitOpen(visit) { cancelUnlessVerifying(work.id, key) }
                     throw verificationRequired(userId, work)
                 }
 
@@ -639,13 +704,13 @@ class ReaderService(
         conversion?.announce(ImageConsumer.WEB_READER, source) ?: ServedImageEncoding(source.image.contentType, "")
 
     private fun imageKey(
-        readingId: String,
+        reading: Reading,
         index: Int,
-    ) = "image:$readingId:$index"
+    ) = "${reading.visit?.operationPrefix.orEmpty()}image:${reading.id}:$index"
 
     private fun saveOpening(reading: Reading) {
         val ttl = ttl()
-        readings.save(reading, ttl)
+        if (!readings.save(reading, ttl)) throw ReaderFailure(ReaderFailure.READING_EXPIRED)
         opened(reading, ttl)
     }
 

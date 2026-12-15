@@ -162,6 +162,7 @@ object RoutePolicy {
             "/api/me/reading-progress/complete",
             "/api/me/reading-progress/statuses",
             "/api/reader/close",
+            "/api/reader/visits/{visitId}/cancel",
             "/api/me/webhooks",
             "/api/me/webhooks/preview",
             "/api/me/webhooks/{id}/test",

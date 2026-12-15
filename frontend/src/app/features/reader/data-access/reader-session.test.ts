@@ -74,6 +74,9 @@ function harness(
         useValue: {
           imageUrl: (id: string, index: number) => `api/reader/readings/${id}/images/${index}`,
           abandonImage: vi.fn(async () => undefined),
+          abandonVisit: vi.fn(async () => undefined),
+          close: vi.fn(async () => undefined),
+          closeOnUnload: vi.fn(),
           ...api,
         },
       },
@@ -198,24 +201,45 @@ describe('reader session', () => {
     }
   });
 
-  it('tells the server about the online images it abandons when the chapter changes', async () => {
+  it('cancels the entire previous visit when the chapter changes', async () => {
     const image = vi.fn((_readingId: string, _index: number, signal?: AbortSignal) => {
       return new Promise<Blob>((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted'))));
     });
-    const abandonImage = vi.fn(async () => undefined);
+    const abandonVisit = vi.fn(async () => undefined);
     const chapters = [chapter('1'), chapter('2')];
-    const { session, injector } = harness({ chapter: vi.fn(async () => chapters.shift()), image, abandonImage });
+    const open = vi.fn<ReaderApi['chapter']>(async () => chapters.shift()!);
+    const { session, injector } = harness({ chapter: open, image, abandonVisit });
 
     try {
       await session.open(identity('1'));
       session.want([0, 1]);
       expect(image).toHaveBeenCalledTimes(2);
       await session.open(identity('2'));
-      expect(abandonImage.mock.calls).toEqual([
-        ['r-1', 0],
-        ['r-1', 1],
-      ]);
+      expect(abandonVisit).toHaveBeenCalledExactlyOnceWith(open.mock.calls[0]![2]);
+      expect(open.mock.calls[1]![2]).not.toBe(open.mock.calls[0]![2]);
       expect(image.mock.calls.every(([, , signal]) => signal?.aborted)).toBe(true);
+    } finally {
+      injector.destroy();
+    }
+  });
+
+  it('reports the visit on page unload before the page list has answered', async () => {
+    const closeOnUnload = vi.fn();
+    const open = vi.fn<ReaderApi['chapter']>(
+      (_identity, signal) => new Promise((_, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted')))),
+    );
+    const { session, injector } = harness({ chapter: open, closeOnUnload });
+
+    try {
+      const opening = session.open(identity('1'));
+      const [, signal, visitId] = open.mock.calls[0]!;
+
+      session.closeOnUnload(undefined);
+      await opening;
+      expect(signal?.aborted).toBe(true);
+      expect(visitId).toMatch(/^[a-f0-9]{32}$/);
+      expect(closeOnUnload).toHaveBeenCalledExactlyOnceWith(undefined, visitId);
+      expect(session.error()).toBe('');
     } finally {
       injector.destroy();
     }

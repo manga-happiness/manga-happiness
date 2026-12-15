@@ -53,16 +53,23 @@ fun Route.readerRoutes() {
         val sourceId = call.requiredQuery("sourceId")
         val mangaId = call.requiredQuery("mangaId")
         val chapterId = call.requiredQuery("chapterId")
+        val visitId = call.request.queryParameters["visitId"]?.let(::readerVisitId)
         val user = call.session().user
         val view =
-            call.blocking {
-                val opened = reader.open(user.id, sourceId, mangaId, chapterId, user.role)
+            runInterruptible(components.blocking) {
+                val opened = reader.open(user.id, sourceId, mangaId, chapterId, user.role, visitId)
                 val identity = ChapterIdentity(sourceId, mangaId, chapterId)
                 // Going back to a chapter whose removal is pending keeps its files.
                 runCatching { removal.opened(user.id, identity) }
                 ReaderChapterView.of(opened, progress.chapter(user.id, identity))
             }
         call.respondFresh(view)
+    }
+    post("/api/reader/visits/{visitId}/cancel") {
+        val visitId = readerVisitId(call.pathParameter("visitId"))
+        val user = call.session().user.id
+        call.blocking { reader.closeVisit(user, visitId) }
+        call.respondNoContent(CacheControls.NO_STORE)
     }
     get("/api/reader/readings/{readingId}/images/{index}") {
         val readingId = call.pathParameter("readingId")
@@ -104,10 +111,14 @@ fun Route.readerRoutes() {
         call.blocking { reader.abandonImage(user, readingId, index) }
         call.respondNoContent(CacheControls.NO_STORE)
     }
-    // The reader closed: the removals its reading left pending run now.
+    // The reader closed: cancel its visit and run its pending automatic removals.
     post("/api/reader/close") {
+        val visitId = call.request.queryParameters["visitId"]?.let(::readerVisitId)
         val user = call.session().user.id
-        call.blocking { removal.readingClosed(user) }
+        call.blocking {
+            if (visitId != null) reader.closeVisit(user, visitId)
+            removal.readingClosed(user)
+        }
         call.respondNoContent()
     }
     get("/api/reader/verifications/{id}") {
@@ -116,6 +127,10 @@ fun Route.readerRoutes() {
         call.respondFresh(ReaderVerificationView.of(call.blocking { reader.verification(user, id) }))
     }
 }
+
+private val READER_VISIT_ID = Regex("[a-f0-9]{32}")
+
+private fun readerVisitId(value: String): String = value.takeIf(READER_VISIT_ID::matches) ?: throw InvalidRequest()
 
 fun StatusPagesConfig.readerErrors() {
     exception<ReaderFailure> { call, error ->

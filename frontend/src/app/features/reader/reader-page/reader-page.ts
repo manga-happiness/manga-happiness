@@ -5,7 +5,6 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { map } from 'rxjs';
-import { ReaderApi } from '../../../core/api/reader-api.js';
 import type { ChapterIdentity, ReaderChapterRef } from '../../../core/api/reader.models.js';
 import { AuthSession } from '../../../core/auth/auth-session.js';
 import { MANGA_ORIGIN_PARAM, fromServerLibrary, mangaOriginParams, mangaRoute } from '../../../core/library/manga-route.js';
@@ -64,13 +63,13 @@ export const REVEAL_EDGE_PX = 88;
     '(document:fullscreenchange)': 'fullscreenChanged()',
     '(document:visibilitychange)': 'visibilityChanged()',
     '(window:pagehide)': 'pageHidden()',
+    '(window:pageshow)': 'pageShown($event)',
   },
 })
 export class ReaderPage {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
-  private readonly readerApi = inject(ReaderApi);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly auth = inject(AuthSession);
   protected readonly session = inject(ReaderSession);
@@ -185,15 +184,10 @@ export class ReaderPage {
         }, 300);
       });
     });
-    // Leaving the reader, by navigation or by closing the page, runs the pending automatic removals.
-    const unload = () => this.readerApi.closeOnUnload(this.document.defaultView?.navigator);
-
-    this.document.defaultView?.addEventListener('pagehide', unload);
     inject(DestroyRef).onDestroy(() => {
       clearTimeout(this.hideTimer);
       clearTimeout(this.urlTimer);
-      this.document.defaultView?.removeEventListener('pagehide', unload);
-      void this.readerApi.close().catch(() => undefined);
+      this.session.leave();
 
       if (this.enteredFullscreen && this.document.fullscreenElement) {
         void this.document.exitFullscreen?.().catch(() => undefined);
@@ -226,6 +220,13 @@ export class ReaderPage {
 
   protected pageHidden() {
     this.recorder.flushOnHide();
+    this.session.closeOnUnload(this.document.defaultView?.navigator);
+  }
+
+  protected pageShown(event: PageTransitionEvent) {
+    if (event.persisted) {
+      this.session.restore(this.position());
+    }
   }
 
   protected act(action: ReaderAction) {

@@ -18,4 +18,5 @@ data class Reading(
     val downloadId: String? = null,
     val pages: List<SourcePage> = emptyList(),
     val sourceRevision: String? = null,
+    val visit: ReaderVisit? = null,
 )

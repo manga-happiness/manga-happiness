@@ -1,5 +1,7 @@
 package app.mangahappiness.infrastructure.storage
 
+import app.mangahappiness.application.models.ClosedReaderVisit
+import app.mangahappiness.application.models.ReaderVisit
 import app.mangahappiness.application.models.Reading
 import app.mangahappiness.application.stores.ReadingStore
 
@@ -20,16 +22,37 @@ class MemoryReadingStore(
     private val readings = bounded<Timed<Reading>>()
     private val verifications = bounded<Timed<String>>()
     private val pending = bounded<Timed<String>>()
+    private val closedVisits = bounded<Long>()
 
     override fun save(
         reading: Reading,
         ttlMillis: Long,
-    ) {
+    ): Boolean =
         synchronized(lock) {
             purge()
+            if (reading.visit?.let { it.operationPrefix in closedVisits } == true) return false
             readings[reading.id] = Timed(reading, now() + ttlMillis)
+            true
         }
-    }
+
+    override fun visitClosed(visit: ReaderVisit): Boolean =
+        synchronized(lock) {
+            closedVisits[visit.operationPrefix]?.let { it > now() } == true
+        }
+
+    override fun closeVisit(
+        visit: ReaderVisit,
+        ttlMillis: Long,
+    ): ClosedReaderVisit =
+        synchronized(lock) {
+            purge()
+            closedVisits[visit.operationPrefix] = now() + ttlMillis
+            val readingIds = readings.filterValues { it.value.visit == visit }.keys.toList()
+            readingIds.forEach(readings::remove)
+            val operations = pending.filterKeys { it.startsWith(visit.operationPrefix) }
+            operations.keys.forEach(pending::remove)
+            ClosedReaderVisit(readingIds, operations.values.map { it.value })
+        }
 
     override fun reading(
         id: String,
@@ -94,6 +117,7 @@ class MemoryReadingStore(
         readings.values.removeIf { it.expiresAt <= current }
         verifications.values.removeIf { it.expiresAt <= current }
         pending.values.removeIf { it.expiresAt <= current }
+        closedVisits.values.removeIf { it <= current }
     }
 
     private fun <T> bounded(): MutableMap<String, T> =

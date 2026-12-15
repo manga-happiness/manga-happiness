@@ -133,8 +133,7 @@ class ReaderServiceTest {
             assertEquals("fixture-a", sourceRevision)
             begun += "pages:${chapter.reference.id}"
             chapters[operationId] = chapter
-            return SourceWork(operationId, pagesState, "toon", 1, if (pagesState == SourceWorkState.WAITING) "int-1" else null)
-                .also { works[operationId] = it }
+            return tracked(operationId, pagesState)
         }
 
         override fun beginReaderImage(
@@ -143,8 +142,16 @@ class ReaderServiceTest {
             sourceRevision: String?,
         ): SourceWork {
             begun += "image:${page.reference.id}"
-            return SourceWork(operationId, imageState, "toon", 1).also { works[operationId] = it }
+            return tracked(operationId, imageState)
         }
+
+        private fun tracked(
+            operationId: String,
+            state: SourceWorkState,
+        ): SourceWork =
+            SourceWork(operationId, state, "toon", 1, if (state == SourceWorkState.WAITING) "int-1" else null).also {
+                works[operationId] = it
+            }
 
         override fun work(operationId: String): SourceWork = works[operationId] ?: SourceWork(operationId, SourceWorkState.LOST, "", 0)
 
@@ -505,6 +512,21 @@ class ReaderServiceTest {
     }
 
     @Test
+    fun `disconnecting as the page list enters human verification leaves it waiting`() {
+        val context = Context()
+        context.library.add(snapshot())
+        context.runtime.pagesState = SourceWorkState.RUNNING
+        context.pause = {
+            context.runtime.works.replaceAll { _, work -> work.copy(state = SourceWorkState.WAITING, interventionId = "int-1") }
+            throw InterruptedException()
+        }
+
+        assertThrows<InterruptedException> { context.reader.open("ana", "toon", "42", "c2", UserRole.CURATOR, "1".repeat(32)) }
+
+        assertTrue(context.runtime.cancelled.isEmpty())
+    }
+
+    @Test
     fun `an abandoned online image is cancelled before it is ready, only by its reader`() {
         val context = Context()
         context.library.add(snapshot())
@@ -726,6 +748,51 @@ class ReaderServiceTest {
         assertEquals("RESOLVED", context.reader.verification("ana", "int-1").state)
         assertEquals(ReaderOrigin.ONLINE, context.reader.open("ana", "toon", "42", "c2", UserRole.CURATOR).origin)
         assertEquals(listOf("pages:c2"), context.runtime.begun)
+    }
+
+    @Test
+    fun `closing a visit keeps the page verification available but closes the visit`() {
+        val context = Context()
+        context.library.add(snapshot())
+        context.runtime.pagesState = SourceWorkState.WAITING
+        context.runtime.interventions +=
+            Intervention("int-1", "session", "toon", "WAITING_FOR_HUMAN", "CHALLENGE", emptyList(), 1, 1, true, expiresAt = 5_000)
+        val visit = "1".repeat(32)
+        val failure = assertThrows<ReaderFailure> { context.reader.open("ana", "toon", "42", "c2", UserRole.CURATOR, visit) }
+        assertEquals(ReaderFailure.VERIFICATION_REQUIRED, failure.code)
+
+        context.reader.closeVisit("ana", visit)
+        assertTrue(context.runtime.cancelled.isEmpty())
+        assertEquals("WAITING_FOR_HUMAN", context.reader.verification("ana", "int-1").state)
+        assertEquals(
+            ReaderFailure.READING_EXPIRED,
+            assertThrows<ReaderFailure> { context.reader.open("ana", "toon", "42", "c2", UserRole.CURATOR, visit) }.code,
+        )
+        assertEquals(listOf("pages:c2"), context.runtime.begun)
+    }
+
+    @Test
+    fun `closing the reader keeps the image that needs verification but cancels a normal image in the same visit`() {
+        val context = Context()
+        context.library.add(snapshot())
+        val visit = "1".repeat(32)
+        val reading = context.reader.open("ana", "toon", "42", "c2", UserRole.CURATOR, visit)
+        context.reader.image("ana", reading.readingId, 0, UserRole.CURATOR).use {
+            val operations = context.runtime.works.values
+            val transfer = operations.single { it.state == SourceWorkState.IMAGE_READY }
+            context.runtime.imageState = SourceWorkState.WAITING
+            val failure = assertThrows<ReaderFailure> { context.reader.image("ana", reading.readingId, 1, UserRole.CURATOR) }
+            assertEquals(ReaderFailure.VERIFICATION_REQUIRED, failure.code)
+            val waiting = operations.single { it.state == SourceWorkState.WAITING }
+
+            context.reader.closeVisit("ana", visit)
+            assertEquals(listOf(transfer.id), context.runtime.cancelled)
+            assertEquals(SourceWorkState.WAITING, context.runtime.work(waiting.id).state)
+            assertEquals(
+                ReaderFailure.READING_EXPIRED,
+                assertThrows<ReaderFailure> { context.reader.image("ana", reading.readingId, 1, UserRole.CURATOR) }.code,
+            )
+        }
     }
 
     @Test

@@ -6,6 +6,8 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Fixed
 
+- Leaving the web reader cancels the chapter's source requests, including a page list that is still loading.
+- Browser verifications already waiting for a person stay available after leaving the web reader.
 - The desktop sidebar spaces its section headings consistently and adjusts to fit the full navigation on Full HD displays without scrolling.
 - Library transfer buttons use an upload icon for import and a download icon for export.
 - Mihon imports group migrated and merged works by backup identities and combine their progress. Manual work selection shows covers and links to the source site when available.

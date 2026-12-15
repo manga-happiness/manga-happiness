@@ -93,6 +93,7 @@ export class ReaderSession {
   private identity: ChapterIdentity | undefined;
   private visit = 0;
   private controller: AbortController | undefined;
+  private visitId: string | undefined;
   private confirmed: ReaderOptions = DEFAULT_READER_OPTIONS;
   private saveToken = 0;
   private preferencesLoading?: Promise<void>;
@@ -129,8 +130,9 @@ export class ReaderSession {
     this.identity = identity;
     this.requested = requested;
     this.started = false;
-    const token = ++this.visit;
+    const token = this.visit;
 
+    this.visitId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
     this.controller = new AbortController();
     this.chapterState.set(null);
     this.verificationState.set(null);
@@ -156,7 +158,7 @@ export class ReaderSession {
   want(indexes: readonly number[]): void {
     const chapter = this.chapterState();
 
-    if (!chapter) {
+    if (!chapter || !this.visitId) {
       return;
     }
 
@@ -279,13 +281,42 @@ export class ReaderSession {
 
   /** Cancels every transfer of the visit and releases its object URLs. */
   release(): void {
+    const visitId = this.clearVisit();
+
+    if (visitId) {
+      void this.api.abandonVisit(visitId);
+    }
+  }
+
+  leave(): void {
+    void this.api.close(this.clearVisit());
+  }
+
+  closeOnUnload(navigator: Navigator | undefined): void {
+    this.api.closeOnUnload(navigator, this.clearVisit());
+  }
+
+  /** The browser restored a page it previously hid and whose visit was cancelled. */
+  restore(index: number): void {
+    if (!this.visitId && this.identity) {
+      void this.open(this.identity, index);
+    }
+  }
+
+  private clearVisit(): string | undefined {
+    const visitId = this.visitId;
+
+    this.visitId = undefined;
+    this.visit++;
     this.controller?.abort();
     this.controller = undefined;
+    this.reloading = undefined;
 
-    for (const index of [...this.inFlight.keys()]) {
-      this.abandon(index);
+    for (const transfer of this.inFlight.values()) {
+      transfer.abort();
     }
 
+    this.inFlight.clear();
     this.wanted = [];
     this.pendingImage = undefined;
     this.revokeAll();
@@ -293,6 +324,8 @@ export class ReaderSession {
     this.sizesState.set(new Map());
     this.failedState.set(new Set());
     this.loadedState.set(new Set());
+
+    return visitId;
   }
 
   private accept(value: ReaderOptions & { customized: boolean }) {
@@ -326,13 +359,14 @@ export class ReaderSession {
 
   private async loadChapter(token: number): Promise<boolean> {
     const identity = this.identity;
+    const visitId = this.visitId;
 
-    if (!identity) {
+    if (!identity || !visitId || token !== this.visit) {
       return false;
     }
 
     try {
-      const [chapter] = await Promise.all([this.api.chapter(identity, this.controller?.signal), this.preferencesLoading]);
+      const [chapter] = await Promise.all([this.api.chapter(identity, this.controller?.signal, visitId), this.preferencesLoading]);
 
       if (token !== this.visit) {
         return false;
@@ -367,7 +401,7 @@ export class ReaderSession {
 
   /** Obtains the page list again (an expired reading) once per visit and keeps the position. */
   private reload(token: number): Promise<boolean> {
-    if (this.reloads >= 3) {
+    if (token !== this.visit || this.reloads >= 3) {
       return Promise.resolve(false);
     }
 
@@ -377,7 +411,9 @@ export class ReaderSession {
       try {
         return await this.loadChapter(token);
       } finally {
-        this.reloading = undefined;
+        if (token === this.visit) {
+          this.reloading = undefined;
+        }
       }
     })();
 
@@ -422,7 +458,7 @@ export class ReaderSession {
   private pump() {
     const chapter = this.chapterState();
 
-    if (!chapter || chapter.origin !== 'online' || this.statusState() !== 'ready') {
+    if (!this.visitId || !chapter || chapter.origin !== 'online' || this.statusState() !== 'ready') {
       return;
     }
 

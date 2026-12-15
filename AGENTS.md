@@ -572,7 +572,10 @@ Library, chapters and reading:
   an unguessable `readingId`, uses the `interactive` wait, caches nothing and
   writes nothing but the bounded, short-lived image overflow of a slow client and
   the real-time conversion files below, creates no job, preloads at most three
-  images and cancels on leave.
+  images and cancels on leave. Each tab identifies its chapter visit from the
+  first request so leaving cancels the pending page list and images of that visit
+  even before a `readingId` exists. Work already waiting on an intervention survives
+  the visit and follows its own verification deadline so it can be resolved on the interventions screen.
 - Real-time conversion serves images converted by the ordered admin rules
   (consumer x origin, first enabled rule wins, `RealTimeConversionBusinessService`
   is the only resolver) and never changes stored outputs. A rule stores its

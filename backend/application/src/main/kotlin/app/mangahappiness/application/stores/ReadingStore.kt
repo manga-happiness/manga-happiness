@@ -1,5 +1,7 @@
 package app.mangahappiness.application.stores
 
+import app.mangahappiness.application.models.ClosedReaderVisit
+import app.mangahappiness.application.models.ReaderVisit
 import app.mangahappiness.application.models.Reading
 
 /**
@@ -7,10 +9,19 @@ import app.mangahappiness.application.models.Reading
  * the catalog details TTL without use and are all lost on restart.
  */
 interface ReadingStore {
+    /** Saves the reading only while its visit is open. */
     fun save(
         reading: Reading,
         ttlMillis: Long,
-    )
+    ): Boolean
+
+    fun visitClosed(visit: ReaderVisit): Boolean
+
+    /** Closes the visit and removes its readings and suspended operations together. */
+    fun closeVisit(
+        visit: ReaderVisit,
+        ttlMillis: Long,
+    ): ClosedReaderVisit
 
     /** The reading when it exists, has not expired and belongs to [userId]; its expiry slides on use. */
     fun reading(
