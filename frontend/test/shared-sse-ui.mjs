@@ -113,6 +113,7 @@ async function handle(request, response) {
       '/api/runtime': snapshot,
       '/api/downloads': snapshot,
       '/api/library': url.search ? { items: library, hasMore: false, libraryEmpty: library.length === 0 } : library,
+      '/api/library/filters': {},
       '/api/me/reading-progress/library': {},
       '/api/categories': [],
       '/api/sources': [],
