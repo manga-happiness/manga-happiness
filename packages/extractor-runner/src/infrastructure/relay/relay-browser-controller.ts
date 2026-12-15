@@ -49,30 +49,32 @@ export class RelayBrowserController implements BrowserController, BrowserIdentit
     const identity = session.identity;
     // Events can arrive while the open call is still answering, before both objects exist.
     const opened: { browser?: RelayBrowser; page?: RelayPage } = {};
-    const id = await this.relay.openBrowser(
-      {
-        sourceId: session.scope.sourceId,
-        sessionId: session.id,
-        sessionGeneration: session.generation,
-        interventionId: opening.interventionId,
-        url: opening.url,
-        identity: prepareSolverIdentity(identity),
-        human: true,
-        timeoutMs: Math.min(3600000, Math.max(1000, opening.timeoutMs)),
-        seed,
-      },
-      {
-        observation: (observer, observation, decision) => opened.page?.observe(observer, observation, decision),
-        closed: (lost) => {
-          opened.browser?.ended_(lost);
-
-          if (this.browsers.get(session.id) === opened.browser) {
-            this.browsers.delete(session.id);
-          }
+    const id = await this.relay
+      .openBrowser(
+        {
+          sourceId: session.scope.sourceId,
+          sessionId: session.id,
+          sessionGeneration: session.generation,
+          interventionId: opening.interventionId,
+          url: opening.url,
+          identity: prepareSolverIdentity(identity),
+          human: true,
+          timeoutMs: Math.min(3600000, Math.max(1000, opening.timeoutMs)),
+          seed,
         },
-      },
-      signal,
-    );
+        {
+          observation: (observer, observation, decision) => opened.page?.observe(observer, observation, decision),
+          closed: (lost) => {
+            opened.browser?.ended_(lost);
+
+            if (this.browsers.get(session.id) === opened.browser) {
+              this.browsers.delete(session.id);
+            }
+          },
+        },
+        signal,
+      )
+      .finally(() => this.deliveries.discard(seed).catch(() => {}));
 
     opened.page = new RelayPage(this.relay, id);
     opened.browser = new RelayBrowser(this.relay, this.deliveries, session, id, opened.page);

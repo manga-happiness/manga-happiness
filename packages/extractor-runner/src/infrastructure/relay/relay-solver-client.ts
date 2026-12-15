@@ -21,20 +21,22 @@ export class RelaySolverClient implements SolverClient {
       session.jar.getCookiesSync(request.url).map((cookie) => ({ url: request.url, cookie: cookie.toString() })),
     );
     const remaining = request.remainingMs?.();
-    const granted = await this.relay.needSolver(
-      {
-        sourceId: session.scope.sourceId,
-        sessionId: session.id,
-        sessionGeneration: generation,
-        interventionId: request.interventionId,
-        url: request.url,
-        identity: prepareSolverIdentity(identity),
-        wait: request.priority?.() ?? 'interactive',
-        ...(remaining !== undefined ? { deadline: this.now() + Math.max(0, remaining) } : {}),
-        seed,
-      },
-      request.signal,
-    );
+    const granted = await this.relay
+      .needSolver(
+        {
+          sourceId: session.scope.sourceId,
+          sessionId: session.id,
+          sessionGeneration: generation,
+          interventionId: request.interventionId,
+          url: request.url,
+          identity: prepareSolverIdentity(identity),
+          wait: request.priority?.() ?? 'interactive',
+          ...(remaining !== undefined ? { deadline: this.now() + Math.max(0, remaining) } : {}),
+          seed,
+        },
+        request.signal,
+      )
+      .finally(() => this.deliveries.discard(seed).catch(() => {}));
 
     return {
       generation,

@@ -63,6 +63,13 @@ export class DeliveryFiles {
     }
   }
 
+  /** Reclaims a delivery the other process failed to claim. */
+  async discard(name: string): Promise<void> {
+    if (NAME.test(name)) {
+      await rm(resolve(this.directory, `${name}.json`), { force: true });
+    }
+  }
+
   /** Deliveries nobody claimed belong to an ended generation. */
   async clear(): Promise<void> {
     await rm(this.directory, { recursive: true, force: true });
