@@ -17,6 +17,7 @@ import { StandaloneRecovery } from '../application/services/standalone-recovery.
 import { AutomaticRecovery } from '../application/services/automatic-recovery.js';
 import { ChallengeAwareTransport } from '../infrastructure/http/challenge-aware-transport.js';
 import { ChromeWire } from '../infrastructure/http/chrome-wire.js';
+import { hostAddressFamilies } from '../infrastructure/http/host-address-families.js';
 import { loadImpit } from '../infrastructure/http/impit-loader.js';
 
 export const networkKeyForProxy = (proxy?: string): string =>
@@ -65,7 +66,7 @@ export async function createStandaloneContext(options: {
   wire?: HttpWire;
   onHttpResponse?: Exclude<HttpTransportOptions['onResponse'], undefined>;
 }): Promise<StandaloneContext> {
-  const wire = options.wire ?? (await loadChromeWire());
+  const wire = options.wire ?? new ChromeWire(await loadImpit(), () => session.addressFamily);
   const manager = options.manager ?? new SessionManager(options.store ?? new InMemorySessionStore(), options.clock);
   const session = await manager.open(
     {
@@ -88,6 +89,7 @@ export async function createStandaloneContext(options: {
     ...(options.pollIntervalMs !== undefined ? { pollIntervalMs: options.pollIntervalMs } : {}),
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     ...(options.browserAdmission ? { browserAdmission: options.browserAdmission } : {}),
+    addressFamilies: hostAddressFamilies,
   });
   const http = new DefaultHttpTransport({
     session,

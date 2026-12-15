@@ -174,6 +174,21 @@ describe('single TypeScript session authority', () => {
     expect(updated.cookieHeader('https://source.test/')).toBe('');
   });
 
+  it('keeps the IP family its challenge cookies need across a restart, until the network route changes', async () => {
+    const store = new AtomicFileSessionStore(directory);
+    const open = (networkKey: string, managedUserAgent = 'Shared/1', proxy?: string) =>
+      new SessionManager(store).open({ ...scope, networkKey }, { managedUserAgent, managedNetwork: proxy ? { proxy } : {} });
+    const session = await open('direct');
+
+    expect(session.addressFamily).toBeUndefined();
+    session.addressFamily = 4;
+    await session.setStatus('ACTIVE');
+    expect((await open('direct')).addressFamily).toBe(4);
+    expect((await open('direct', 'Shared/2')).addressFamily).toBe(4);
+    expect((await open('route-2', 'Shared/2', 'http://proxy.test:8080')).addressFamily).toBeUndefined();
+    expect((await open('direct', 'Shared/2')).addressFamily).toBeUndefined();
+  });
+
   it('moves sessions of the retired MangaHappiness User-Agent to the shared one and keeps an own User-Agent', async () => {
     const store = new AtomicFileSessionStore(directory);
     const shared = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/150.0.0.0';

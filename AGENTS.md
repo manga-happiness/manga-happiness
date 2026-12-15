@@ -233,6 +233,14 @@ add APK execution, Suwayomi, or automatic source updates.
   gives a source a User-Agent of its own (`fixed`), which its requests and
   challenge browser use and which skips FlareSolverr. No `MangaHappiness`
   User-Agent exists.
+- Challenge cookies only work from the address that obtained them, and FlareSolverr or the
+  challenge browser may leave by another IP family than the runner. While a site still
+  challenges the replay, `StandaloneRecovery` repeats it from each IP family of the host
+  (`AddressFamilyTrial`) before it blames the site or asks for a person. The family that gets
+  through stays in the session, persisted with its cookies until the network route changes,
+  and `ChromeWire` prefers it for every direct request, falling back to the system's choice
+  when no connection opens. Never force one family for every source, and never try families
+  through a proxy.
 - Source traffic (pages, APIs, images and recovery validations), in the runner and
   standalone tools, leaves through the `ChromeWire` of `source-runtime`: the native
   impit client, pinned exactly, with the TLS and HTTP/2 handshake of the browser the

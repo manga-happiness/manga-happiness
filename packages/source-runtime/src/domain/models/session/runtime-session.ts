@@ -1,5 +1,6 @@
 import { DEFAULT_USER_AGENT, MemorySession, systemClock } from '@manga-happiness/extractor-sdk';
 import type { Clock, SessionIdentity } from '@manga-happiness/extractor-sdk';
+import type { AddressFamily } from './address-family.js';
 import type { SessionScope } from './session-scope.js';
 import type { SessionStatus } from './session-status.js';
 import type { SessionWriter } from './session-writer.js';
@@ -10,6 +11,11 @@ const RETIRED_DEFAULT_USER_AGENT = 'MangaHappiness/0.1';
 
 export class RuntimeSession extends MemorySession {
   status: SessionStatus;
+  /**
+   * The IP family direct requests prefer, once a site accepted the session's challenge cookies only from it. The
+   * system chooses while it is undefined.
+   */
+  addressFamily: AddressFamily | undefined;
   private pending: Promise<void> = Promise.resolve();
 
   constructor(
@@ -48,6 +54,9 @@ export class RuntimeSession extends MemorySession {
     super(effectiveIdentity, restored && !identityChanged ? { ...restored.state, identity: effectiveIdentity } : undefined);
 
     if (restored && identityChanged) this.generation = restored.state.generation + 1;
+    // It belongs to the network route, not to the User-Agent: only another route has to learn it again.
+    this.addressFamily =
+      !networkChanged && (restored?.addressFamily === 4 || restored?.addressFamily === 6) ? restored.addressFamily : undefined;
     // A restarted process has no proof that its stored cookies still grant access.
     this.status =
       restored && !identityChanged && ['AUTO_SOLVING', 'VALIDATING', 'WAITING_FOR_BROWSER', 'WAITING_FOR_HUMAN'].includes(restored.status)
@@ -71,6 +80,7 @@ export class RuntimeSession extends MemorySession {
       scope: structuredClone(this.scope),
       state,
       status: this.status,
+      ...(this.addressFamily ? { addressFamily: this.addressFamily } : {}),
       updatedAt: this.clock.now(),
     };
   }

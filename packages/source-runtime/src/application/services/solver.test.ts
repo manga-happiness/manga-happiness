@@ -240,6 +240,71 @@ describe('bounded FlareSolverr recovery', () => {
     await recovery.close();
   });
 
+  it('replays from the other IP family when the cookies FlareSolverr obtained are refused, and keeps the one that works', async () => {
+    const browser = new CountedBrowsers();
+    const store = new InMemorySessionStore();
+    const session = await new SessionManager(store).open(scope, {
+      identity: { userAgent: 'Configured/1', policy: 'allow-joint-update' },
+    });
+    const recovery = new StandaloneRecovery(
+      browser,
+      new AutomaticRecovery(new FlareSolverrClient({ endpoint, networkKey: scope.networkKey, timeoutMs: 1000 })),
+      { addressFamilies: () => [4, 6] },
+    );
+    const replays: (number | undefined)[] = [];
+    // The system sends the requests over IPv6, while FlareSolverr reached the site over IPv4.
+    const replay = async () => {
+      replays.push(session.addressFamily);
+
+      if (session.addressFamily !== 4) {
+        throw challenge;
+      }
+
+      return 'pages';
+    };
+
+    await expect(recovery.recover(session, challenge, replay)).resolves.toBe('pages');
+    expect(replays).toEqual([undefined, 4]);
+    expect(calls).toBe(1);
+    expect(browser.opens).toBe(0);
+    expect(session.status).toBe('ACTIVE');
+    expect((await store.read(session.id))!.addressFamily).toBe(4);
+
+    // The next challenge starts from the family that already works.
+    replays.length = 0;
+    await expect(recovery.recover(session, challenge, replay)).resolves.toBe('pages');
+    expect(replays).toEqual([4]);
+    await recovery.close();
+  });
+
+  it.each([
+    ['every family of the host is challenged', [4, 6] as const, undefined, [undefined, 4, 6]],
+    ['the host has a single family', [4] as const, undefined, [undefined]],
+    ['the session leaves by a proxy', [4, 6] as const, 'http://proxy.test:8888', [undefined]],
+  ])('leaves the session as it was when %s', async (_name, available, proxy, expected) => {
+    mode = 'clear';
+    const session = await new SessionManager(new InMemorySessionStore()).open(scope, {
+      identity: { userAgent: 'Configured/1', policy: 'allow-joint-update', ...(proxy ? { proxy } : {}) },
+    });
+    const recovery = new StandaloneRecovery(
+      new CountedBrowsers(),
+      new AutomaticRecovery(new FlareSolverrClient({ endpoint, networkKey: scope.networkKey, timeoutMs: 1000 })),
+      { addressFamilies: () => available },
+    );
+    const replays: (number | undefined)[] = [];
+
+    await expect(
+      recovery.recover(session, challenge, async () => {
+        replays.push(session.addressFamily);
+
+        throw challenge;
+      }),
+    ).rejects.toMatchObject({ code: 'SERVER_BLOCKED' });
+    expect(replays).toEqual(expected);
+    expect(session.addressFamily).toBeUndefined();
+    await recovery.close();
+  });
+
   it('reports a non-challenge error after FlareSolverr validation without opening a browser', async () => {
     const browser = new CountedBrowsers();
     const session = await new SessionManager(new InMemorySessionStore()).open(scope, {

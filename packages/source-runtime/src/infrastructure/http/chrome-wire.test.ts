@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { connect, createServer as createTcpServer } from 'node:net';
@@ -213,6 +214,44 @@ describe('Chrome-like source HTTP client', () => {
       await expect.poll(() => streamed.closed, { timeout: 5000 }).toBe(true);
     } finally {
       await http.close();
+    }
+  });
+
+  it('leaves by the IP family the session prefers, and by another one when the site has no address of it', async () => {
+    const addresses: string[] = [];
+    const dual = createServer((request, response) => {
+      addresses.push(request.socket.remoteAddress ?? '');
+      response.end('ok');
+    });
+    let family: 4 | 6 | undefined;
+    const wire = new ChromeWire(impit, () => family);
+    const send = async (host: string) => {
+      const response = await wire.send({
+        url: new URL(`http://${host}:${(dual.address() as AddressInfo).port}/`),
+        method: 'GET',
+        headers: new Headers({ 'user-agent': LINUX_CHROME }),
+        signal: new AbortController().signal,
+      });
+
+      await response.text();
+
+      return addresses.at(-1);
+    };
+
+    await listen(dual, '::');
+
+    try {
+      const families = (await lookup('localhost', { all: true })).map((entry) => entry.family);
+
+      family = 4;
+      expect(await send('localhost')).toBe(families.includes(4) ? '::ffff:127.0.0.1' : '::1');
+      expect(await send('[::1]')).toBe('::1');
+      family = 6;
+      expect(await send('localhost')).toBe(families.includes(6) ? '::1' : '::ffff:127.0.0.1');
+      expect(await send('127.0.0.1')).toBe('::ffff:127.0.0.1');
+    } finally {
+      dual.closeAllConnections();
+      await new Promise((resolve) => dual.close(resolve));
     }
   });
 

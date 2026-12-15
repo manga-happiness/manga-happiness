@@ -22,6 +22,8 @@ import type { BrowserAdmission } from '../../domain/models/browser/browser-admis
 import { AutomaticRecovery } from './automatic-recovery.js';
 import type { SessionStatus } from '../../domain/models/session/session-status.js';
 import type { SolverWaitClass } from '../../domain/models/solver/solver-wait-class.js';
+import type { AddressFamily } from '../../domain/models/session/address-family.js';
+import { AddressFamilyTrial } from '../../domain/models/session/address-family-trial.js';
 
 interface Waiter {
   id: string;
@@ -116,6 +118,7 @@ export class StandaloneRecovery {
   private capacity: number;
   private sharedAdmission: BrowserAdmission | undefined;
   private waitOf: (operationId: string) => OperationWait | undefined;
+  private addressFamilies: () => readonly AddressFamily[];
   /** Sessions whose site blocks the server, while they open no verification; only for the generation that saw it. */
   private paused = new Map<string, { generation: number; until: number }>();
 
@@ -130,6 +133,8 @@ export class StandaloneRecovery {
       browserAdmission?: BrowserAdmission;
       /** Resolves the wait class of an operation; unknown operations are interactive. */
       waitOf?: (operationId: string) => OperationWait | undefined;
+      /** The IP families the host can reach sites by; without them every replay leaves by the one in use. */
+      addressFamilies?: () => readonly AddressFamily[];
     } = {},
   ) {
     this.clock = options.clock ?? systemClock;
@@ -138,6 +143,7 @@ export class StandaloneRecovery {
     this.capacity = options.browserCapacity ?? 1;
     this.sharedAdmission = options.browserAdmission;
     this.waitOf = options.waitOf ?? (() => undefined);
+    this.addressFamilies = options.addressFamilies ?? (() => []);
 
     if (![this.timeoutMs, this.pollIntervalMs, this.capacity].every((n) => Number.isSafeInteger(n) && n > 0)) {
       throw new RangeError('Intervention timeout, polling and capacity must be positive integers');
@@ -570,6 +576,21 @@ export class StandaloneRecovery {
     return false;
   }
 
+  /** Validates from each IP family of the host until one gets through; fails with the challenge when none does. */
+  private async validateFromEachFamily(entry: RecoveryEntry, families: AddressFamilyTrial): Promise<boolean> {
+    for (;;) {
+      try {
+        return await this.validate(entry);
+      } catch (error) {
+        entry.controller.signal.throwIfAborted();
+
+        if (!challenged(error) || !families.next()) {
+          throw error;
+        }
+      }
+    }
+  }
+
   private async validateCandidate(entry: RecoveryEntry, candidate: Waiter): Promise<boolean> {
     const candidateSignal = candidate.signal ? AbortSignal.any([candidate.signal, entry.controller.signal]) : entry.controller.signal;
     const request = candidate.browserRequest;
@@ -664,6 +685,7 @@ export class StandaloneRecovery {
     let browser: RuntimeBrowser | undefined;
     let releaseBrowser: (() => void) | undefined;
     let removeLost: (() => void) | undefined;
+    let families: AddressFamilyTrial | undefined;
     const startDeadline = () => {
       clearTimeout(timeout);
       const error = entry.automatic
@@ -694,13 +716,14 @@ export class StandaloneRecovery {
 
       entry.generation = entry.session.generation;
       entry.automatic = challenge;
+      families = new AddressFamilyTrial(entry.session, this.addressFamilies());
       startDeadline();
 
       if (automatic.state === 'VALIDATION_REQUIRED') {
         await this.transition(entry, 'VALIDATING');
 
         try {
-          if (await this.validate(entry)) {
+          if (await this.validateFromEachFamily(entry, families)) {
             return;
           }
         } catch (error) {
@@ -806,8 +829,13 @@ export class StandaloneRecovery {
               throw this.blocked(entry);
             }
 
-            if (visible && entry.automatic) {
-              startHumanPhase();
+            if (visible) {
+              if (entry.automatic) {
+                startHumanPhase();
+              }
+            } else {
+              // The browser got through, maybe from an address of the other IP family: the next check leaves by it.
+              families.next();
             }
           }
         }
@@ -821,6 +849,11 @@ export class StandaloneRecovery {
     } catch (error) {
       const reason = signal.aborted ? signal.reason : error;
       const ended = entry.endReason ?? endReasonOf(reason);
+
+      // No replay got through from the family under trial, so it is not worth keeping.
+      if (!entry.sessionValidated && (signal.aborted || ended === 'SERVER_BLOCKED')) {
+        families?.reset();
+      }
 
       await this.transition(entry, ended === 'EXPIRED' ? 'EXPIRED' : ended === 'BROWSER_LOST' ? 'BROWSER_LOST' : 'CANCELLED', ended);
 

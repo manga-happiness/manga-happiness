@@ -85,6 +85,8 @@ FlareSolverr is optional. It tries to solve a verification automatically before 
 
 A verification cookie only works with the User-Agent that obtained it, and FlareSolverr always uses its own. So source requests, FlareSolverr and the verification browser all use FlareSolverr's User-Agent, which the server asks FlareSolverr for when it starts and when you change the address; without FlareSolverr they use the User-Agent of the image's Chromium, the verification browser. **Server settings > Runner** shows the one in use and where it comes from. An administrator can give one source a User-Agent of its own in **Sources**: that source then uses it for its requests and its verification browser and skips FlareSolverr, so every verification it needs is solved by hand.
 
+The cookie also only works from the public address that obtained it, so FlareSolverr must reach the internet through the same connection as the server. When one of them uses IPv4 and the other IPv6, the server finds out which one the site accepts and keeps it for that source. A FlareSolverr on another network, or behind a VPN the server does not use, cannot help.
+
 ## Outbound proxies
 
 In **Server settings > Proxies**, add HTTP proxies (`http://host:port`, with an optional user and password) and choose what each one covers: sources, webhooks, trackers, source repositories and runner releases. The first enabled proxy that covers a category is used; without one the connection is direct. Each source can inherit the sources proxy, use its own or use none. Changing the route of a source discards its cookies and browser profile. Basic authentication reaches the proxy without TLS; HTTPS destinations stay encrypted through the tunnel.

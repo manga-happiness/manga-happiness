@@ -6,6 +6,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Fixed
 
+- Verifications solved by FlareSolverr are accepted when it reaches the site over IPv4 and the server over IPv6, or the opposite. The server retries from the other kind of address and keeps the one that works for that source.
 - Leaving the web reader cancels the chapter's source requests, including a page list that is still loading.
 - Browser verifications already waiting for a person stay available after leaving the web reader.
 - Verification access reports when a remote display is unavailable instead of opening a blank desktop that appears expired.

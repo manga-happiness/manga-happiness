@@ -507,6 +507,49 @@ describe('a site that blocks the server', () => {
     await recovery.close();
   });
 
+  it('checks the other IP families before it counts the server as blocked', async () => {
+    const manager = new SessionManager(new InMemorySessionStore());
+    const browser = new ControlledBrowsers();
+    const recovery = new StandaloneRecovery(browser, undefined, {
+      pollIntervalMs: 5,
+      timeoutMs: 60000,
+      clock: new TestClock(),
+      addressFamilies: () => [4, 6],
+    });
+    const replay = (session: RuntimeSession, accepted?: number) => {
+      const families: (number | undefined)[] = [];
+
+      return {
+        families,
+        run: async () => {
+          families.push(session.addressFamily);
+
+          if (session.addressFamily !== accepted) {
+            throw blocked;
+          }
+
+          return 'pages';
+        },
+      };
+    };
+
+    browser.challengeShown = false;
+    const solved = await sessionFor(manager, 'test.other-family');
+    const accepted = replay(solved, 6);
+
+    await expect(recovery.recover(solved, blocked, accepted.run)).resolves.toBe('pages');
+    expect(accepted.families).toEqual([undefined, 4, 6]);
+    expect(solved.addressFamily).toBe(6);
+
+    const refused = await sessionFor(manager, 'test.no-family');
+    const rejected = replay(refused, 0);
+
+    await expect(recovery.recover(refused, blocked, rejected.run)).rejects.toMatchObject({ code: 'SERVER_BLOCKED' });
+    expect(rejected.families).toEqual([undefined, 4, 6]);
+    expect(refused.addressFamily).toBeUndefined();
+    await recovery.close();
+  });
+
   it('returns a failed replay to its own waiter and still checks a second operation for a challenge', async () => {
     const session = await sessionFor(new SessionManager(new InMemorySessionStore()), 'test.shared-failure');
     const recovery = new StandaloneRecovery(new ControlledBrowsers(), undefined, { pollIntervalMs: 5, timeoutMs: 1000 });
