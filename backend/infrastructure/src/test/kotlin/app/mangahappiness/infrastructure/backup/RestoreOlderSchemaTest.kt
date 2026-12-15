@@ -22,13 +22,19 @@ import app.mangahappiness.infrastructure.storage.PersistenceFixture
 import app.mangahappiness.infrastructure.storage.WithPersistence
 import app.mangahappiness.infrastructure.storage.exposed.BusinessPersistence
 import app.mangahappiness.infrastructure.storage.exposed.adapters.StoredLibraryFilters
+import app.mangahappiness.infrastructure.storage.exposed.tables.UserLibraryPreferencesTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.UsersTable
 import org.flywaydb.core.Flyway
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
-import java.sql.DriverManager
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -91,13 +97,23 @@ class RestoreOlderSchemaTest {
             .target("4")
             .load()
             .migrate()
-        DriverManager.getConnection("jdbc:sqlite:${old.toAbsolutePath()}").use { connection ->
-            connection.createStatement().use {
-                it.executeUpdate(
-                    "INSERT INTO users (id, public_id, username, password_hash, role, disabled, language, " +
-                        "created_at, updated_at, password_changed_at) VALUES (1, '$ana', 'ana', 'hash', 'admin', 0, 'auto', 1, 1, 1)",
-                )
-                it.executeUpdate("INSERT INTO user_library_preferences (user_id, auto_add) VALUES (1, 1)")
+        transaction(Database.connect("jdbc:sqlite:${old.toUri()}?foreign_keys=on")) {
+            UsersTable.insert {
+                it[id] = 1
+                it[publicId] = ana
+                it[username] = "ana"
+                it[passwordHash] = "hash"
+                it[role] = "admin"
+                it[disabled] = 0
+                it[language] = "auto"
+                it[createdAt] = 1
+                it[updatedAt] = 1
+                it[passwordChangedAt] = 1
+                it[hideNsfwOpds] = true
+            }
+            UserLibraryPreferencesTable.insert {
+                it[userId] = 1
+                it[autoAdd] = true
             }
         }
         val oldRestore = restore(fixture, old, "4", groupIds, "old-restore")
@@ -111,11 +127,8 @@ class RestoreOlderSchemaTest {
 
         assertEquals(listOf(personal, server), filters(currentRestore))
         assertEquals(listOf(LibraryFilters(), LibraryFilters()), filters(oldRestore))
-        DriverManager.getConnection("jdbc:sqlite:${currentRestore.toAbsolutePath()}").use { connection ->
-            connection.createStatement().use {
-                it.execute("PRAGMA foreign_keys = ON")
-                it.executeUpdate("DELETE FROM users WHERE public_id = '$ana'")
-            }
+        transaction(Database.connect("jdbc:sqlite:${currentRestore.toUri()}?foreign_keys=on")) {
+            UsersTable.deleteWhere { publicId eq ana }
         }
         val remaining =
             SqliteBackupDatabase.rows(currentRestore, "user_library_preferences", listOf("personal_filters_json", "server_filters_json"))

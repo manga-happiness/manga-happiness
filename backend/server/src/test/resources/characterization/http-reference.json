@@ -848,6 +848,22 @@
     }
   },
   {
+    "call": "anonymous GET /api/library/filters unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "anonymous GET /api/library/resolve unknown",
     "status": 401,
     "headers": {
@@ -1025,6 +1041,22 @@
   },
   {
     "call": "anonymous GET /api/me/library/entries/{id} unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous GET /api/me/library/filters unknown",
     "status": 401,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -2243,6 +2275,38 @@
       "www-authenticate": "Basic realm=\"Manga Happiness OPDS\", charset=\"UTF-8\""
     },
     "body": null
+  },
+  {
+    "call": "anonymous PATCH /api/library/filters unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous PATCH /api/me/library/filters unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
   },
   {
     "call": "anonymous PATCH /api/me/reading-api-keys/{keyId} unknown",
@@ -5477,6 +5541,22 @@
     }
   },
   {
+    "call": "reader GET /api/library/filters unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "reader GET /api/logs unknown",
     "status": 403,
     "headers": {
@@ -5958,6 +6038,22 @@
   },
   {
     "call": "reader GET /api/users unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader PATCH /api/library/filters unknown",
     "status": 403,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -8448,6 +8544,21 @@
     }
   },
   {
+    "call": "admin GET /api/library/filters seeded",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "hideNsfw": null,
+      "personalCategoryIds": null,
+      "serverCategoryIds": null,
+      "sort": null,
+      "statuses": null
+    }
+  },
+  {
     "call": "admin GET /api/library/resolve seeded",
     "status": 400,
     "headers": {
@@ -8633,6 +8744,21 @@
     }
   },
   {
+    "call": "admin GET /api/me/library/filters seeded",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "hideNsfw": null,
+      "personalCategoryIds": null,
+      "serverCategoryIds": null,
+      "sort": null,
+      "statuses": null
+    }
+  },
+  {
     "call": "admin GET /api/me/library/preferences seeded",
     "status": 200,
     "headers": {
@@ -8651,7 +8777,6 @@
       "cache-control": "no-store"
     },
     "body": {
-      "hideNsfw": true,
       "hideNsfwOpds": true
     }
   },
@@ -11231,6 +11356,32 @@
       "www-authenticate": "Basic realm=\"Manga Happiness OPDS\", charset=\"UTF-8\""
     },
     "body": null
+  },
+  {
+    "call": "admin PATCH /api/library/filters unknown",
+    "status": 415,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Unsupported Media Type",
+      "path": "/api/library/filters",
+      "status": 415,
+      "timestamp": "<instant>"
+    }
+  },
+  {
+    "call": "admin PATCH /api/me/library/filters unknown",
+    "status": 415,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Unsupported Media Type",
+      "path": "/api/me/library/filters",
+      "status": 415,
+      "timestamp": "<instant>"
+    }
   },
   {
     "call": "admin PATCH /api/me/reading-api-keys/{keyId} unknown",
