@@ -210,6 +210,9 @@ add APK execution, Suwayomi, or automatic source updates.
   change applies without restart, and Kotlin cancels the runner operation when it
   stops waiting. Once an intervention reaches its human phase, the operations
   waiting on it follow the intervention's own deadline, never their own.
+- The SDK uses the same Cloudflare interstitial markers for HTML, JSON and images.
+  A Cloudflare-branded error page or an ordinary HTTP failure never starts recovery.
+  The interstitial title and a Turnstile placeholder alone do not identify a challenge.
 - Source requests, FlareSolverr and the challenge browser share one User-Agent:
   FlareSolverr's own, from its `GET /` (it ignores any other and its cookies only
   work with it), or without a reachable FlareSolverr the challenge browser's
@@ -645,7 +648,8 @@ Accounts, keys and outbound traffic:
 - The runner logs each source HTTP exchange, including redirect hops, with its
   status, method and origin only. The level is `trace` for 2xx, `warn` for 3xx, and
   `error` for 4xx and 5xx. The per-process trace budget is independent of the budget
-  for other stderr records.
+  for other stderr records. A separate warning logs the evidence a challenge
+  recovery starts from, with the source, operation and HTTP status when present.
 - Keep FlareSolverr private to Docker. The runner and solver expose no network
   endpoint; the VNC socket of an intervention is reachable only by the backend.
 - FlareSolverr is optional: an empty address skips the solver queue and goes straight to

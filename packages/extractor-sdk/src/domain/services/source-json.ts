@@ -1,23 +1,27 @@
 import { SourceError } from '../models/source/source-error.js';
+import { assertNoChallengeHeader, isChallengeInterstitial } from './challenges.js';
 
 export async function readSourceJson<T>(response: Response, url = response.url): Promise<T> {
-  const body = await response.text();
+  await assertNoChallengeHeader(response, url);
+  const body = (await response.text()).trimStart();
+  const details = { url, status: response.status };
 
-  if (!body.trim() || body.trimStart().startsWith('<')) {
-    throw new SourceError(
-      /cf-chl-|challenge-platform|just a moment|cloudflare/i.test(body.slice(0, 8192)) ? 'CHALLENGE' : 'INVALID_RESPONSE',
-      'Source did not return JSON',
-      { url, status: response.status },
-    );
+  if (body.startsWith('<') && isChallengeInterstitial(body.slice(0, 8192))) {
+    throw new SourceError('CHALLENGE', 'Cloudflare challenge HTML', { ...details, challengeSignal: 'interstitial' });
+  }
+
+  if (!response.ok) {
+    throw new SourceError('HTTP_ERROR', 'Source JSON request failed', details);
+  }
+
+  if (!body || body.startsWith('<')) {
+    throw new SourceError('INVALID_RESPONSE', 'Source did not return JSON', details);
   }
 
   try {
     return JSON.parse(body) as T;
   } catch {
-    throw new SourceError('INVALID_RESPONSE', 'Source returned malformed JSON', {
-      url,
-      status: response.status,
-    });
+    throw new SourceError('INVALID_RESPONSE', 'Source returned malformed JSON', details);
   }
 }
 

@@ -1,10 +1,11 @@
-import { UnsupportedCapabilityError } from '@manga-happiness/extractor-sdk';
+import { SourceError, UnsupportedCapabilityError } from '@manga-happiness/extractor-sdk';
 import type { BrowserPage, FetchDestination, JsonObject } from '@manga-happiness/extractor-sdk';
 import { RunnerError } from '../../domain/models/runtime/runner-error.js';
 import { fromThreadError } from '../../domain/services/wire-errors.js';
 import type { ThreadError } from '../../domain/models/runtime/thread-error.js';
 import type { SourceBinding } from '../../application/models/source-binding.js';
 import type { ProxiedResponse } from '../../application/models/proxied-response.js';
+import type { ProcessLog } from '../../application/ports/process-log.js';
 import type { RpcPort } from './rpc-port.js';
 import { Transfer } from './transfer.js';
 import type { WorkerHost } from './worker-host.js';
@@ -40,6 +41,7 @@ export class SourceWorkerHost implements WorkerHost {
 
   constructor(
     private readonly bindings: (key: string) => SourceBinding | undefined,
+    private readonly log: ProcessLog,
     private readonly now: () => number = Date.now,
   ) {
     this.sweeper = setInterval(() => this.sweep(), 30000);
@@ -252,14 +254,34 @@ export class SourceWorkerHost implements WorkerHost {
       retry: number;
       operationId?: string;
     };
-    const recovery = this.binding(key).context.recovery;
+    const binding = this.binding(key);
+    const recovery = binding.context.recovery;
     const failure = fromThreadError(error);
 
-    if (!recovery || !(failure instanceof Error) || !('code' in failure)) {
+    if (!recovery || !(failure instanceof SourceError)) {
       throw failure;
     }
 
-    return recovery.recover(failure as never, (retrying) => rpc.call('callback', { id: retry, args: [] }, retrying), {
+    if (failure.code === 'CHALLENGE') {
+      const { challengeSignal, status } = failure.details;
+      const evidence = challengeSignal === 'cf-mitigated' || challengeSignal === 'interstitial' ? challengeSignal : 'source';
+
+      if (evidence === 'source' && typeof status === 'number' && Number.isInteger(status) && status >= 400 && status < 600) {
+        throw new SourceError('HTTP_ERROR', 'Source HTTP request failed without evidence of a challenge', failure.details);
+      }
+
+      this.log.write({
+        level: 'warn',
+        message: `Source requested challenge recovery (${evidence})`,
+        ctx: { source: binding.sourceId, ...(operationId ? { op: operationId } : {}) },
+        tags: {
+          evidence,
+          ...(typeof status === 'number' && Number.isInteger(status) && status >= 100 && status < 600 ? { status: String(status) } : {}),
+        },
+      });
+    }
+
+    return recovery.recover(failure, (retrying) => rpc.call('callback', { id: retry, args: [] }, retrying), {
       signal,
       ...(operationId ? { operationId } : {}),
     });

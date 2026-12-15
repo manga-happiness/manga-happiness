@@ -322,6 +322,36 @@ describe('runner process', () => {
         ),
       );
       expect(stderr).not.toMatch(/private-(?:query|redirect|cookie|body|token)|\/private\//);
+
+      for (const query of ['plain-forbidden', 'inert-forbidden', 'misclassified-forbidden']) {
+        send(search(query, query));
+        await expect
+          .poll(() =>
+            seen.headers.find((header) => {
+              const operation = header.operation as { operationId: string; state: string } | undefined;
+
+              return header.t === 'operation' && operation?.operationId === query && operation.state === 'FAILED';
+            }),
+          )
+          .toMatchObject({ operation: { error: { code: 'HTTP_ERROR', httpStatus: 403 } } });
+      }
+
+      expect(seen.headers.some((header) => header.t === 'intervention')).toBe(false);
+      expect(seen.headers.some((header) => header.t === 'need-solver')).toBe(false);
+      expect(stderr).not.toContain('Source requested challenge recovery');
+
+      send(search('real-403', 'challenge-forbidden'));
+      await expect.poll(() => stderr.includes('Source requested challenge recovery (cf-mitigated)')).toBe(true);
+      const recoveryLine = stderr.split('\n').find((line) => line.includes('Source requested challenge recovery'))!;
+
+      expect(validate('ProcessLogLine', JSON.parse(recoveryLine))).toMatchObject({
+        l: 'warn',
+        ctx: { source: manifest.id, op: 'real-403' },
+        tags: { evidence: 'cf-mitigated', status: '403' },
+      });
+      await expect
+        .poll(() => seen.headers.find((header) => header.t === 'need-solver'))
+        .toMatchObject({ t: 'need-solver', sourceId: manifest.id });
     } finally {
       child.stdin.end();
       await new Promise((resolve) => child.once('exit', resolve));

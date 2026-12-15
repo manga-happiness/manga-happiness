@@ -35,7 +35,7 @@ export const manifest: PackageManifest = {
 /** Source module run by workers; every network call goes to the test server at [base]. */
 export function controlledModule(base: string, exported: PackageManifest = manifest): string {
   return `
-import { defineSource, readImageResponse, sourceLog } from '@manga-happiness/extractor-sdk';
+import { defineSource, readImageResponse, SourceError, sourceLog } from '@manga-happiness/extractor-sdk';
 export const manifest = ${JSON.stringify(exported)};
 const base = ${JSON.stringify(base)};
 export const createSource = defineSource(manifest, (context) => ({
@@ -60,6 +60,13 @@ export const createSource = defineSource(manifest, (context) => ({
     // A source that opens a page as a browser would, through the worker bridge.
     const intent = input.query === 'navigate' ? { destination: 'document', initiator: base + '/home' } : {};
     const response = await context.http.request({ url: base + '/search?q=' + encodeURIComponent(input.query ?? ''), signal: options?.signal, ...claim, ...intent });
+    if (!response.ok) {
+      await response.body?.cancel();
+      if (input.query === 'misclassified-forbidden') {
+        throw new SourceError('CHALLENGE', 'Legacy source guessed a challenge', { url: base, status: response.status });
+      }
+      throw new SourceError('HTTP_ERROR', 'Fixture request failed', { status: response.status });
+    }
     if (input.query?.startsWith('slow-log')) { console.warn('after ' + input.query); }
     const body = await response.json();
     const ref = context.references.put({ token: body.token });
@@ -208,6 +215,22 @@ export class TestServer {
     this.fetchModes.push(request.headers['sec-fetch-mode'] as string | undefined);
 
     if (url.pathname === '/search') {
+      const query = url.searchParams.get('q');
+
+      if (query?.endsWith('-forbidden')) {
+        response.writeHead(403, {
+          'content-type': 'text/html',
+          ...(query === 'challenge-forbidden' ? { 'cf-mitigated': 'challenge' } : {}),
+        });
+        const example = query === 'inert-forbidden' ? '<!-- <script>window._cf_chl_opt = {};</script> -->' : '';
+
+        response.end(
+          `<html><title>Just a moment...</title><p>Access denied</p><div id="cf-chl-widget" class="cf-turnstile"></div>${example}</html>`,
+        );
+
+        return;
+      }
+
       if (url.searchParams.get('q') === 'console') {
         response.writeHead(302, { location: '/search?q=private-redirect' }).end();
 
@@ -233,7 +256,7 @@ export class TestServer {
 
     if (url.pathname === '/interstitial') {
       response.writeHead(403, { 'content-type': 'text/html' });
-      response.end('<html><head><title>Just a moment...</title></head><body>Checking your browser</body></html>');
+      response.end('<html><head><script>window._cf_chl_opt = {};</script></head><body>Checking your browser</body></html>');
 
       return;
     }

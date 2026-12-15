@@ -19,13 +19,16 @@ describe('challenge classification', () => {
   it('recognizes explicit and HTML Cloudflare evidence without treating every 403 as a challenge', async () => {
     await expect(
       inspectChallenge(new Response('blocked', { status: 403, headers: { 'cf-mitigated': 'challenge' } }), 'https://source.test'),
-    ).rejects.toMatchObject({ code: 'CHALLENGE' });
+    ).rejects.toMatchObject({ code: 'CHALLENGE', details: { challengeSignal: 'cf-mitigated' } });
     await expect(
       inspectChallenge(
-        new Response('<html><title>Just a moment...</title><script src="/cdn-cgi/challenge-platform/x"></script>', {
-          status: 200,
-          headers: { 'content-type': 'text/html' },
-        }),
+        new Response(
+          '<html><title>Just a moment...</title><script src="/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1"></script>',
+          {
+            status: 200,
+            headers: { 'content-type': 'text/html' },
+          },
+        ),
         'https://source.test',
       ),
     ).rejects.toMatchObject({ code: 'CHALLENGE' });

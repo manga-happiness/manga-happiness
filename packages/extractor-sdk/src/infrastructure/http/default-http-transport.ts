@@ -9,7 +9,7 @@ import { UndiciWire } from './undici-wire.js';
 import { systemClock } from '../time/system-clock.js';
 import type { HttpRequest } from '../../domain/models/http/http-request.js';
 import { SourceError } from '../../domain/models/source/source-error.js';
-import { inspectChallenge } from '../../domain/services/challenges.js';
+import { assertNoChallengeHeader, inspectChallenge } from '../../domain/services/challenges.js';
 import { applyFetchMetadata } from './fetch-metadata.js';
 
 export class DefaultHttpTransport implements HttpTransport {
@@ -137,14 +137,7 @@ export class DefaultHttpTransport implements HttpTransport {
           throw error;
         }
 
-        if (response.headers.get('cf-mitigated')?.toLowerCase() === 'challenge') {
-          await response.body?.cancel();
-
-          throw new SourceError('CHALLENGE', 'Source returned a Cloudflare challenge', {
-            url: url.href,
-            status: response.status,
-          });
-        }
+        await assertNoChallengeHeader(response, url.href);
 
         const location = response.headers.get('location');
 

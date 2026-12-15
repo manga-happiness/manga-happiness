@@ -4,6 +4,7 @@ import type { Page } from '../../domain/models/catalog/page.js';
 import type { OperationOptions } from '../../domain/models/source/operation-options.js';
 import type { ImageResponse } from '../../domain/models/http/image-response.js';
 import { SourceError } from '../../domain/models/source/source-error.js';
+import { assertNoChallengeHeader, isChallengeInterstitial } from '../../domain/services/challenges.js';
 import type { ImageRelay } from '../models/image-relay.js';
 
 /** Resolve just before acquisition, preserving source headers and shared session transport. */
@@ -46,14 +47,14 @@ export function imageRelay(image: ImageResponse): ImageRelay | undefined {
 
 /** Validate an already acquired SDK response without reissuing a one-use reader request. */
 export async function readImageResponse(response: Response, url = response.url): Promise<ImageResponse> {
-  const resolved = { url };
+  await assertNoChallengeHeader(response, url);
 
   if (!response.ok || !response.body) {
     await response.body?.cancel();
 
     throw new SourceError('HTTP_ERROR', 'Image acquisition failed', {
       status: response.status,
-      url: resolved.url,
+      url,
     });
   }
 
@@ -62,8 +63,8 @@ export async function readImageResponse(response: Response, url = response.url):
   let size = 0;
   let ended = false;
 
-  try {
-    while (size < 32) {
+  const readPrefix = async (minimum: number): Promise<string> => {
+    while (size < minimum && !ended) {
       const chunk = await reader.read();
 
       if (chunk.done) {
@@ -75,7 +76,7 @@ export async function readImageResponse(response: Response, url = response.url):
       size += chunk.value.byteLength;
     }
 
-    const prefix = new Uint8Array(Math.min(size, 1024));
+    const prefix = new Uint8Array(Math.min(size, 8192));
     let offset = 0;
 
     for (const chunk of pending) {
@@ -89,21 +90,21 @@ export async function readImageResponse(response: Response, url = response.url):
       }
     }
 
-    const text = new TextDecoder().decode(prefix).trimStart();
-    const contentType = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+    return new TextDecoder().decode(prefix).trimStart();
+  };
 
-    if (!size || /<(?:!doctype\s+html|html|head|body)(?:\s|>)/i.test(text) || !contentType.startsWith('image/')) {
-      throw new SourceError(
-        /cloudflare|just a moment|challenge-platform/i.test(text) ? 'CHALLENGE' : 'INVALID_IMAGE',
-        'Source did not return a binary image',
-        { contentType, url: resolved.url },
-      );
+  try {
+    const text = await readPrefix(32);
+    const contentType = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+    const markup = text.startsWith('<') && contentType !== 'image/svg+xml';
+    const html = /<(?:!doctype\s+html|html|head|body)(?:\s|>)/i.test(text);
+
+    if ((markup || html) && (isChallengeInterstitial(text) || isChallengeInterstitial(await readPrefix(8192)))) {
+      throw new SourceError('CHALLENGE', 'Cloudflare challenge HTML', { url, status: response.status, challengeSignal: 'interstitial' });
     }
 
-    if (contentType !== 'image/svg+xml' && /^\s*</.test(text)) {
-      throw new SourceError('INVALID_IMAGE', 'Markup cannot be saved as a binary image', {
-        contentType,
-      });
+    if (!size || markup || html || !contentType.startsWith('image/')) {
+      throw new SourceError('INVALID_IMAGE', 'Source did not return a binary image', { contentType, url });
     }
 
     let finished = false;
@@ -163,7 +164,7 @@ export async function readImageResponse(response: Response, url = response.url):
     const image: ImageResponse = {
       body,
       contentType,
-      url: response.url || resolved.url,
+      url: response.url || url,
       cancel: async (reason) => {
         if (finished) {
           return;

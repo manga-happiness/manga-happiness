@@ -37,14 +37,16 @@ describe('controlled Chromium browser', () => {
 
       if (request.url === '/interstitial') {
         response.writeHead(403, { 'content-type': 'text/html' });
-        response.end('<html><head><title>Just a moment...</title></head><body><div id="cf-chl-widget"></div></body></html>');
+        response.end('<html><head><script>window._cf_chl_opt = {};</script></head><body>Checking your browser</body></html>');
 
         return;
       }
 
       if (request.url === '/turnstile') {
-        response.writeHead(200, { 'content-type': 'text/html' });
-        response.end('<html><body><form><div class="cf-turnstile" data-sitekey="key"></div></form></body></html>');
+        response.writeHead(403, { 'content-type': 'text/html' });
+        response.end(
+          '<html><title>Just a moment...</title><body><div id="cf-chl-widget" class="cf-turnstile" data-sitekey="key"></div></body></html>',
+        );
 
         return;
       }
@@ -78,7 +80,7 @@ describe('controlled Chromium browser', () => {
       await browser.page.goto(`${base}/interstitial`);
       expect(await browser.showsChallenge()).toBe(true);
       await browser.page.goto(`${base}/turnstile`);
-      expect(await browser.showsChallenge()).toBe(true);
+      expect(await browser.showsChallenge()).toBe(false);
     } finally {
       await browser.close();
     }

@@ -104,7 +104,10 @@ describe('streaming source image acquisition', () => {
     await expect(reader.read()).rejects.toMatchObject({ name: 'AbortError' });
   });
 
-  it('rejects HTML challenges even when labelled as a JPEG', async () => {
+  it.each([
+    ['<html><head><script>window._cf_chl_opt = {};</script></head></html>', 'CHALLENGE'],
+    ['<html><head><title>502 Bad Gateway</title></head><body>Cloudflare</body></html>', 'INVALID_IMAGE'],
+  ])('classifies markup mislabeled as JPEG (%s)', async (html, code) => {
     let cancelled = false;
     const context = createDefaultContext({
       http: {
@@ -112,7 +115,10 @@ describe('streaming source image acquisition', () => {
           return new Response(
             new ReadableStream<Uint8Array>({
               start(control) {
-                control.enqueue(new TextEncoder().encode('<!-- proxy --> <html>Cloudflare challenge-platform</html>'));
+                const prefix = '<!-- response from an image proxy -->';
+
+                control.enqueue(new TextEncoder().encode(prefix));
+                control.enqueue(new TextEncoder().encode(html.padEnd(8192)));
               },
               cancel() {
                 cancelled = true;
@@ -124,7 +130,7 @@ describe('streaming source image acquisition', () => {
       },
     });
 
-    await expect(fetchImage(context, page)).rejects.toMatchObject({ code: 'CHALLENGE' });
+    await expect(fetchImage(context, page)).rejects.toMatchObject({ code });
     expect(cancelled).toBe(true);
   });
 });

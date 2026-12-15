@@ -34,7 +34,7 @@ export class Runner {
     const deliveries = new DeliveryFiles(options.runtimeDirectory);
     const log: ProcessLog = options.records ?? { write: (record) => options.log(record.message) };
 
-    this.host = new SourceWorkerHost((key) => this.registry.binding(key), now);
+    this.host = new SourceWorkerHost((key) => this.registry.binding(key), log, now);
     this.budget = new SourceLogBudget(log, now);
     this.pool = new WorkerPool({
       script: options.workerScript ?? new URL('./worker/source-worker.js', import.meta.url),

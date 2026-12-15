@@ -199,14 +199,26 @@ class PlaywrightHandle implements RuntimeBrowser {
       return false;
     }
 
-    // A Turnstile widget lives in a frame of challenges.cloudflare.com, often inside a closed shadow root.
-    if (this.rawPage.frames().some((frame) => frame.url().startsWith('https://challenges.cloudflare.com/'))) {
+    const html = await this.rawPage.content().catch(() => '');
+
+    if (isChallengeInterstitial(html)) {
       return true;
     }
 
-    const html = await this.rawPage.content().catch(() => '');
+    // A rendered Turnstile frame can be interacted with even inside a closed shadow root.
+    for (const frame of this.rawPage.frames().filter((frame) => frame.url().startsWith('https://challenges.cloudflare.com/'))) {
+      const element = await frame.frameElement().catch(() => undefined);
 
-    return isChallengeInterstitial(html) || /class=["'][^"']*\bcf-turnstile\b/.test(html);
+      try {
+        if (await element?.isVisible().catch(() => false)) {
+          return true;
+        }
+      } finally {
+        await element?.dispose().catch(() => {});
+      }
+    }
+
+    return false;
   }
 
   async syncCookies(): Promise<void> {
