@@ -82,45 +82,49 @@ describe('webtoon detection', () => {
   });
   const detect = ({ images, sizes }: ReturnType<typeof pages>) => looksLikeWebtoon(images, sizes);
   const slice = { width: 1080, height: 2463 };
+  const short = { width: 1080, height: 1300 };
   const manga = { width: 1200, height: 1700 };
+  const cover = { width: 1200, height: 1700 };
 
   it('reads slices twice as tall as they are wide as a strip, and manga pages as pages', () => {
-    expect(detect(pages([slice, slice, slice]))).toBe(true);
-    expect(detect(pages([manga, manga, manga]))).toBe(false);
-    expect(
-      detect(
-        pages([
-          { width: 800, height: 1600 },
-          { width: 800, height: 1600 },
-          { width: 800, height: 1600 },
-        ]),
-      ),
-    ).toBe(true);
+    expect(detect(pages([cover, slice, slice, slice]))).toBe(true);
+    expect(detect(pages([manga, manga, manga, manga]))).toBe(false);
+    expect(detect(pages([cover, ...Array.from({ length: 3 }, () => ({ width: 800, height: 1600 }))]))).toBe(true);
   });
 
-  it('never lets one tall page decide a manga chapter', () => {
-    expect(detect(pages([...Array.from({ length: 19 }, () => manga), { width: 800, height: 2400 }]))).toBe(false);
+  it('ignores the first page, which is often a cover', () => {
+    expect(detect(pages([cover, slice, slice, slice]))).toBe(true);
+    expect(detect(pages([{ width: 800, height: 6000 }, manga, manga, manga]))).toBe(false);
+    expect(detect(pages([slice, slice, short, short]))).toBe(false);
   });
 
-  it('decides by the median, so a short last slice does not matter', () => {
-    expect(detect(pages([slice, slice, { width: 1080, height: 400 }]))).toBe(true);
-    expect(detect(pages([slice, { width: 1080, height: 1300 }, slice, { width: 1080, height: 1300 }]))).toBe(false);
-    expect(detect(pages([slice, { width: 1080, height: 3000 }, slice, { width: 1080, height: 1300 }]))).toBe(true);
+  it('decides by the median of pages 2 to 4 only', () => {
+    expect(detect(pages([cover, slice, slice, short]))).toBe(true);
+    expect(detect(pages([cover, slice, short, short, slice, slice, slice]))).toBe(false);
+    expect(detect(pages([cover, manga, manga, manga, { width: 800, height: 2400 }]))).toBe(false);
   });
 
-  it('waits for three measured pages, or every page of a shorter chapter', () => {
-    expect(detect(pages([slice, slice, null, null]))).toBe(false);
-    expect(detect(pages([slice, null, slice, slice]))).toBe(true);
-    expect(detect(pages([slice, slice]))).toBe(true);
-    expect(detect(pages([slice]))).toBe(true);
+  it('uses the two pages after the first in a three-page chapter, and the only page of a one-page chapter', () => {
+    expect(detect(pages([cover, slice, slice]))).toBe(true);
+    expect(detect(pages([cover, slice, { width: 1080, height: 2000 }]))).toBe(true);
+    expect(detect(pages([cover, slice, short]))).toBe(false);
+    expect(detect(pages([cover, short, short]))).toBe(false);
+    expect(detect(pages([cover, slice]))).toBe(true);
+    expect(detect(pages([{ width: 800, height: 9000 }]))).toBe(true);
     expect(detect(pages([]))).toBe(false);
+  });
+
+  it('waits for the whole sample, taking the first measured pages after the first when the reader opens later', () => {
+    expect(detect(pages([cover, slice, slice, null, null]))).toBe(false);
+    expect(detect(pages([null, null, null, null, slice, slice, slice]))).toBe(true);
+    expect(detect(pages([null, short, short, null, slice, slice, slice]))).toBe(false);
   });
 
   it('adds the parts of a split page and ignores a page while one of its parts is unknown', () => {
     const half = { width: 800, height: 1000 };
 
-    expect(detect(pages([half, half, half, half, half, half], [0, 0, 1, 1, 2, 2]))).toBe(true);
-    expect(detect(pages([half, half, half, half, half, half]))).toBe(false);
-    expect(detect(pages([half, null, half, half, half, half], [0, 0, 1, 1, 2, 2]))).toBe(false);
+    expect(detect(pages([cover, half, half, half, half, half, half], [0, 1, 1, 2, 2, 3, 3]))).toBe(true);
+    expect(detect(pages([cover, half, half, half, half, half, half]))).toBe(false);
+    expect(detect(pages([cover, half, null, half, half, half, half], [0, 1, 1, 2, 2, 3, 3]))).toBe(false);
   });
 });

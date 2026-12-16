@@ -22,20 +22,23 @@ export function isWide(image: LayoutImage | undefined): boolean {
   return !!image?.width && !!image.height && image.width > image.height;
 }
 
-/** Median height over width of the original pages from which a chapter reads as a continuous strip. */
+/** Median height over width of the sampled original pages from which a chapter reads as a continuous strip. */
 const WEBTOON_RATIO = 2;
-/** Original pages measured before deciding, or every page of a shorter chapter. */
+/** Original pages after the first that decide the mode. */
 const WEBTOON_SAMPLE = 3;
 
 /**
- * Whether a chapter looks like a continuous strip: the median height over width of its measured
- * original pages reaches 2, which no printed manga format does. One tall page alone (credits, an
- * announcement) never decides, and nothing is decided before three original pages are measured.
+ * Whether a chapter looks like a continuous strip: the median height over width of three original
+ * pages reaches 2, which no printed manga format does. The first page is often a cover and never
+ * counts, unless it is the only one. The sample is the first three measured pages after it (pages
+ * 2 to 4 once known, or both pages after the first of a three-page chapter), and nothing is decided
+ * before the whole sample is measured.
  */
 export function looksLikeWebtoon(
   images: ReadonlyArray<Pick<ReaderImage, 'index' | 'sourcePage'>>,
   sizes: readonly (LayoutImage | null)[],
 ): boolean {
+  // Images come in reading order, and so do the original pages of the map.
   const pages = new Map<number, { ratio: number; complete: boolean }>();
 
   for (const image of images) {
@@ -52,12 +55,16 @@ export function looksLikeWebtoon(
     pages.set(image.sourcePage, page);
   }
 
-  const ratios = [...pages.values()]
+  const ordered = [...pages.values()];
+  const candidates = ordered.length > 1 ? ordered.slice(1) : ordered;
+  const wanted = Math.min(WEBTOON_SAMPLE, candidates.length);
+  const ratios = candidates
     .filter((page) => page.complete)
+    .slice(0, wanted)
     .map((page) => page.ratio)
     .sort((a, b) => a - b);
 
-  if (ratios.length === 0 || ratios.length < Math.min(WEBTOON_SAMPLE, pages.size)) {
+  if (ratios.length === 0 || ratios.length < wanted) {
     return false;
   }
 

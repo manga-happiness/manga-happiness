@@ -92,7 +92,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 describe('reader session', () => {
   it('opens a downloaded webtoon in vertical mode even when its tall page was split', async () => {
     const downloaded = chapter('d', 'downloaded');
-    // Pages 1 and 2 were split in two parts; each part alone looks like a manga page.
+    // The cover and page 2 were split in two parts; each part alone looks like a manga page.
     const parts = [
       { sourcePage: 0, part: 1, width: 800, height: 1200 },
       { sourcePage: 0, part: 2, width: 800, height: 800 },
@@ -117,16 +117,17 @@ describe('reader session', () => {
     const { session, injector } = harness({ chapter: vi.fn(async (value: ChapterIdentity) => chapter(value.chapterId)) });
 
     try {
-      await session.open(identity('1'), 2);
-      session.measure(2, 1080, 2463);
+      // Opened at page 4: the sample is the first three measured pages after the cover.
+      await session.open(identity('1'), 3);
       session.measure(3, 1080, 2463);
+      session.measure(4, 1080, 2463);
       expect(session.mode()).toBe('paged');
-      session.measure(4, 1080, 1200);
+      session.measure(2, 1080, 1200);
       expect(session.mode()).toBe('vertical');
 
-      // Short slices measured later lower the median, but the chapter stays a strip.
-      session.measure(0, 1080, 1000);
+      // A short page 2 measured later lowers the median of pages 2 to 4, but the chapter stays a strip.
       session.measure(1, 1080, 1000);
+      session.measure(0, 1080, 1500);
       expect(session.mode()).toBe('vertical');
 
       await session.open(identity('2'));
@@ -152,9 +153,9 @@ describe('reader session', () => {
       delayed.resolve({ ...effective, mode: 'paged', customized: true });
       await opened;
 
-      session.measure(0, 800, 2500);
       session.measure(1, 800, 2500);
       session.measure(2, 800, 2500);
+      session.measure(3, 800, 2500);
       expect(session.mode()).toBe('paged');
       expect(customize).not.toHaveBeenCalled();
 
