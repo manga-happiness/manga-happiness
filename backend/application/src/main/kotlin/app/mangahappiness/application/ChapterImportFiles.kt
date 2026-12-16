@@ -13,8 +13,10 @@ import java.io.InputStream
 interface ChapterImportFiles {
     /**
      * Streams one uploaded file to [path] in session [sessionId], replacing a previous upload of the
-     * same path. Throws [ChapterImportFailure] `IMPORT_INVALID_PATH` or `IMPORT_UNSUPPORTED_FILE`
-     * before writing, and `IMPORT_FILE_TOO_LARGE` (leaving nothing behind) beyond [maxBytes].
+     * same path. A name is never refused for its characters: it is stored reversibly and listed again
+     * exactly as sent. Throws [ChapterImportFailure] `IMPORT_INVALID_PATH`, `IMPORT_NAME_TOO_LONG` or
+     * `IMPORT_UNSUPPORTED_FILE` before writing, and `IMPORT_FILE_TOO_LARGE` (leaving nothing behind)
+     * beyond [maxBytes].
      */
     fun receive(
         sessionId: String,

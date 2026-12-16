@@ -175,8 +175,8 @@ fun StatusPagesConfig.chapterImportErrors() {
                     HttpStatusCode.PayloadTooLarge
                 }
 
-                ChapterImportFailure.INVALID_PATH, ChapterImportFailure.UNSUPPORTED_FILE,
-                ChapterImportFailure.UPLOAD_INCOMPLETE,
+                ChapterImportFailure.INVALID_PATH, ChapterImportFailure.NAME_TOO_LONG,
+                ChapterImportFailure.UNSUPPORTED_FILE, ChapterImportFailure.UPLOAD_INCOMPLETE,
                 -> {
                     HttpStatusCode.BadRequest
                 }

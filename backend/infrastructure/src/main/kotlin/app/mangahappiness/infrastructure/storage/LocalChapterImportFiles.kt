@@ -65,7 +65,8 @@ class ImportImage internal constructor(
 
 /**
  * Owns `{download-directory}/staging/imports`: one folder per session holding the upload under
- * `upload/`, written only through validated relative paths and never through links. Archives are
+ * `upload/`, written only through validated relative paths and never through links. Each name is
+ * stored as [ImportPaths.encode] writes it and listed back as it was received. Archives are
  * read in place (never extracted): their entries are checked for unsafe names, count, size and
  * compression ratio, and each image is read through a bounded stream.
  */
@@ -88,19 +89,12 @@ class LocalChapterImportFiles(
         input: InputStream,
         maxBytes: Long,
     ): ReceivedImportFile {
-        val segments = ImportPaths.upload(path) ?: throw ChapterImportFailure(ChapterImportFailure.INVALID_PATH)
-        val name = segments.last()
+        val segments = ImportPaths.upload(path)
+        val name = path.substringAfterLast('/')
         if (!ImportPaths.accepted(name)) throw ChapterImportFailure(ChapterImportFailure.UNSUPPORTED_FILE)
         // Loose images and metadata belong to a folder; only archives may sit at the top of the upload.
         if (segments.size == 1 && !ImportPaths.isArchive(name)) throw ChapterImportFailure(ChapterImportFailure.INVALID_PATH)
-        val upload = upload(sessionId, create = true)
-        var target = upload
-        for (segment in segments) {
-            target = target.resolve(segment)
-            rejectLinkedDirectory(target, upload)
-        }
-        if (!target.normalize().startsWith(upload) || target == upload) throw ChapterImportFailure(ChapterImportFailure.INVALID_PATH)
-        Files.createDirectories(target.parent)
+        val target = target(upload(sessionId, create = true), segments)
         if (Files.exists(target, NOFOLLOW_LINKS) && !Files.isRegularFile(target, NOFOLLOW_LINKS)) {
             throw ChapterImportFailure(ChapterImportFailure.INVALID_PATH)
         }
@@ -142,7 +136,8 @@ class LocalChapterImportFiles(
                     attributes: BasicFileAttributes,
                 ): FileVisitResult =
                     if (attributes.isSymbolicLink ||
-                        attributes.isOther
+                        attributes.isOther ||
+                        (directory != upload && ImportPaths.decode(directory.fileName.toString()) == null)
                     ) {
                         FileVisitResult.SKIP_SUBTREE
                     } else {
@@ -154,8 +149,9 @@ class LocalChapterImportFiles(
                     attributes: BasicFileAttributes,
                 ): FileVisitResult {
                     if (!attributes.isRegularFile) return FileVisitResult.CONTINUE
-                    val name = file.fileName.toString()
-                    if (name.endsWith(PARTIAL)) return FileVisitResult.CONTINUE
+                    val stored = file.fileName.toString()
+                    if (stored.endsWith(PARTIAL)) return FileVisitResult.CONTINUE
+                    val name = ImportPaths.decode(stored) ?: return FileVisitResult.CONTINUE
                     when {
                         ImportPaths.isArchive(name) -> {
                             archives += StagedImportItem(relative(upload, file), ImportItemKind.ARCHIVE, attributes.size())
@@ -218,19 +214,17 @@ class LocalChapterImportFiles(
             val attributes = Files.readAttributes(location, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
             if (!attributes.isDirectory) throw FileFailure(ITEM_UNREADABLE)
             val files =
-                Files.list(location).use { list ->
-                    list.toList().filter { file ->
-                        ImportPaths.isImage(file.fileName.toString()) &&
-                            Files.readAttributes(file, BasicFileAttributes::class.java, NOFOLLOW_LINKS).isRegularFile
-                    }
+                listed(location).filter { (file, name) ->
+                    ImportPaths.isImage(name) &&
+                        Files.readAttributes(file, BasicFileAttributes::class.java, NOFOLLOW_LINKS).isRegularFile
                 }
             val images =
                 files
-                    .sortedWith(compareBy(ChapterImportBusinessService.naturalOrder) { it.fileName.toString() })
-                    .map { file ->
+                    .sortedWith(compareBy(ChapterImportBusinessService.naturalOrder) { it.second })
+                    .map { (file, name) ->
                         val size = Files.size(file)
                         if (size > limits.maxImageBytes) throw FileFailure("IMAGE_TOO_LARGE")
-                        ImportImage(file.fileName.toString(), size) { bounded(Files.newInputStream(file, NOFOLLOW_LINKS), size) }
+                        ImportImage(name, size) { bounded(Files.newInputStream(file, NOFOLLOW_LINKS), size) }
                     }
             return ImportImages(images, null)
         }
@@ -251,14 +245,46 @@ class LocalChapterImportFiles(
 
     /**
      * The upload folder of session [sessionId], created when missing, for a restore that hands an
-     * existing output to the import pipeline; the session is removed with [discard].
+     * existing output to the import pipeline; the session is removed with [discard]. Files are
+     * placed in it only through [uploadPath], so their names are stored as an upload's are.
      */
     fun uploadFolder(sessionId: String): Path = upload(sessionId, create = true)
+
+    /**
+     * Where a file listed as the relative [path] goes in the upload folder of session [sessionId],
+     * with its folders created: the names encoded as for [receive], so [items] lists it as [path].
+     * Throws [ChapterImportFailure] like [receive] for an unsafe or too long path.
+     */
+    fun uploadPath(
+        sessionId: String,
+        path: String,
+    ): Path = target(upload(sessionId, create = true), ImportPaths.upload(path))
 
     override fun discard(sessionId: String) {
         val folder = session(sessionId)
         OwnedDownloadTree(root).delete(folder)
     }
+
+    /** [segments] (already encoded) resolved below [upload] without links, with the parent folders created. */
+    private fun target(
+        upload: Path,
+        segments: List<String>,
+    ): Path {
+        var target = upload
+        for (segment in segments) {
+            target = target.resolve(segment)
+            rejectLinkedDirectory(target, upload)
+        }
+        if (!target.normalize().startsWith(upload) || target == upload) throw ChapterImportFailure(ChapterImportFailure.INVALID_PATH)
+        Files.createDirectories(target.parent)
+        return target
+    }
+
+    /** The entries of [folder] with the names they were received as; entries the import did not write are left out. */
+    private fun listed(folder: Path): List<Pair<Path, String>> =
+        Files.list(folder).use { list ->
+            list.toList().mapNotNull { file -> ImportPaths.decode(file.fileName.toString())?.let { file to it } }
+        }
 
     override fun sessions(): List<String> =
         Files.newDirectoryStream(root).use { entries ->
@@ -299,9 +325,9 @@ class LocalChapterImportFiles(
     ): Metadata {
         val location = location(sessionId, item)
         if (item.kind == ImportItemKind.FOLDER) {
-            val files = Files.list(location).use { list -> list.toList() }
-            val manifest = files.firstOrNull { ImportPaths.isManifest(it.fileName.toString()) }?.let { read(it, limits.maxManifestBytes) }
-            val comic = files.firstOrNull { ImportPaths.isComicInfo(it.fileName.toString()) }?.let { read(it, limits.maxMetadataBytes) }
+            val files = listed(location)
+            val manifest = files.firstOrNull { ImportPaths.isManifest(it.second) }?.let { read(it.first, limits.maxManifestBytes) }
+            val comic = files.firstOrNull { ImportPaths.isComicInfo(it.second) }?.let { read(it.first, limits.maxMetadataBytes) }
             return Metadata(manifest, comic?.let(::comicInfo))
         }
         return ZipFile(location.toFile()).use { zip ->
@@ -436,7 +462,7 @@ class LocalChapterImportFiles(
         sessionId: String,
         item: StagedImportItem,
     ): Path {
-        val segments = ImportPaths.upload(item.path) ?: throw FileFailure(ITEM_UNREADABLE)
+        val segments = ImportPaths.stored(item.path) ?: throw FileFailure(ITEM_UNREADABLE)
         val upload = upload(sessionId, create = false)
         var current = upload
         for (segment in segments) {
@@ -470,10 +496,11 @@ class LocalChapterImportFiles(
         return folder
     }
 
+    /** The path of [path] below [upload] as it was received; only called for entries [items] decoded. */
     private fun relative(
         upload: Path,
         path: Path,
-    ): String = upload.relativize(path).joinToString("/") { it.toString() }
+    ): String = upload.relativize(path).joinToString("/") { checkNotNull(ImportPaths.decode(it.toString())) }
 
     /** Refuses an existing path below [base] that is a link, a junction or not where it claims to be. */
     private fun rejectLinkedDirectory(

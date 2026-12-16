@@ -210,17 +210,17 @@ class FileRestoreWorkspace internal constructor(
     override fun stage(jobId: String): Pair<String, StagedImportItem>? {
         val found = scan()[jobId] ?: return null
         val sessionId = UUID.randomUUID().toString()
-        val upload = imports.uploadFolder(sessionId)
-        val target = upload.resolve(found.path.name)
+        // Placed through the import's own path encoding, so the item is listed under the output's name.
+        val name = found.path.name
         if (found.cbz) {
-            Files.copy(found.path, target, NOFOLLOW_LINKS)
+            Files.copy(found.path, imports.uploadPath(sessionId, name), NOFOLLOW_LINKS)
         } else {
-            Files.createDirectories(target)
+            Files.createDirectories(imports.uploadPath(sessionId, name))
             Files.list(found.path).use { files -> files.toList() }.forEach { file ->
                 if (Files.isRegularFile(file, NOFOLLOW_LINKS) &&
                     file.name != MANIFEST
                 ) {
-                    Files.copy(file, target.resolve(file.name), NOFOLLOW_LINKS)
+                    Files.copy(file, imports.uploadPath(sessionId, "$name/${file.name}"), NOFOLLOW_LINKS)
                 }
             }
         }

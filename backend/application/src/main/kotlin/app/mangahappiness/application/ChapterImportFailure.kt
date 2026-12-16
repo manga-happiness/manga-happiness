@@ -10,6 +10,7 @@ class ChapterImportFailure(
         const val SESSION_ACTIVE = "IMPORT_SESSION_ACTIVE"
         const val INVALID_STATE = "IMPORT_INVALID_STATE"
         const val INVALID_PATH = "IMPORT_INVALID_PATH"
+        const val NAME_TOO_LONG = "IMPORT_NAME_TOO_LONG"
         const val UNSUPPORTED_FILE = "IMPORT_UNSUPPORTED_FILE"
         const val FILE_TOO_LARGE = "IMPORT_FILE_TOO_LARGE"
         const val SESSION_TOO_LARGE = "IMPORT_SESSION_TOO_LARGE"

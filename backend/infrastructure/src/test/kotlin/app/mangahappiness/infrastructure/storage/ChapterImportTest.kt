@@ -782,6 +782,80 @@ class ChapterImportTest {
     }
 
     @Test
+    fun `file names are stored reversibly and listed exactly as they were sent`() {
+        val service = fixture.service()
+        val owner = fixture.user("curator")
+        val session = service.start(owner).session.id
+        val kept = "UHU_#1200 - Capítulo 200_ “A Carta”_1ca5u1.cbz"
+        val sent =
+            mapOf(
+                kept to kept,
+                "a<b>:c?.cbz" to "a%3Cb%3E%3Ac%3F.cbz",
+                "a:b.cbz" to "a%3Ab.cbz",
+                "a?b.cbz" to "a%3Fb.cbz",
+                "con.cbz" to "%63on.cbz",
+                "a\\b.cbz" to "a%5Cb.cbz",
+                "C:/x.cbz" to "C%3A/x.cbz",
+                " lead. /tail. .cbz" to " lead.%20/tail. .cbz",
+                "Cap\u202e1.cbz" to "Cap\u202e1.cbz",
+                "50%.cbz" to "50%25.cbz",
+                "Cap:1/1.png" to "Cap%3A1/1.png",
+                "Cap?1/1.png" to "Cap%3F1/1.png",
+            )
+        for (path in sent.keys) service.upload(owner, session, path, 1, ByteArrayInputStream(ByteArray(1)))
+        assertEquals(
+            sent.values.sorted(),
+            fixture.downloads
+                .resolve("staging/imports/$session/upload")
+                .tree()
+                .sorted(),
+        )
+        // Names that only the encoding tells apart never share a file, and the same path replaces its own.
+        assertNotNull(service.upload(owner, session, "a:b.cbz", 3, ByteArrayInputStream(ByteArray(3))).replacedBytes)
+        assertEquals(3, Files.size(fixture.downloads.resolve("staging/imports/$session/upload/a%3Ab.cbz")))
+        assertEquals(sent.size, service.session(owner, session).session.uploadedFiles)
+        // Items are listed, and read back, under the names that were sent.
+        val archives = sent.keys.filter { it.endsWith(".cbz") }
+        assertEquals(
+            (archives + listOf("Cap:1", "Cap?1")).sorted(),
+            service
+                .analyze(owner, session)
+                .items
+                .map { it.path }
+                .sorted(),
+        )
+    }
+
+    @Test
+    fun `a name the server cannot store is refused as too long`() {
+        val service = fixture.service()
+        val owner = fixture.user("curator")
+        val session = service.start(owner).session.id
+
+        fun send(path: String) = service.upload(owner, session, path, 1, ByteArrayInputStream(ByteArray(1)))
+        send("a".repeat(251) + ".cbz")
+        for (long in listOf("Capítulo ".repeat(40) + "1.cbz", ":".repeat(90) + ".cbz", "${"p".repeat(256)}/1.png")) {
+            val failure = assertThrows<ChapterImportFailure> { send(long) }
+            assertEquals(ChapterImportFailure.NAME_TOO_LONG, failure.code, long)
+            assertEquals(255L, failure.limit)
+        }
+    }
+
+    @Test
+    fun `the name encoding is reversible and decodes only what it writes`() {
+        for (name in listOf("plain.cbz", "a:b?c*.cbz", "tail.", "space ", "con", "COM1.zip", "50%", "“quotes”", "\u0001ctl", "%41")) {
+            val encoded = ImportPaths.encode(name)
+            assertEquals(name, ImportPaths.decode(encoded), encoded)
+        }
+        assertEquals("tail%2E", ImportPaths.encode("tail."))
+        assertEquals("%2541", ImportPaths.encode("%41"))
+        assertEquals("%63on.cbz", ImportPaths.encode("con.cbz"))
+        for (foreign in listOf("50%", "a%3ab", "%41", "%2Ea", "%C3", "a%2", "%E2%80")) {
+            assertNull(ImportPaths.decode(foreign), foreign)
+        }
+    }
+
+    @Test
     fun `uploads are limited per file, per session and in count, and unsafe paths are refused`() {
         val limited =
             ChapterImportFixture(
@@ -803,7 +877,7 @@ class ChapterImportTest {
         }
         assertEquals(ChapterImportFailure.FILE_TOO_LARGE, failure("a.cbz", 101).code)
         assertEquals(100L, failure("a.cbz", 101, declared = false).limit)
-        for (unsafe in listOf("../a.cbz", "/a.cbz", "a/../b.cbz", "C:/a.cbz", "a\\b.cbz", "a/./b.cbz", "con.cbz", "a<b.cbz", "loose.png")) {
+        for (unsafe in listOf("../a.cbz", "/a.cbz", "a/../b.cbz", "a/./b.cbz", "a//b.cbz", "a/", "loose.png")) {
             assertEquals(ChapterImportFailure.INVALID_PATH, failure(unsafe, 1).code, unsafe)
         }
         assertEquals(ChapterImportFailure.UNSUPPORTED_FILE, failure("a/notes.txt", 1).code)
