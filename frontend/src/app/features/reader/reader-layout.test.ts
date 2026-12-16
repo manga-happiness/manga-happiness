@@ -114,8 +114,15 @@ describe('webtoon detection', () => {
     expect(detect(pages([]))).toBe(false);
   });
 
-  it('waits for the whole sample, taking the first measured pages after the first when the reader opens later', () => {
-    expect(detect(pages([cover, slice, slice, null, null]))).toBe(false);
+  it('decides with the pages measured so far, so the page after the cover is enough', () => {
+    expect(detect(pages([{ width: 512, height: 1164 }, { width: 1080, height: 2451 }, null, null, null]))).toBe(true);
+    expect(detect(pages([cover, slice, slice, null, null]))).toBe(true);
+    expect(detect(pages([cover, short, null, null, null]))).toBe(false);
+    expect(detect(pages([{ width: 800, height: 6000 }, null, null, null]))).toBe(false);
+  });
+
+  it('takes the first measured pages after the first when the reader opens later', () => {
+    expect(detect(pages([null, null, null, null, slice, null, null]))).toBe(true);
     expect(detect(pages([null, null, null, null, slice, slice, slice]))).toBe(true);
     expect(detect(pages([null, short, short, null, slice, slice, slice]))).toBe(false);
   });
@@ -125,6 +132,6 @@ describe('webtoon detection', () => {
 
     expect(detect(pages([cover, half, half, half, half, half, half], [0, 1, 1, 2, 2, 3, 3]))).toBe(true);
     expect(detect(pages([cover, half, half, half, half, half, half]))).toBe(false);
-    expect(detect(pages([cover, half, null, half, half, half, half], [0, 1, 1, 2, 2, 3, 3]))).toBe(false);
+    expect(detect(pages([cover, { width: 800, height: 1700 }, null], [0, 1, 1]))).toBe(false);
   });
 });

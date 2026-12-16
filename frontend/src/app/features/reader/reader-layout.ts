@@ -24,15 +24,14 @@ export function isWide(image: LayoutImage | undefined): boolean {
 
 /** Median height over width of the sampled original pages from which a chapter reads as a continuous strip. */
 const WEBTOON_RATIO = 2;
-/** Original pages after the first that decide the mode. */
+/** Most original pages after the first that decide the mode. */
 const WEBTOON_SAMPLE = 3;
 
 /**
- * Whether a chapter looks like a continuous strip: the median height over width of three original
- * pages reaches 2, which no printed manga format does. The first page is often a cover and never
- * counts, unless it is the only one. The sample is the first three measured pages after it (pages
- * 2 to 4 once known, or both pages after the first of a three-page chapter), and nothing is decided
- * before the whole sample is measured.
+ * Whether a chapter looks like a continuous strip: the median height over width of up to three
+ * original pages reaches 2, which no printed manga format does. The first page is often a cover and
+ * never counts, unless it is the only one. The sample is the first three measured pages after it
+ * (pages 2 to 4 once known), and the pages measured so far decide: one measured page is enough.
  */
 export function looksLikeWebtoon(
   images: ReadonlyArray<Pick<ReaderImage, 'index' | 'sourcePage'>>,
@@ -57,14 +56,13 @@ export function looksLikeWebtoon(
 
   const ordered = [...pages.values()];
   const candidates = ordered.length > 1 ? ordered.slice(1) : ordered;
-  const wanted = Math.min(WEBTOON_SAMPLE, candidates.length);
   const ratios = candidates
     .filter((page) => page.complete)
-    .slice(0, wanted)
+    .slice(0, WEBTOON_SAMPLE)
     .map((page) => page.ratio)
     .sort((a, b) => a - b);
 
-  if (ratios.length === 0 || ratios.length < wanted) {
+  if (ratios.length === 0) {
     return false;
   }
 
