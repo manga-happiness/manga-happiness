@@ -593,7 +593,8 @@ Library, chapters and reading:
 - The chapter import is the only creator of local chapters: entries of a work's list for a
   chapter its source does not list, created with their imported downloaded chapter in one
   transaction, when no listed chapter has the item's number (the review fills one in with the
-  recognized number and name; the user may change it). A local chapter is never available
+  recognized number and a name: an archive's `ComicInfo.xml` `Title`, else the chapter name read
+  from the item; the user may change both). A local chapter is never available
   at the source, its reference is never sent to the runner (refreshes, downloads, readahead,
   online reading, upstream identity), it takes no part in the predicted release date, the
   automatic removal never deletes its download and deleting that download removes it. The

@@ -194,12 +194,16 @@ class ChapterImportTest {
         work
         val service = fixture.service()
         val owner = fixture.user("curator")
-        val view = reviewed(service, owner, "Solo Leveling - Cap. 120.cbz" to zip(listOf("1.png" to png(20, 20))))
+        val comicInfo = "<ComicInfo><Number>120</Number><Title>A Carta de Lily</Title></ComicInfo>".toByteArray()
+        val view =
+            reviewed(service, owner, "Solo Leveling - Cap. 120.cbz" to zip(listOf("ComicInfo.xml" to comicInfo, "1.png" to png(20, 20))))
         val item = view.items.single()
         assertNull(item.assignment)
         service.assign(owner, view.session.id, listOf(item.id), work.libraryId)
         val assigned = service.session(owner, view.session.id).items.single()
         assertEquals("120", assigned.assignment?.local?.number)
+        // A CBZ is named by its ComicInfo title, never by its file name.
+        assertEquals("A Carta de Lily", assigned.assignment?.local?.name)
 
         service.confirm(owner, view.session.id, replace = false)
         val result =

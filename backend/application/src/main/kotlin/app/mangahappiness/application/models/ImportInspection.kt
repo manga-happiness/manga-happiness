@@ -5,7 +5,7 @@ import app.mangahappiness.domain.models.imports.ImportedChapterIdentity
 /**
  * What an item holds, read without decoding images: how many images it has, why it cannot be
  * imported (a typed reason), the identity of a platform manifest whose checksums match and the
- * `Series` and `Number` of a `ComicInfo.xml`.
+ * `Series`, `Number` and `Title` of a `ComicInfo.xml`.
  */
 data class ImportInspection(
     val imageCount: Int,
@@ -13,4 +13,5 @@ data class ImportInspection(
     val identity: ImportedChapterIdentity? = null,
     val comicSeries: String? = null,
     val comicNumber: String? = null,
+    val comicTitle: String? = null,
 )

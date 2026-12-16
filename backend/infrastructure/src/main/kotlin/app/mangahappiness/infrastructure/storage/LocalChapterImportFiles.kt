@@ -188,8 +188,9 @@ class LocalChapterImportFiles(
                 ImportInspection(
                     opened.images.size,
                     identity = metadata.manifest?.let { identity(it, opened.images) },
-                    comicSeries = metadata.comicInfo?.first,
-                    comicNumber = metadata.comicInfo?.second,
+                    comicSeries = metadata.comicInfo?.series,
+                    comicNumber = metadata.comicInfo?.number,
+                    comicTitle = metadata.comicInfo?.title,
                 )
             }
         } catch (failure: FileFailure) {
@@ -315,7 +316,14 @@ class LocalChapterImportFiles(
 
     private class Metadata(
         val manifest: ByteArray?,
-        val comicInfo: Pair<String?, String?>?,
+        val comicInfo: ComicFields?,
+    )
+
+    /** What the import reads from a `ComicInfo.xml`. */
+    private class ComicFields(
+        val series: String?,
+        val number: String?,
+        val title: String?,
     )
 
     /** The platform manifest and the `ComicInfo.xml` of an item, at its top level, read with bounded sizes. */
@@ -372,8 +380,8 @@ class LocalChapterImportFiles(
         return ImportedChapterIdentity(identity.sourceId, identity.mangaId, identity.chapterId, identity.number, identity.key)
     }
 
-    /** `Series` and `Number` of a `ComicInfo.xml`, parsed without DTDs or external entities. */
-    private fun comicInfo(bytes: ByteArray): Pair<String?, String?>? =
+    /** `Series`, `Number` and `Title` of a `ComicInfo.xml`, parsed without DTDs or external entities. */
+    private fun comicInfo(bytes: ByteArray): ComicFields? =
         runCatching {
             val factory =
                 DocumentBuilderFactory.newInstance().apply {
@@ -402,8 +410,8 @@ class LocalChapterImportFiles(
                 }
                 return null
             }
-            child("Series") to child("Number")
-        }.getOrNull()?.takeIf { it.first != null || it.second != null }
+            ComicFields(child("Series"), child("Number"), child("Title"))
+        }.getOrNull()?.takeIf { it.series != null || it.number != null || it.title != null }
 
     private fun read(
         file: Path,

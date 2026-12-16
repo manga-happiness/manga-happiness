@@ -39,7 +39,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Added
 
-- The chapter import can import a chapter the source no longer has into a **local chapter** of the work. When no chapter of the work matches, the review fills in a local chapter with the recognized number and name, which you can change or swap for a listed chapter. Local chapters are marked with an icon on the work page, are read only from their files and leave the work when their files are deleted. If the source later lists a chapter with the same number, both are merged and the imported files stay with it.
+- The chapter import can import a chapter the source no longer has into a **local chapter** of the work. When no chapter of the work matches, the review fills in a local chapter with the recognized number and a name (a CBZ's `ComicInfo.xml` title, otherwise the file name), which you can change or swap for a listed chapter. Local chapters are marked with an icon on the work page, are read only from their files and leave the work when their files are deleted. If the source later lists a chapter with the same number, both are merged and the imported files stay with it.
 - Server logs show source HTTP statuses, including redirects, with severity based on the status code.
 - Pause, resume, or stop all unfinished downloads from the Downloads page.
 - Administrators can request all available source updates from the installed sources page.

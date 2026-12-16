@@ -302,6 +302,8 @@ private data class ImportItemResponse(
     val identity: ImportIdentityResponse?,
     val comicSeries: String?,
     val comicNumber: String?,
+    /** The `Title` of the item's `ComicInfo.xml`. */
+    val comicTitle: String?,
     val folderTitle: String?,
     val chapterName: String,
     val number: String?,
@@ -363,6 +365,7 @@ private data class ImportSessionResponse(
             item.detection.identity?.let { ImportIdentityResponse(it.sourceId, it.mangaId, it.chapterId, it.number) },
             item.detection.comicSeries,
             item.detection.comicNumber,
+            item.detection.comicTitle,
             item.detection.folderTitle,
             item.detection.chapterName,
             view.numbers[item.id],

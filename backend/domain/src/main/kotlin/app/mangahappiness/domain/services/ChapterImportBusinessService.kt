@@ -234,14 +234,19 @@ object ChapterImportBusinessService {
 
     /**
      * The local chapter proposed for [item]: the canonical [number] recognized for it (null when none
-     * was) and the chapter name the analysis read, the item name otherwise.
+     * was) and its name: for an archive the `Title` of its `ComicInfo.xml`, otherwise (or without
+     * one) the chapter name the analysis read, the item name at last.
      */
     fun localDraft(
         item: ChapterImportItem,
         number: ChapterNumber?,
     ): LocalChapterDraft {
+        val title =
+            item.detection.comicTitle
+                ?.trim()
+                ?.takeIf { item.kind == ImportItemKind.ARCHIVE && it.isNotEmpty() }
         val name =
-            item.detection.chapterName
+            (title ?: item.detection.chapterName)
                 .trim()
                 .ifEmpty { itemName(item.path, item.kind) }
                 .ifBlank { number?.text ?: item.path }

@@ -106,6 +106,13 @@ export const IMPORT_TABLE_TEXTS: AssignmentTexts = {
   },
 };
 
+/** The name a new local chapter starts from: an archive's `ComicInfo.xml` title, else the chapter name read. */
+export function localName(item: ImportItem): string {
+  const title = item.kind === 'ARCHIVE' ? item.comicTitle?.trim() : '';
+
+  return title || item.chapterName || item.name;
+}
+
 /**
  * An import item as a row of the shared assignment table. [title] names a work by its library id;
  * [chapters] lists the chapters of the assigned work.
@@ -176,7 +183,7 @@ export function itemRow(
       assignment && item.chapter ? { id: item.chapter.id, name: item.chapter.name, previousVersion: item.chapter.previousVersion } : null,
     local: assignment?.local ?? null,
     // A chapter the source does not list can always become a local one, from what the analysis read.
-    localDraft: assignment ? (assignment.local ?? { number: item.number, name: item.chapterName || item.name }) : null,
+    localDraft: assignment ? (assignment.local ?? { number: item.number, name: localName(item) }) : null,
     chapterNotes,
     conflict: item.conflict,
     invalid: !!item.invalidReason,

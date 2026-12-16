@@ -75,6 +75,8 @@ export interface ImportItem {
   identity: { sourceId: string; mangaId: string; chapterId: string; number: string | null } | null;
   comicSeries: string | null;
   comicNumber: string | null;
+  /** The `Title` of the item's `ComicInfo.xml`, which names a local chapter of an archive. */
+  comicTitle?: string | null;
   folderTitle: string | null;
   chapterName: string;
   /** Canonical number recognized with the assigned or suggested work. */

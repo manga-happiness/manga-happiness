@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { ImportItem } from '../../../core/api/chapter-import.models.js';
 import { reasonKey } from '../data-access/import-texts.js';
 import { reportGroups } from '../import-report/import-report.js';
-import { IMPORT_TABLE_TEXTS, REVIEW_FILTERS, filtered, itemRow, itemStatus, summary } from './import-review.js';
+import { IMPORT_TABLE_TEXTS, REVIEW_FILTERS, filtered, itemRow, itemStatus, localName, summary } from './import-review.js';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const catalog = (language: string) => JSON.parse(read(`../../../../i18n/${language}.json`)) as Record<string, string>;
@@ -173,6 +173,12 @@ describe('import rows of the shared table', () => {
     expect(
       summary([item('d', { assignment: { libraryId: 'lib-1', chapterId: null, origin: 'USER', chapterChosen: false, local } })], {}),
     ).toEqual([{ title: 'lib-1', count: 1 }]);
+  });
+
+  it('names a new local chapter of an archive by its ComicInfo title, otherwise by the chapter name', () => {
+    expect(localName(item('e', { comicTitle: ' A Carta ', chapterName: 'file name' }))).toBe('A Carta');
+    expect(localName(item('f', { comicTitle: null, chapterName: 'file name' }))).toBe('file name');
+    expect(localName(item('g', { kind: 'FOLDER', comicTitle: 'A Carta', chapterName: 'Cap 7' }))).toBe('Cap 7');
   });
 
   it('keeps invalid items without a work or suggestion and with their reason', () => {

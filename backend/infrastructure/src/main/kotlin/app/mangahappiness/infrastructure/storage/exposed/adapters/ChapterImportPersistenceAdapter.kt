@@ -197,6 +197,7 @@ internal class ChapterImportPersistenceAdapter(
                     row[ChapterImportItemsTable.comicNumber],
                     row[ChapterImportItemsTable.folderTitle],
                     row[ChapterImportItemsTable.chapterName],
+                    row[ChapterImportItemsTable.comicTitle],
                 ),
             suggestedLibraryId = row[ChapterImportItemsTable.suggestedLibraryId],
             suggestionLayer = row[ChapterImportItemsTable.suggestionLayer]?.let(SuggestionLayer::valueOf),
@@ -245,6 +246,7 @@ private fun UpdateBuilder<*>.writeColumns(item: ChapterImportItem) {
     this[ChapterImportItemsTable.detectedChapterKey] = identity?.key
     this[ChapterImportItemsTable.comicSeries] = item.detection.comicSeries
     this[ChapterImportItemsTable.comicNumber] = item.detection.comicNumber
+    this[ChapterImportItemsTable.comicTitle] = item.detection.comicTitle
     this[ChapterImportItemsTable.folderTitle] = item.detection.folderTitle
     this[ChapterImportItemsTable.chapterName] = item.detection.chapterName
     this[ChapterImportItemsTable.suggestedLibraryId] = item.suggestedLibraryId

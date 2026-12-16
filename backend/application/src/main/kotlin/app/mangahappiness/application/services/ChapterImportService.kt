@@ -463,6 +463,7 @@ class ChapterImportService(
                 inspection.comicNumber,
                 mihon?.first,
                 mihon?.second ?: ChapterImportBusinessService.itemName(staged.path, staged.kind),
+                inspection.comicTitle,
             )
         val item =
             ChapterImportItem(

@@ -170,6 +170,12 @@ class ChapterImportRulesTest {
         assertEquals(LocalChapterDraft(null, "extras"), unnumbered.assignment?.local)
         assertTrue(ChapterImportBusinessService.conflicts(listOf(unnumbered, unnumbered.copy(id = "e"))).isEmpty())
 
+        // An archive's ComicInfo title names its local chapter; a folder keeps its own name.
+        val titled = item("t", "MANGA_#5 - file_5c45c1.cbz").let { it.copy(detection = it.detection.copy(comicTitle = " A Carta ")) }
+        assertEquals("A Carta", ChapterImportBusinessService.localDraft(titled, null).name)
+        val folder = item("f", "Obra/Cap 7", ImportItemKind.FOLDER).let { it.copy(detection = it.detection.copy(comicTitle = "A Carta")) }
+        assertEquals("Cap 7", ChapterImportBusinessService.localDraft(folder, null).name)
+
         val local =
             ChapterImportBusinessService.localChapter(
                 work,

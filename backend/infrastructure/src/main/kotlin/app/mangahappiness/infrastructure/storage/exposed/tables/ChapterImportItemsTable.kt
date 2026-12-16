@@ -37,6 +37,7 @@ internal object ChapterImportItemsTable : Table("chapter_import_items") {
     val localChapter = integer("local_chapter")
     val localNumber = text("local_number").nullable()
     val localName = text("local_name").nullable()
+    val comicTitle = text("comic_title").nullable()
 
     override val primaryKey = PrimaryKey(id)
 
