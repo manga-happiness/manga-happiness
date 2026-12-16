@@ -6,6 +6,7 @@ import app.mangahappiness.domain.models.catalog.Chapter
 import app.mangahappiness.domain.models.catalog.Manga
 import app.mangahappiness.domain.models.catalog.MangaDetails
 import app.mangahappiness.domain.models.source.SourceReference
+import app.mangahappiness.server.events.LibraryEvents
 import app.mangahappiness.server.testing.RunnerFixture
 import app.mangahappiness.server.testing.TestJson
 import app.mangahappiness.server.testing.TestServer
@@ -52,6 +53,16 @@ class WorkNsfwScenariosApiTest {
     }
 
     private fun HttpResponse<String>.tree() = TestJson.readTree(body())
+
+    /**
+     * Whether the library revision passes [before] within a few seconds: the hook that advances it
+     * runs once the response was sent, so the client may read the answer just before it.
+     */
+    private fun LibraryEvents.advancedPast(before: Long): Boolean {
+        val deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+        while (revision() <= before && System.nanoTime() < deadline) Thread.sleep(10)
+        return revision() > before
+    }
 
     private fun HttpResponse<String>.titles(): List<String> = tree().path("items").map { it.path("title").asString() }
 
@@ -206,7 +217,7 @@ class WorkNsfwScenariosApiTest {
                 val edited = app.call("/library/entries/$adult/nsfw", admin, "PUT", body)
                 assertEquals(200, edited.statusCode(), edited.body())
                 assertFalse(edited.tree().path("nsfw").asBoolean())
-                assertTrue(events.revision() > before)
+                assertTrue(events.advancedPast(before))
                 val stale = app.call("/library/entries/$adult/nsfw", admin, "PUT", body)
                 assertEquals(409, stale.statusCode(), stale.body())
                 assertEquals("STALE_WORK_NSFW", stale.tree().path("code").asString())
@@ -272,7 +283,7 @@ class WorkNsfwScenariosApiTest {
                 val disabled = app.call("/settings/work-nsfw/disable-all", admin, "POST", "{}")
                 assertEquals(200, disabled.statusCode(), disabled.body())
                 assertEquals(1, disabled.tree().path("changed").asInt())
-                assertTrue(events.revision() > revision)
+                assertTrue(events.advancedPast(revision))
                 assertEquals(
                     3,
                     app
