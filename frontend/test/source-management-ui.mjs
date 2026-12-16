@@ -732,24 +732,25 @@ try {
   assert.ok((await api('/source-catalog')).length > 0);
   assert.ok((await api('/source-repositories')).find((entry) => entry.id === repository.id).errorCode);
   await publish('1.1.0');
-  const refreshedOnOpen = page.waitForResponse((response) => {
-    const request = response.request();
-
-    return (
-      new URL(response.url()).pathname === '/api/library/entries/' + id + '/details' &&
-      request.method() === 'POST' &&
-      request.postDataJSON().ifChaptersStale === true
-    );
+  // A work that is not due is opened without querying its source, even after the source changed;
+  // the work page refresh reads it again with the installed revision.
+  assert.equal((await api('/library/resolve?source=test.package&id=' + id)).chaptersNeedRefresh, false);
+  const refreshed = await api('/library/entries/' + id + '/details', 'POST', {
+    expectedBindingRevision: saved.manga.bindingRevision,
+    part: 'ALL',
   });
+  let revalidatedOnOpen = false;
+  const watchOpen = (response) => {
+    if (new URL(response.url()).pathname === '/api/library/entries/' + id + '/details' && response.request().method() === 'POST') {
+      revalidatedOnOpen = true;
+    }
+  };
 
+  page.on('response', watchOpen);
   await page.goto(base + canonical);
-  const refreshResponse = await refreshedOnOpen;
-
-  assert.equal(refreshResponse.status(), 200);
-  const refreshed = await refreshResponse.json();
-
   await page.getByRole('heading', { name: refreshed.manga.title, exact: true }).waitFor();
-  await page.getByText(pt['catalog.refreshingChapters'], { exact: true }).waitFor({ state: 'hidden' });
+  page.off('response', watchOpen);
+  assert.equal(revalidatedOnOpen, false);
   assert.equal((await api('/library/resolve?source=test.package&id=' + id)).chaptersNeedRefresh, false);
   const unfinished = await submitPaused({
     sourceId: 'test.package',
