@@ -22,33 +22,49 @@ export function isWide(image: LayoutImage | undefined): boolean {
   return !!image?.width && !!image.height && image.width > image.height;
 }
 
-/** A page at least 2.5 times as tall as it is wide suggests a continuous strip. */
-export function hasWebtoonPage(
+/** Median height over width of the original pages from which a chapter reads as a continuous strip. */
+const WEBTOON_RATIO = 2;
+/** Original pages measured before deciding, or every page of a shorter chapter. */
+const WEBTOON_SAMPLE = 3;
+
+/**
+ * Whether a chapter looks like a continuous strip: the median height over width of its measured
+ * original pages reaches 2, which no printed manga format does. One tall page alone (credits, an
+ * announcement) never decides, and nothing is decided before three original pages are measured.
+ */
+export function looksLikeWebtoon(
   images: ReadonlyArray<Pick<ReaderImage, 'index' | 'sourcePage'>>,
   sizes: readonly (LayoutImage | null)[],
 ): boolean {
-  let sourcePage: number | undefined;
-  let ratio = 0;
+  const pages = new Map<number, { ratio: number; complete: boolean }>();
 
   for (const image of images) {
-    if (image.sourcePage !== sourcePage) {
-      sourcePage = image.sourcePage;
-      ratio = 0;
-    }
-
+    const page = pages.get(image.sourcePage) ?? { ratio: 0, complete: true };
     // Parts of one original page are displayed at the same width in the strip.
     const size = sizes[image.index];
 
     if (size?.width && size.height) {
-      ratio += size.height / size.width;
-
-      if (ratio >= 2.5) {
-        return true;
-      }
+      page.ratio += size.height / size.width;
+    } else {
+      page.complete = false;
     }
+
+    pages.set(image.sourcePage, page);
   }
 
-  return false;
+  const ratios = [...pages.values()]
+    .filter((page) => page.complete)
+    .map((page) => page.ratio)
+    .sort((a, b) => a - b);
+
+  if (ratios.length === 0 || ratios.length < Math.min(WEBTOON_SAMPLE, pages.size)) {
+    return false;
+  }
+
+  const middle = Math.floor(ratios.length / 2);
+  const median = ratios.length % 2 === 1 ? ratios[middle]! : (ratios[middle - 1]! + ratios[middle]!) / 2;
+
+  return median >= WEBTOON_RATIO;
 }
 
 /**

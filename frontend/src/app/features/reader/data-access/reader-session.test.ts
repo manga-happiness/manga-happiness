@@ -92,9 +92,16 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 describe('reader session', () => {
   it('opens a downloaded webtoon in vertical mode even when its tall page was split', async () => {
     const downloaded = chapter('d', 'downloaded');
+    // Pages 1 and 2 were split in two parts; each part alone looks like a manga page.
+    const parts = [
+      { sourcePage: 0, part: 1, width: 800, height: 1200 },
+      { sourcePage: 0, part: 2, width: 800, height: 800 },
+      { sourcePage: 1, part: 1, width: 800, height: 1200 },
+      { sourcePage: 1, part: 2, width: 800, height: 800 },
+      { sourcePage: 2, part: 1, width: 800, height: 1600 },
+    ];
 
-    downloaded.images[0] = { ...downloaded.images[0]!, width: 800, height: 1200 };
-    downloaded.images[1] = { ...downloaded.images[1]!, sourcePage: 0, part: 2, width: 800, height: 800 };
+    downloaded.images = downloaded.images.map((image, index) => ({ ...image, ...parts[index]! }));
     const { session, injector } = harness({ chapter: vi.fn(async () => downloaded) });
 
     try {
@@ -111,10 +118,15 @@ describe('reader session', () => {
 
     try {
       await session.open(identity('1'), 2);
-      session.measure(2, 800, 1200);
-      session.measure(3, 800, 1200);
+      session.measure(2, 1080, 2463);
+      session.measure(3, 1080, 2463);
       expect(session.mode()).toBe('paged');
-      session.measure(4, 800, 2500);
+      session.measure(4, 1080, 1200);
+      expect(session.mode()).toBe('vertical');
+
+      // Short slices measured later lower the median, but the chapter stays a strip.
+      session.measure(0, 1080, 1000);
+      session.measure(1, 1080, 1000);
       expect(session.mode()).toBe('vertical');
 
       await session.open(identity('2'));
@@ -141,6 +153,8 @@ describe('reader session', () => {
       await opened;
 
       session.measure(0, 800, 2500);
+      session.measure(1, 800, 2500);
+      session.measure(2, 800, 2500);
       expect(session.mode()).toBe('paged');
       expect(customize).not.toHaveBeenCalled();
 

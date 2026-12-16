@@ -4,7 +4,7 @@ import { errorMessage } from '../../../core/api/api-errors.js';
 import { ReaderApi } from '../../../core/api/reader-api.js';
 import { ReaderPreferencesApi } from '../../../core/api/reader-preferences-api.js';
 import { DEFAULT_READER_OPTIONS } from '../../../core/api/reader.models.js';
-import { hasWebtoonPage } from '../reader-layout.js';
+import { looksLikeWebtoon } from '../reader-layout.js';
 import { resumeIndex } from '../reading-position.js';
 import { NAVIGATION_PROTOCOL, effectiveOnlineConcurrency } from './online-concurrency.js';
 import type {
@@ -40,6 +40,7 @@ export class ReaderSession {
   private readonly reasonState = signal<string | null>(null);
   private readonly verificationState = signal<ReaderVerification | null>(null);
   private readonly optionsState = signal<ReaderOptions>(DEFAULT_READER_OPTIONS);
+  /** Set once this visit's pages, or a previous chapter of the work, looked like a strip; it never reverts within the work. */
   private readonly detectedWebtoon = signal(false);
   private readonly customizedState = signal(false);
   private readonly preferencesSavingState = signal(false);
@@ -77,7 +78,7 @@ export class ReaderSession {
       return mode;
     }
 
-    return this.detectedWebtoon() || hasWebtoonPage(this.chapter()?.images ?? [], this.sizes()) ? 'vertical' : 'paged';
+    return this.detectedWebtoon() || this.looksLikeWebtoon() ? 'vertical' : 'paged';
   });
   /** Address of each image ready to show. */
   readonly sources = this.sourcesState.asReadonly();
@@ -192,6 +193,7 @@ export class ReaderSession {
 
     if (width > 0 && height > 0 && (known?.width !== width || known.height !== height)) {
       this.sizesState.update((sizes) => new Map(sizes).set(index, { width, height }));
+      this.detectWebtoon();
     }
 
     if (width > 0 && height > 0 && !this.loadedState().has(index)) {
@@ -328,6 +330,17 @@ export class ReaderSession {
     return visitId;
   }
 
+  private looksLikeWebtoon(): boolean {
+    return looksLikeWebtoon(this.chapterState()?.images ?? [], this.sizes());
+  }
+
+  /** Keeps a detected strip: more measured pages never turn the chapter back into pages. */
+  private detectWebtoon() {
+    if (!this.detectedWebtoon() && this.looksLikeWebtoon()) {
+      this.detectedWebtoon.set(true);
+    }
+  }
+
   private accept(value: ReaderOptions & { customized: boolean }) {
     const options = {
       mode: value.mode,
@@ -386,6 +399,7 @@ export class ReaderSession {
       }
 
       this.chapterState.set(chapter);
+      this.detectWebtoon();
       this.verificationState.set(null);
       this.statusState.set('ready');
 

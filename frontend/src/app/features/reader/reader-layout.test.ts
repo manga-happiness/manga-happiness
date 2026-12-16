@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_READER_OPTIONS } from '../../core/api/reader.models.js';
 import type { ReaderDisplayMode, ReaderOptions } from '../../core/api/reader.models.js';
-import { displayOrder, layout, screenOf, sideMovesForward } from './reader-layout.js';
+import { displayOrder, layout, looksLikeWebtoon, screenOf, sideMovesForward } from './reader-layout.js';
 import type { LayoutImage } from './reader-layout.js';
 
 const portrait = (count: number): LayoutImage[] => Array.from({ length: count }, () => ({ width: 800, height: 1200 }));
@@ -72,5 +72,55 @@ describe('reader layout', () => {
     expect(sideMovesForward('left', 'ltr')).toBe(false);
     expect(sideMovesForward('left', 'rtl')).toBe(true);
     expect(sideMovesForward('right', 'rtl')).toBe(false);
+  });
+});
+
+describe('webtoon detection', () => {
+  const pages = (sizes: readonly (LayoutImage | null)[], sourcePages = sizes.map((_, index) => index)) => ({
+    images: sourcePages.map((sourcePage, index) => ({ index, sourcePage })),
+    sizes,
+  });
+  const detect = ({ images, sizes }: ReturnType<typeof pages>) => looksLikeWebtoon(images, sizes);
+  const slice = { width: 1080, height: 2463 };
+  const manga = { width: 1200, height: 1700 };
+
+  it('reads slices twice as tall as they are wide as a strip, and manga pages as pages', () => {
+    expect(detect(pages([slice, slice, slice]))).toBe(true);
+    expect(detect(pages([manga, manga, manga]))).toBe(false);
+    expect(
+      detect(
+        pages([
+          { width: 800, height: 1600 },
+          { width: 800, height: 1600 },
+          { width: 800, height: 1600 },
+        ]),
+      ),
+    ).toBe(true);
+  });
+
+  it('never lets one tall page decide a manga chapter', () => {
+    expect(detect(pages([...Array.from({ length: 19 }, () => manga), { width: 800, height: 2400 }]))).toBe(false);
+  });
+
+  it('decides by the median, so a short last slice does not matter', () => {
+    expect(detect(pages([slice, slice, { width: 1080, height: 400 }]))).toBe(true);
+    expect(detect(pages([slice, { width: 1080, height: 1300 }, slice, { width: 1080, height: 1300 }]))).toBe(false);
+    expect(detect(pages([slice, { width: 1080, height: 3000 }, slice, { width: 1080, height: 1300 }]))).toBe(true);
+  });
+
+  it('waits for three measured pages, or every page of a shorter chapter', () => {
+    expect(detect(pages([slice, slice, null, null]))).toBe(false);
+    expect(detect(pages([slice, null, slice, slice]))).toBe(true);
+    expect(detect(pages([slice, slice]))).toBe(true);
+    expect(detect(pages([slice]))).toBe(true);
+    expect(detect(pages([]))).toBe(false);
+  });
+
+  it('adds the parts of a split page and ignores a page while one of its parts is unknown', () => {
+    const half = { width: 800, height: 1000 };
+
+    expect(detect(pages([half, half, half, half, half, half], [0, 0, 1, 1, 2, 2]))).toBe(true);
+    expect(detect(pages([half, half, half, half, half, half]))).toBe(false);
+    expect(detect(pages([half, null, half, half, half, half], [0, 0, 1, 1, 2, 2]))).toBe(false);
   });
 });
