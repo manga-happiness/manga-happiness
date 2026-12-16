@@ -14,7 +14,9 @@ export class UiDate implements PipeTransform {
       return '';
     }
 
-    const date = new Date(value);
+    // A calendar day (`YYYY-MM-DD`) is the same day in every time zone.
+    const day = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
+    const date = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : new Date(value);
 
     if (Number.isNaN(date.valueOf())) {
       return String(value);

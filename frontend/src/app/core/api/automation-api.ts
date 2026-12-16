@@ -1,9 +1,11 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type {
+  AutomaticCheckSettings,
   AutomaticDownloads,
   AutomaticRemoval,
   ChapterChecks,
+  CheckItemsPage,
   CheckMode,
   CheckRun,
   ChapterMaintenanceOverview,
@@ -28,8 +30,15 @@ export class AutomationApi {
     return request(this.http.get<ChapterChecks>('api/automation/checks'), signal);
   }
 
-  saveCheckInterval(intervalHours: number | null) {
-    return request(this.http.put<ChapterChecks>('api/automation/checks/settings', { intervalHours }));
+  saveCheckSettings(value: AutomaticCheckSettings) {
+    return request(this.http.put<ChapterChecks>('api/automation/checks/settings', value));
+  }
+
+  /** A page of the works of a chapter check, in check order, after the page [cursor] names. */
+  checkItems(runId: string, cursor: string | null, signal?: AbortSignal) {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+
+    return request(this.http.get<CheckItemsPage>(`api/automation/checks/runs/${segment(runId)}/items${query}`), signal);
   }
 
   saveCheckRule(rule: CategoryRule) {

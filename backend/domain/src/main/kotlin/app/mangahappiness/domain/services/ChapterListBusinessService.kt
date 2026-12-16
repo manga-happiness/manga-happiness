@@ -7,8 +7,8 @@
  * Modified for Manga Happiness: chapters that disappear are kept as unavailable instead of being
  * deleted, chapters are identified by their opaque source ID instead of their URL, reposts are
  * paired one to one by canonical number in source order, the replaced chapter keeps a link to
- * its replacement and both share the platform chapter key. Read state follows that key; there are
- * no bookmarks.
+ * its replacement and both share the platform chapter key and release date. Read state follows that
+ * key; there are no bookmarks.
  */
 package app.mangahappiness.domain.services
 
@@ -16,6 +16,8 @@ import app.mangahappiness.domain.models.catalog.Chapter
 import app.mangahappiness.domain.models.catalog.ChapterNumber
 import app.mangahappiness.domain.models.library.ChapterListMerge
 import app.mangahappiness.domain.models.library.LibraryChapter
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.UUID
 
 /** Compares a work's durable chapter list with a new list from its source. */
@@ -29,6 +31,10 @@ object ChapterListBusinessService {
      * replaced and a new chapter draws one from [newKey]. A replaced version listed again while a
      * later version of its chain is still listed becomes a chapter of its own with a new key; what
      * was recorded under the old key stays with the chain.
+     *
+     * Release dates: a chapter already listed keeps its date, a repost takes the date of the chapter
+     * it replaced and a new chapter takes the date its source informed, else the day of [now], both
+     * in [zone].
      */
     fun merge(
         previous: List<LibraryChapter>,
@@ -37,6 +43,7 @@ object ChapterListBusinessService {
         now: Long,
         baseline: Boolean = false,
         newKey: () -> String = ::randomKey,
+        zone: ZoneId = ZoneOffset.UTC,
     ): ChapterListMerge {
         val prior = withKeys(previous, newKey)
         val known = prior.associateBy { it.id }
@@ -66,6 +73,10 @@ object ChapterListBusinessService {
                             replaced != null -> replaced.key
                             else -> newKey()
                         },
+                    releaseDate =
+                        before?.let { ChapterReleaseBusinessService.of(it, zone) }
+                            ?: replaced?.let { ChapterReleaseBusinessService.of(it, zone) }
+                            ?: ChapterReleaseBusinessService.releaseDate(chapter.uploadedAt, now, zone),
                 )
             }
         val kept =
@@ -75,6 +86,7 @@ object ChapterListBusinessService {
                     old.copy(
                         availableAtSource = false,
                         supersededBy = reposts[old.id] ?: old.supersededBy,
+                        releaseDate = ChapterReleaseBusinessService.of(old, zone),
                     )
                 }
         val discovered = if (baseline) emptyList() else appeared.filter { it.reference.id !in replacedBy }

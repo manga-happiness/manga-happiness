@@ -40,6 +40,7 @@ import org.jetbrains.exposed.v1.core.not
 import org.jetbrains.exposed.v1.core.notExists
 import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.select
+import java.time.LocalDate
 
 internal class ChapterUpdatePersistenceAdapter(
     private val db: BusinessDatabase,
@@ -58,8 +59,8 @@ internal class ChapterUpdatePersistenceAdapter(
 
     override fun upcomingReleases(
         owner: String,
-        from: Long,
-        until: Long,
+        from: LocalDate,
+        until: LocalDate,
         hideNsfw: Boolean,
     ): List<UpcomingRelease> =
         db.read {
@@ -67,12 +68,13 @@ internal class ChapterUpdatePersistenceAdapter(
                 .join(links, JoinType.INNER, users.id, links.userId)
                 .join(works, JoinType.INNER, links.libraryId, works.libraryId)
                 .join(SourceInstallationsTable, JoinType.LEFT, works.sourceId, SourceInstallationsTable.sourceId)
-                .select(works.libraryId, works.sourceId, works.snapshotJson, works.nextCheckAt)
+                .select(works.libraryId, works.sourceId, works.snapshotJson, works.predictedReleaseDate)
                 .where {
                     (users.publicId eq owner) and works.sourceId.isNotNull() and works.mangaId.isNotNull() and
-                        (works.removalPending eq false) and (works.nextCheckAt greaterEq from) and (works.nextCheckAt less until) and
+                        (works.removalPending eq false) and (works.predictedReleaseDate greaterEq from.toString()) and
+                        (works.predictedReleaseDate less until.toString()) and
                         (if (hideNsfw) effectiveWorkNsfw eq booleanLiteral(false) else Op.TRUE)
-                }.orderBy(works.nextCheckAt to SortOrder.ASC, works.libraryId to SortOrder.ASC)
+                }.orderBy(works.predictedReleaseDate to SortOrder.ASC, works.libraryId to SortOrder.ASC)
                 .mapNotNull { row ->
                     val manga = CatalogJson.details(row[works.snapshotJson]).manga
                     if (manga.status == "ongoing") {
@@ -80,7 +82,7 @@ internal class ChapterUpdatePersistenceAdapter(
                             row[works.libraryId],
                             checkNotNull(row[works.sourceId]),
                             manga.title,
-                            checkNotNull(row[works.nextCheckAt]),
+                            LocalDate.parse(checkNotNull(row[works.predictedReleaseDate])),
                         )
                     } else {
                         null

@@ -432,6 +432,22 @@
     }
   },
   {
+    "call": "anonymous GET /api/automation/checks/runs/{runId}/items unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "anonymous GET /api/automation/default-categories unknown",
     "status": 401,
     "headers": {
@@ -5221,6 +5237,22 @@
     }
   },
   {
+    "call": "reader GET /api/automation/checks/runs/{runId}/items unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "reader GET /api/automation/default-categories unknown",
     "status": 403,
     "headers": {
@@ -7969,14 +8001,36 @@
       "cache-control": "no-store"
     },
     "body": {
-      "intervalHours": 24,
+      "cron": "0 */12 * * *",
+      "enabled": true,
       "latest": null,
-      "nextScheduledAt": "<epoch-millis>",
+      "nextFires": ["<epoch-millis>", "<epoch-millis>", "<epoch-millis>"],
       "rule": {
         "exclude": [],
         "include": []
       },
-      "running": null
+      "running": null,
+      "skipCancelled": true,
+      "skipCompleted": true,
+      "skipHiatus": true,
+      "skipNotStarted": true,
+      "skipUnread": true
+    }
+  },
+  {
+    "call": "admin GET /api/automation/checks/runs/{runId}/items seeded",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "CHECK_RUN_NOT_FOUND",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
     }
   },
   {
@@ -8526,7 +8580,7 @@
       "fixedDays": null,
       "intervalDays": null,
       "mode": "AUTO",
-      "nextCheckAt": null
+      "predictedDate": null
     }
   },
   {
@@ -10510,6 +10564,22 @@
     ]
   },
   {
+    "call": "admin GET /api/automation/checks/runs/{runId}/items unknown",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "CHECK_RUN_NOT_FOUND",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "admin GET /api/backups/files/{id} unknown",
     "status": 404,
     "headers": {
@@ -10636,7 +10706,7 @@
       "fixedDays": null,
       "intervalDays": null,
       "mode": "AUTO",
-      "nextCheckAt": null
+      "predictedDate": null
     }
   },
   {
@@ -11479,9 +11549,16 @@
       "content-type": "application/json"
     },
     "body": {
+      "counts": {
+        "checked": 0,
+        "failed": 0,
+        "pending": 0,
+        "skipped": 0,
+        "total": 0,
+        "withNews": 0
+      },
       "finishedAt": null,
       "id": "<uuid>",
-      "items": [],
       "libraryId": null,
       "origin": "MANUAL",
       "startedAt": "<epoch-millis>",
@@ -12880,41 +12957,35 @@
       "cache-control": "no-store"
     },
     "body": {
-      "intervalHours": 24,
+      "cron": "0 */12 * * *",
+      "enabled": true,
       "latest": {
+        "counts": {
+          "checked": 0,
+          "failed": 0,
+          "pending": 0,
+          "skipped": 0,
+          "total": 0,
+          "withNews": 0
+        },
         "finishedAt": "<epoch-millis>",
         "id": "<uuid>",
-        "items": [
-          {
-            "at": "<epoch-millis>",
-            "discovered": 0,
-            "libraryId": "<library-id>",
-            "outcome": "FAILED",
-            "reason": "INVALID_REFERENCE",
-            "sourceId": "test.kotlin",
-            "title": "Empty"
-          },
-          {
-            "at": "<epoch-millis>",
-            "discovered": 0,
-            "libraryId": "<library-id>",
-            "outcome": "FAILED",
-            "reason": "INVALID_REFERENCE",
-            "sourceId": "test.kotlin",
-            "title": "Work"
-          }
-        ],
         "libraryId": null,
         "origin": "MANUAL",
         "startedAt": "<epoch-millis>",
         "state": "COMPLETED"
       },
-      "nextScheduledAt": "<epoch-millis>",
+      "nextFires": ["<epoch-millis>", "<epoch-millis>", "<epoch-millis>"],
       "rule": {
         "exclude": [],
         "include": []
       },
-      "running": null
+      "running": null,
+      "skipCancelled": true,
+      "skipCompleted": true,
+      "skipHiatus": true,
+      "skipNotStarted": true,
+      "skipUnread": true
     }
   },
   {
@@ -12925,41 +12996,35 @@
       "cache-control": "no-store"
     },
     "body": {
-      "intervalHours": null,
+      "cron": "0 */12 * * *",
+      "enabled": true,
       "latest": {
+        "counts": {
+          "checked": 0,
+          "failed": 0,
+          "pending": 0,
+          "skipped": 0,
+          "total": 0,
+          "withNews": 0
+        },
         "finishedAt": "<epoch-millis>",
         "id": "<uuid>",
-        "items": [
-          {
-            "at": "<epoch-millis>",
-            "discovered": 0,
-            "libraryId": "<library-id>",
-            "outcome": "FAILED",
-            "reason": "INVALID_REFERENCE",
-            "sourceId": "test.kotlin",
-            "title": "Empty"
-          },
-          {
-            "at": "<epoch-millis>",
-            "discovered": 0,
-            "libraryId": "<library-id>",
-            "outcome": "FAILED",
-            "reason": "INVALID_REFERENCE",
-            "sourceId": "test.kotlin",
-            "title": "Work"
-          }
-        ],
         "libraryId": null,
         "origin": "MANUAL",
         "startedAt": "<epoch-millis>",
         "state": "COMPLETED"
       },
-      "nextScheduledAt": null,
+      "nextFires": ["<epoch-millis>", "<epoch-millis>", "<epoch-millis>"],
       "rule": {
         "exclude": [],
         "include": []
       },
-      "running": null
+      "running": null,
+      "skipCancelled": true,
+      "skipCompleted": true,
+      "skipHiatus": true,
+      "skipNotStarted": true,
+      "skipUnread": true
     }
   },
   {

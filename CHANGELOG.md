@@ -22,6 +22,12 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Changed
 
+- Each library chapter keeps its release date and each work a predicted release date: its latest release plus the median gap between its 5 latest chapters, at least one day and with no maximum. The forecast moves with every new chapter, however it was found.
+- Scheduled chapter checks become **Automatic updates** on a cron expression, every 12 hours by default and at most once a minute. They check only works whose predicted date has arrived, filtered by categories and by options that skip works with unread chapters, works nobody started reading, and completed, cancelled or on-hiatus works. Existing intervals are converted to the matching expression.
+- Automatic updates no longer lose a run when the server restarts: missed times make one run and an interrupted run resumes with the works it had not checked.
+- **Check now** on the chapter updates page checks the same works an automatic run would. Opening a work queries its source only when the work is due and its chapter list is older than the cache TTL; the work page buttons still check it at any time.
+- The chapter updates page shows a summary of each run and lists its works, with covers and links, in a dialog.
+- The server log records when each chapter update run starts and ends, the outcome of each work it checks and every due work a filter left out, with the filter.
 - Chapter imports show two progress bars while they apply, with the works and chapters already imported out of the total and the work being imported now.
 - Downloads now shows unfinished jobs in scheduling order, followed by completed downloads with the most recent first.
 - My Library now sorts by latest chapter release by default and can also sort by title in either direction.

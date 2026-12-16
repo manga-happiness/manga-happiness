@@ -3,6 +3,7 @@ package app.mangahappiness.server.payloads
 import app.mangahappiness.domain.models.library.ChapterCheckRun
 import kotlinx.serialization.Serializable
 
+/** The summary of one chapter check; its works are listed page by page by their own route. */
 @Serializable
 data class CheckRunView(
     val id: String,
@@ -11,7 +12,7 @@ data class CheckRunView(
     val state: String,
     val startedAt: Long,
     val finishedAt: Long?,
-    val items: List<CheckItemView>,
+    val counts: CheckCountsView,
 ) {
     companion object {
         fun of(value: ChapterCheckRun) =
@@ -22,7 +23,14 @@ data class CheckRunView(
                 value.state.name,
                 value.startedAt,
                 value.finishedAt,
-                value.items.map { CheckItemView(it.libraryId, it.title, it.sourceId, it.outcome.name, it.reason, it.discovered, it.at) },
+                CheckCountsView(
+                    value.counts.total,
+                    value.counts.checked,
+                    value.counts.withNews,
+                    value.counts.failed,
+                    value.counts.skipped,
+                    value.counts.pending,
+                ),
             )
     }
 }

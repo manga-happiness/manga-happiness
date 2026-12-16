@@ -19,10 +19,8 @@
           @if (value.intervalDays !== null) {
             <span>{{ 'checks.workInterval' | translate: { days: value.intervalDays } }}</span>
           }
-          @if (value.nextCheckAt !== null) {
-            <span>{{ 'checks.workNext' | translate: { date: (value.nextCheckAt | uiDate: 'dateTime') } }}</span>
-          } @else {
-            <span>{{ 'checks.workDue' | translate }}</span>
+          @if (value.predictedDate !== null) {
+            <span>{{ 'checks.workNext' | translate: { date: (value.predictedDate | uiDate) } }}</span>
           }
         }
       </p>

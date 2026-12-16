@@ -1,0 +1,96 @@
+<p-dialog
+  [visible]="true"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [closeAriaLabel]="'checks.worksClose' | translate"
+  [header]="'checks.worksTitle' | translate"
+  [style]="{ width: 'min(40rem, 94vw)', height: 'min(40rem, 90dvh)' }"
+  [contentStyle]="{ display: 'flex', flexDirection: 'column', minHeight: '0' }"
+  (visibleChange)="$event || close()"
+>
+  <p class="muted m-0 shrink-0 pb-3 text-sm">
+    {{
+      'checks.counts'
+        | translate
+          : {
+              total: run().counts.total,
+              checked: run().counts.checked,
+              news: run().counts.withNews,
+              failed: run().counts.failed,
+              skipped: run().counts.skipped,
+            }
+    }}
+  </p>
+  <ul
+    class="works m-0 grid min-h-0 flex-1 list-none content-start gap-3 overflow-y-auto p-0"
+    tabindex="0"
+    [attr.aria-label]="'checks.worksList' | translate"
+    [attr.aria-busy]="works.loading()"
+    (scroll)="scrolled($event)"
+  >
+    @for (item of works.items(); track $index) {
+      <li class="flex items-center gap-3">
+        <span class="relative block aspect-[2/3] w-12 shrink-0 overflow-hidden rounded">
+          <app-manga-cover [url]="item.coverUrl" [title]="item.title" />
+        </span>
+        <div class="min-w-0 break-words">
+          <div>{{ item.title }}</div>
+          <div class="muted text-sm">
+            {{ availability.sourceName(item.sourceId) }} ·
+            @switch (item.outcome) {
+              @case ('CHECKED') {
+                {{ (item.discovered > 0 ? 'checks.itemNews' : 'checks.itemNoNews') | translate: { count: item.discovered } }}
+              }
+              @case ('FAILED') {
+                {{ 'checks.itemFailed' | translate: { reason: (reasonKey(item.reason ?? '') | translate) } }}
+              }
+              @case ('SKIPPED') {
+                {{ 'checks.itemSkipped' | translate: { reason: (reasonKey(item.reason ?? '') | translate) } }}
+              }
+              @default {
+                {{ (run().state === 'RUNNING' ? 'checks.itemPending' : 'checks.itemNotChecked') | translate }}
+              }
+            }
+          </div>
+          @if (item.inLibrary) {
+            <div class="flex flex-wrap gap-x-3 text-sm">
+              @if (item.url) {
+                <a class="inline-flex items-center gap-1 inline-link" [href]="item.url" target="_blank" rel="noopener noreferrer">
+                  <svg lucideExternalLink class="size-4 shrink-0" aria-hidden="true"></svg>
+                  {{ 'catalog.openExternal' | translate }}
+                </a>
+              }
+              <a class="inline-link" [routerLink]="route(item.librarySourceId ?? item.sourceId, item.libraryId)" (click)="close()">
+                {{ 'checks.openWork' | translate }}
+              </a>
+            </div>
+          }
+        </div>
+      </li>
+    } @empty {
+      @if (!works.loading() && !works.error()) {
+        <li class="muted">{{ 'checks.noWorks' | translate }}</li>
+      }
+    }
+  </ul>
+  @if (works.error()) {
+    <div class="notice error mt-3 shrink-0" role="alert">
+      {{ works.error() | translate }}
+      <button type="button" class="text-button ml-2" (click)="works.more()">{{ 'categories.retry' | translate }}</button>
+    </div>
+  }
+  @if (!works.done() && !works.error()) {
+    <div class="mt-3 flex shrink-0 justify-center">
+      <p-button
+        severity="secondary"
+        [outlined]="true"
+        [label]="'checks.worksMore' | translate"
+        [loading]="works.loading()"
+        (onClick)="works.more()"
+      >
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+    </div>
+  }
+</p-dialog>

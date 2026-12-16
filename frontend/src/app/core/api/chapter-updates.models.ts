@@ -5,7 +5,8 @@ export interface UpcomingRelease {
   sourceId: string;
   title: string;
   coverUrl: string | null;
-  nextCheckAt: number;
+  /** The calendar day (`YYYY-MM-DD`) its next chapter is expected. */
+  predictedDate: string;
 }
 
 export interface UpcomingReleaseCalendarPage {

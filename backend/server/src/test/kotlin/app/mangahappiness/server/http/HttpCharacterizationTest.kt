@@ -166,7 +166,7 @@ class HttpCharacterizationTest {
             rules.filter { it.method == "GET" && it.pattern !in VOLATILE_READS }.forEach { rule ->
                 val path =
                     fill(rule.pattern, known) +
-                        if (rule.pattern == "/api/me/updates/calendar") "?from=1&until=2" else ""
+                        if (rule.pattern == "/api/me/updates/calendar") "?from=2027-01-01&until=2027-01-02" else ""
                 val label = "${rule.pattern} seeded"
                 when (rule.authentication) {
                     RouteAuthentication.API_KEY -> record("key", "GET", path, null, key = key, label = label)

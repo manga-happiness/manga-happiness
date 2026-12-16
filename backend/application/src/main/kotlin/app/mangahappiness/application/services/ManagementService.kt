@@ -2,6 +2,7 @@ package app.mangahappiness.application.services
 
 import app.mangahappiness.application.QueueFailure
 import app.mangahappiness.application.SourceFailure
+import app.mangahappiness.application.models.ChapterCheckWork
 import app.mangahappiness.application.models.ChapterView
 import app.mangahappiness.application.models.CoverContent
 import app.mangahappiness.application.models.DetailsView
@@ -35,6 +36,7 @@ import app.mangahappiness.domain.models.download.JobOrigin
 import app.mangahappiness.domain.models.download.JobStatus
 import app.mangahappiness.domain.models.download.PageStatus
 import app.mangahappiness.domain.models.download.QueueSnapshot
+import app.mangahappiness.domain.models.library.ChapterCheckItem
 import app.mangahappiness.domain.models.library.ChapterVariants
 import app.mangahappiness.domain.models.library.LibraryEntry
 import app.mangahappiness.domain.models.progress.ChapterIdentity
@@ -144,6 +146,22 @@ class ManagementService(
     ): DetailsView = libraryView(sources.refreshLibraryEntry(id, expectedRevision, part, ifChaptersStale))
 
     fun migrationManga(value: Manga): MangaView = manga(value)
+
+    /** The works of a chapter check report with what their rows show while they are still in the library. */
+    fun checkWorks(items: List<ChapterCheckItem>): List<ChapterCheckWork> {
+        val entries = sources.libraryEntries(items.map { it.libraryId }.distinct())
+        val stored = covers?.stored(entries.keys).orEmpty()
+        return items.map { item ->
+            val entry = entries[item.libraryId] ?: return@map ChapterCheckWork(item)
+            ChapterCheckWork(
+                item,
+                inLibrary = true,
+                coverUrl = libraryCoverUrl(entry, stored[entry.libraryId]),
+                url = safeLink(entry.snapshot.details.manga.reference.url),
+                librarySourceId = entry.canonicalSourceId,
+            )
+        }
+    }
 
     /** Library cover address: versioned by content once stored, so a replaced cover never reuses a cached image. */
     fun libraryCoverUrl(

@@ -10,6 +10,7 @@ import app.mangahappiness.application.models.SourceIdentity
 import app.mangahappiness.application.models.SourceWorkState
 import app.mangahappiness.application.repositories.LibraryRepository
 import app.mangahappiness.application.stores.CatalogCacheSettingsStore
+import app.mangahappiness.application.stores.ChapterCheckStore
 import app.mangahappiness.application.stores.QueueStore
 import app.mangahappiness.application.stores.SettingsStore
 import app.mangahappiness.application.stores.SourceInstallationStore
@@ -36,6 +37,10 @@ import app.mangahappiness.domain.models.source.lifecycle.SourceOperationKind
 import app.mangahappiness.domain.models.source.session.Intervention
 import app.mangahappiness.domain.models.source.session.SourceSession
 import app.mangahappiness.domain.services.CatalogBusinessService
+import app.mangahappiness.domain.services.ChapterIntervalBusinessService
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 class SourceService(
     private val runtime: SourceRuntime,
@@ -48,6 +53,8 @@ class SourceService(
     private val installations: SourceInstallationStore? = null,
     private val covers: LibraryCoverService? = null,
     private val leases: RunnerLeases = RunnerLeases.NONE,
+    private val checks: ChapterCheckStore? = null,
+    private val zone: ZoneId = ZoneId.systemDefault(),
 ) : SelectionService {
     private val policyLock = Any()
 
@@ -141,7 +148,12 @@ class SourceService(
         return refreshed
     }
 
-    /** Tests the durable chapter list against the current policy and installation without calling the runner. */
+    /**
+     * What opening [entry] refreshes, tested against its forecast, the cache policy and the
+     * installation without calling the runner: nothing unless the work is due and its chapter list
+     * outlived the details TTL; then the whole work when the installed revision changed or its status
+     * is one the automatic updates skip (so the status is read again), else only its chapters.
+     */
     fun chapterRefreshPart(entry: LibraryEntry): CatalogPart? {
         val sourceId = entry.binding?.sourceId ?: return null
         val revision =
@@ -150,10 +162,18 @@ class SourceService(
                 if (installation.status != InstallationStatus.READY || store.barrier(sourceId) != null) return null
                 installation.revision
             }
-        if (entry.snapshot.details.sourceRevision != revision) return CatalogPart.ALL
-        val obtainedAt = entry.snapshot.chaptersObtainedAt ?: return CatalogPart.CHAPTERS
+        val automatic =
+            checks?.let { store ->
+                val today = LocalDate.ofInstant(Instant.ofEpochMilli(now()), zone)
+                if (!ChapterIntervalBusinessService.eligible(store.schedule(entry.libraryId), today)) return null
+                store.settings()
+            }
+        val obtainedAt = entry.snapshot.chaptersObtainedAt
         val ttlMillis = catalogCacheSettings().detailsTtlMinutes * 60_000
-        return CatalogPart.CHAPTERS.takeIf { now() - obtainedAt >= ttlMillis }
+        if (obtainedAt != null && now() - obtainedAt < ttlMillis) return null
+        if (entry.snapshot.details.sourceRevision != revision) return CatalogPart.ALL
+        if (automatic?.skipsStatus(entry.snapshot.details.manga.status) == true) return CatalogPart.ALL
+        return CatalogPart.CHAPTERS
     }
 
     fun libraryEntry(

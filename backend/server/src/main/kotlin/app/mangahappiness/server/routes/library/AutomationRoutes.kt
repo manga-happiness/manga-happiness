@@ -1,5 +1,6 @@
 package app.mangahappiness.server.routes.library
 
+import app.mangahappiness.application.AutomationFailure
 import app.mangahappiness.application.services.AutomaticDownloadService
 import app.mangahappiness.application.services.AutomaticRemovalService
 import app.mangahappiness.application.services.CategoryService
@@ -28,7 +29,9 @@ import app.mangahappiness.server.payloads.AutomaticRemovalView
 import app.mangahappiness.server.payloads.CategoryIds
 import app.mangahappiness.server.payloads.CategoryRuleView
 import app.mangahappiness.server.payloads.ChapterChecksView
+import app.mangahappiness.server.payloads.CheckItemView
 import app.mangahappiness.server.payloads.CheckRunView
+import app.mangahappiness.server.payloads.CheckSettingsBody
 import app.mangahappiness.server.payloads.ReadaheadView
 import app.mangahappiness.server.payloads.RemovalUserView
 import io.ktor.server.routing.Route
@@ -124,7 +127,7 @@ fun Route.automationRoutes() {
         val body = call.receiveJson<CheckSettingsBody>()
         val view =
             call.blocking {
-                checks.saveSettings(ChapterCheckSettings(body.intervalHours))
+                checks.saveSettings(body.settings())
                 checksView(checks, categories)
             }
         call.respondFresh(view)
@@ -137,6 +140,18 @@ fun Route.automationRoutes() {
                 checksView(checks, categories)
             }
         call.respondFresh(view)
+    }
+    get("/api/automation/checks/runs/{runId}/items") {
+        val runId = call.pathParameter("runId")
+        val cursor = call.request.queryParameters["cursor"]
+        val limit = call.request.queryParameters["limit"]?.toIntOrNull() ?: DEFAULT_ITEM_PAGE
+        val management = components.library.management
+        val page =
+            call.blocking {
+                val found = checks.items(runId, cursor, limit) ?: throw AutomationFailure(AutomationFailure.CHECK_RUN_NOT_FOUND)
+                CheckItemsPageView(management.checkWorks(found.items).map(CheckItemView::of), found.next)
+            }
+        call.respondFresh(page)
     }
     post("/api/automation/checks/run") {
         val body = call.receiveJson<CheckRunBody>()
@@ -187,17 +202,27 @@ internal fun downloadsView(
 internal fun checksView(
     checks: ChapterCheckCoordinator,
     categories: CategoryService,
-) = ChapterChecksView(
-    checks.settings().intervalHours,
-    checks.nextScheduledAt(),
-    CategoryRuleView.of(categories.rule(CategoryUse.CHECK.key)),
-    checks.running()?.let(CheckRunView::of),
-    checks.latest()?.let(CheckRunView::of),
-)
+): ChapterChecksView {
+    val settings = checks.settings()
+    return ChapterChecksView(
+        settings.enabled,
+        settings.expression.text,
+        settings.skipUnread,
+        settings.skipNotStarted,
+        settings.skipCompleted,
+        settings.skipCancelled,
+        settings.skipHiatus,
+        checks.nextFires(),
+        CategoryRuleView.of(categories.rule(CategoryUse.CHECK.key)),
+        checks.running()?.let(CheckRunView::of),
+        checks.latest()?.let(CheckRunView::of),
+    )
+}
 
 @Serializable
-private data class CheckSettingsBody(
-    val intervalHours: Int? = null,
+private data class CheckItemsPageView(
+    val items: List<CheckItemView>,
+    val next: String?,
 )
 
 @Serializable
@@ -210,10 +235,11 @@ private data class WorkScheduleView(
     val mode: String,
     val fixedDays: Int?,
     val intervalDays: Int?,
-    val nextCheckAt: Long?,
+    val predictedDate: String?,
 ) {
     companion object {
-        fun of(value: WorkCheckSchedule) = WorkScheduleView(value.mode.name, value.fixedDays, value.intervalDays, value.nextCheckAt)
+        fun of(value: WorkCheckSchedule) =
+            WorkScheduleView(value.mode.name, value.fixedDays, value.intervalDays, value.predictedDate?.toString())
     }
 }
 
@@ -242,3 +268,5 @@ private data class ReadaheadBody(
     val includeOnline: Boolean,
     val skipRead: Boolean,
 )
+
+private const val DEFAULT_ITEM_PAGE = 50

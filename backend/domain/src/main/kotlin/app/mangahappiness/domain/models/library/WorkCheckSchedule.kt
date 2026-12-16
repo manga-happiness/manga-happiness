@@ -1,15 +1,18 @@
 package app.mangahappiness.domain.models.library
 
+import java.time.LocalDate
+
 /**
- * The scheduled check of one library work: the interval in use ([intervalDays], computed or
- * fixed), how it is chosen and when the work is next due. A work never checked is due now.
+ * The automatic update of one library work: the interval in use ([intervalDays], computed or
+ * fixed), how it is chosen and the calendar day its next chapter is expected ([predictedDate]). A
+ * work is due from that day on; one with checks turned off has no predicted date.
  */
 data class WorkCheckSchedule(
     val libraryId: String,
     val mode: CheckIntervalMode = CheckIntervalMode.AUTO,
     val fixedDays: Int? = null,
     val intervalDays: Int? = null,
-    val nextCheckAt: Long? = null,
+    val predictedDate: LocalDate? = null,
 ) {
     init {
         if (mode == CheckIntervalMode.FIXED && (fixedDays == null || fixedDays !in 1..MAX_FIXED_DAYS)) {

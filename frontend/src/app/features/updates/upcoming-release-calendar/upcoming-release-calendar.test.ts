@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ChapterUpdatesApi } from '../../../core/api/chapter-updates-api.js';
 import type { UpcomingReleaseCalendarPage } from '../../../core/api/chapter-updates.models.js';
 import { Language } from '../../../core/localization/language.js';
+import { dayKey } from './calendar-dates.js';
 import { UpcomingReleaseCalendar } from './upcoming-release-calendar.js';
 
 const forecast = (id: string, month = 11, day = 18) => ({
@@ -11,7 +12,7 @@ const forecast = (id: string, month = 11, day = 18) => ({
   sourceId: 'source',
   title: id,
   coverUrl: null,
-  nextCheckAt: new Date(2026, month, day, 12).getTime(),
+  predictedDate: dayKey(new Date(2026, month, day)),
 });
 
 const settle = async () => {

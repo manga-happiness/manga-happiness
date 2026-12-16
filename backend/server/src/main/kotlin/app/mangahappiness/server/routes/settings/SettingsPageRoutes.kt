@@ -5,7 +5,6 @@ import app.mangahappiness.domain.models.backup.BackupSettings
 import app.mangahappiness.domain.models.library.AutomaticDownloadSettings
 import app.mangahappiness.domain.models.library.AutomaticRemovalSettings
 import app.mangahappiness.domain.models.library.CategoryUse
-import app.mangahappiness.domain.models.library.ChapterCheckSettings
 import app.mangahappiness.domain.models.library.ReadaheadSettings
 import app.mangahappiness.domain.models.library.RemovalMode
 import app.mangahappiness.domain.models.source.ChallengeSolverSettings
@@ -27,6 +26,7 @@ import app.mangahappiness.server.payloads.CategoryIds
 import app.mangahappiness.server.payloads.CategoryRuleView
 import app.mangahappiness.server.payloads.ChallengeSolverSettingsView
 import app.mangahappiness.server.payloads.ChapterChecksView
+import app.mangahappiness.server.payloads.CheckSettingsBody
 import app.mangahappiness.server.payloads.DownloadSettingsBody
 import app.mangahappiness.server.payloads.ImportSettingsRequest
 import app.mangahappiness.server.payloads.ImportSettingsView
@@ -78,7 +78,7 @@ internal fun Route.settingsPageRoutes() {
                 call.blocking {
                     persistence.writePageSettings {
                         library.categories.saveRule(CategoryUse.CHECK.key, body.rule.rule())
-                        checks.saveSettings(ChapterCheckSettings(body.intervalHours))
+                        checks.saveSettings(body.automatic.settings())
                         ChapterResult(checksView(checks, library.categories))
                     }
                 },
@@ -242,7 +242,7 @@ private data class LibraryPage(
 
 @Serializable
 private data class ChapterPage(
-    val intervalHours: Int?,
+    val automatic: CheckSettingsBody,
     val rule: CategoryRuleView,
 )
 

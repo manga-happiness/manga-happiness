@@ -12,21 +12,39 @@
   @if (checks.checks(); as value) {
     <div class="mt-4 flex flex-wrap items-end gap-3">
       <div class="field mb-0">
-        <label for="check-interval">{{ 'checks.interval' | translate }}</label>
+        <label for="check-automatic">{{ 'checks.automatic' | translate }}</label>
         <select
-          id="check-interval"
-          name="interval"
+          id="check-automatic"
+          name="automatic"
           [disabled]="disabled()"
           [ngModelOptions]="{ standalone: true }"
-          [ngModel]="interval()"
-          (ngModelChange)="interval.set($event)"
+          [ngModel]="automatic().enabled ? 'cron' : 'off'"
+          (ngModelChange)="setEnabled($event)"
         >
-          <option value="off">{{ 'checks.intervalOff' | translate }}</option>
-          @for (hours of intervals; track hours) {
-            <option [value]="hours.toString()">{{ 'checks.every.' + hours | translate }}</option>
-          }
+          <option value="off">{{ 'checks.automaticOff' | translate }}</option>
+          <option value="cron">{{ 'checks.automaticCron' | translate }}</option>
         </select>
       </div>
+      @if (automatic().enabled) {
+        <div class="field mb-0">
+          <label for="check-cron">{{ 'checks.cron' | translate }}</label>
+          <input
+            id="check-cron"
+            name="cron"
+            type="text"
+            class="font-mono"
+            maxlength="256"
+            autocomplete="off"
+            spellcheck="false"
+            aria-describedby="check-cron-hint"
+            [placeholder]="defaultCron"
+            [disabled]="disabled()"
+            [ngModelOptions]="{ standalone: true }"
+            [ngModel]="automatic().cron"
+            (ngModelChange)="setCron($event)"
+          />
+        </div>
+      }
       <p-button
         severity="secondary"
         [outlined]="true"
@@ -38,13 +56,39 @@
         <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
       </p-button>
     </div>
-    <p class="muted mt-2 text-sm">
-      @if (value.nextScheduledAt !== null) {
-        {{ 'checks.nextRun' | translate: { date: (value.nextScheduledAt | uiDate: 'dateTime') } }}
+    @if (automatic().enabled) {
+      <p id="check-cron-hint" class="muted mt-2 text-sm">{{ 'checks.cronHint' | translate }}</p>
+    }
+    <div class="muted mt-2 text-sm" aria-live="polite">
+      @if (value.enabled && value.nextFires.length) {
+        <span>{{ 'checks.nextFires' | translate }}</span>
+        <ul class="m-0 list-disc pl-5">
+          @for (fire of value.nextFires; track $index) {
+            <li>{{ fire | uiDate: 'dateTime' }}</li>
+          }
+        </ul>
       } @else {
         {{ 'checks.scheduleOff' | translate }}
       }
-    </p>
+    </div>
+
+    <h3 class="mt-4 text-base">{{ 'checks.skipTitle' | translate }}</h3>
+    <div class="grid gap-2">
+      @for (option of skipOptions; track option) {
+        <div class="flex items-center gap-2">
+          <input
+            type="checkbox"
+            [id]="'check-' + option"
+            [disabled]="disabled()"
+            [ngModelOptions]="{ standalone: true }"
+            [ngModel]="automatic()[option]"
+            (ngModelChange)="setSkip(option, $event)"
+          />
+          <label [for]="'check-' + option">{{ 'checks.skip.' + option | translate }}</label>
+        </div>
+      }
+    </div>
+    <p class="muted mt-2 text-sm">{{ 'checks.skipHint' | translate }}</p>
 
     <h3 class="mt-4 text-base">{{ 'checks.ruleTitle' | translate }}</h3>
     <app-category-rule-editor [categories]="categories.categories()" [disabled]="disabled()" [(rule)]="rule" />
@@ -53,7 +97,7 @@
       @if (run) {
         <div class="mt-6" [attr.aria-live]="run.state === 'RUNNING' ? 'polite' : null">
           <h3 class="text-base">{{ (run.state === 'RUNNING' ? 'checks.currentRun' : 'checks.latestRun') | translate }}</h3>
-          <p class="muted text-sm">
+          <p class="muted m-0 text-sm">
             {{
               'checks.runSummary'
                 | translate
@@ -63,20 +107,25 @@
                       date: (run.startedAt | uiDate: 'dateTime'),
                     }
             }}
-          </p>
-          <ul class="check-items">
-            @for (item of run.items; track $index) {
-              <li>
-                <strong>{{ item.title }}</strong>
-                <span class="muted">{{ 'checks.outcome.' + item.outcome | translate: { count: item.discovered } }}</span>
-                @if (item.reason) {
-                  <span class="muted">{{ reasonKey(item.reason) | translate }}</span>
-                }
-              </li>
-            } @empty {
-              <li class="muted">{{ 'checks.noWorks' | translate }}</li>
+            @if (run.finishedAt !== null) {
+              · {{ 'checks.runFinished' | translate: { date: (run.finishedAt | uiDate: 'dateTime') } }}
             }
-          </ul>
+          </p>
+          <p class="muted m-0 text-sm">
+            {{
+              (run.state === 'RUNNING' ? 'checks.countsRunning' : 'checks.counts')
+                | translate
+                  : {
+                      total: run.counts.total,
+                      checked: run.counts.checked,
+                      news: run.counts.withNews,
+                      failed: run.counts.failed,
+                      skipped: run.counts.skipped,
+                      pending: run.counts.pending,
+                    }
+            }}
+          </p>
+          <button type="button" class="button subtle mt-2" (click)="shownRun.set(run)">{{ 'checks.showWorks' | translate }}</button>
         </div>
       }
     }
@@ -84,3 +133,6 @@
     <p role="status">{{ 'checks.loading' | translate }}</p>
   }
 </app-settings-section>
+@if (shownRun(); as run) {
+  <app-check-run-works [run]="run" (closed)="shownRun.set(null)" />
+}

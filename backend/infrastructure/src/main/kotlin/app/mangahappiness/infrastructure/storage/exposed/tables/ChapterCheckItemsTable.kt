@@ -16,4 +16,8 @@ internal object ChapterCheckItemsTable : Table("chapter_check_items") {
     val checkedAt = long("checked_at")
 
     override val primaryKey = PrimaryKey(id)
+
+    init {
+        index("chapter_check_items_run", false, runId, outcome)
+    }
 }

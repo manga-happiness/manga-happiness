@@ -1,32 +1,52 @@
 package app.mangahappiness.application.stores
 
 import app.mangahappiness.domain.models.library.ChapterCheckItem
+import app.mangahappiness.domain.models.library.ChapterCheckItemPage
 import app.mangahappiness.domain.models.library.ChapterCheckRun
 import app.mangahappiness.domain.models.library.ChapterCheckSettings
 import app.mangahappiness.domain.models.library.CheckRunState
 import app.mangahappiness.domain.models.library.DiscoveryOrigin
 import app.mangahappiness.domain.models.library.WorkCheckSchedule
+import app.mangahappiness.domain.models.library.WorkReadingSummary
 
-/** The chapter check schedule, its runs and the check schedule of each library work. */
+/** The automatic updates, their runs and the automatic update of each library work. */
 interface ChapterCheckStore {
     fun settings(): ChapterCheckSettings
 
-    fun saveSettings(value: ChapterCheckSettings): ChapterCheckSettings
+    /**
+     * Saves [value]; with [anchor], the cron time treated as already attended becomes it, so a new
+     * expression or the updates turned back on never fire for a time that passed before.
+     */
+    fun saveSettings(
+        value: ChapterCheckSettings,
+        anchor: Long? = null,
+    ): ChapterCheckSettings
 
-    /** When the last scheduled run started, or null. */
-    fun lastScheduledAt(): Long?
+    /** The instant of the last cron time already attended, or null before the first one. */
+    fun lastFireSlot(): Long?
+
+    /** Whether a cron time came while another run was running and still waits for its run. */
+    fun firePending(): Boolean
+
+    /** Records [slot] as attended and whether its run still waits for another run to end. */
+    fun markFired(
+        slot: Long?,
+        pending: Boolean,
+    )
 
     /**
-     * Records a new run unless one is running, in one transaction: null when another run is
-     * running. A scheduled run also records its start as the last scheduled one.
+     * Records a new run and its [planned] works as pending, unless one is running, in one
+     * transaction: null when another run is running.
      */
     fun start(
         id: String,
         origin: DiscoveryOrigin,
         libraryId: String?,
         at: Long,
+        planned: List<ChapterCheckItem> = emptyList(),
     ): ChapterCheckRun?
 
+    /** Records how a work of [runId] ended, over its pending item when it was planned. */
     fun record(
         runId: String,
         item: ChapterCheckItem,
@@ -38,17 +58,33 @@ interface ChapterCheckStore {
         at: Long,
     )
 
-    /** Marks every running run as interrupted, as after a restart; returns how many. */
-    fun interruptRunning(at: Long): Int
+    /**
+     * After a restart: marks every running manual run as interrupted, its pending works left
+     * unchecked, and answers the running automatic run to resume, if any.
+     */
+    fun recoverRunning(at: Long): ChapterCheckRun?
+
+    /** The works of [runId] planned and not checked yet, in check order. */
+    fun pendingWorks(runId: String): List<String>
 
     fun running(): ChapterCheckRun?
 
-    /** The latest finished run, with its items. */
+    /** The latest finished run. */
     fun latestFinished(): ChapterCheckRun?
+
+    /** Up to [limit] works of [runId] in check order, after the page [cursor] names; null for an unknown run. */
+    fun items(
+        runId: String,
+        cursor: String?,
+        limit: Int,
+    ): ChapterCheckItemPage?
 
     fun schedules(): Map<String, WorkCheckSchedule>
 
     fun schedule(libraryId: String): WorkCheckSchedule
 
     fun saveSchedule(value: WorkCheckSchedule): WorkCheckSchedule
+
+    /** How the enabled accounts with each of [libraryIds] in their personal library read it. */
+    fun readingSummaries(libraryIds: Collection<String>): Map<String, WorkReadingSummary>
 }

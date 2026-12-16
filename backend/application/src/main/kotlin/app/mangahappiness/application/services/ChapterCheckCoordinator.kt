@@ -10,17 +10,22 @@ import app.mangahappiness.application.stores.CategoryStore
 import app.mangahappiness.application.stores.ChapterCheckStore
 import app.mangahappiness.domain.models.library.CategoryUse
 import app.mangahappiness.domain.models.library.ChapterCheckItem
+import app.mangahappiness.domain.models.library.ChapterCheckItemPage
 import app.mangahappiness.domain.models.library.ChapterCheckRun
 import app.mangahappiness.domain.models.library.ChapterCheckSettings
 import app.mangahappiness.domain.models.library.ChapterDiscovery
 import app.mangahappiness.domain.models.library.CheckIntervalMode
 import app.mangahappiness.domain.models.library.CheckOutcome
 import app.mangahappiness.domain.models.library.CheckRunState
+import app.mangahappiness.domain.models.library.CheckSkipReason
 import app.mangahappiness.domain.models.library.DiscoveryOrigin
 import app.mangahappiness.domain.models.library.LibraryEntry
 import app.mangahappiness.domain.models.library.WorkCheckSchedule
+import app.mangahappiness.domain.models.library.WorkReadingSummary
+import app.mangahappiness.domain.services.ChapterCheckSelectionBusinessService
 import app.mangahappiness.domain.services.ChapterIntervalBusinessService
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.UUID
@@ -29,10 +34,15 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Scheduled and manual chapter checks of library works. A run is persisted before it starts and
- * never overlaps another. Works of one source are checked in sequence and up to [parallelSources]
- * sources at once; a source that needs a human intervention is skipped for the rest of the run.
- * When the works of a source are done, [sourceFinished] receives the discoveries they produced.
+ * Automatic and manual chapter checks of library works. Automatic runs fire on the cron of the
+ * settings: each cron time is attended once, several times missed while the server was down make
+ * one run, and a time that comes during another run waits as one pending run. A library run (the
+ * automatic one or **Verificar agora**) checks only the works the selection admits, persisted as
+ * pending items before it starts so an automatic run interrupted by a restart resumes with the works
+ * it had not checked. A run of one work ignores every rule. Works of one source are checked in
+ * sequence and up to [parallelSources] sources at once; a source that needs a human intervention is
+ * skipped for the rest of the run. When the works of a source are done, [sourceFinished] receives the
+ * discoveries they produced.
  */
 class ChapterCheckCoordinator(
     private val store: ChapterCheckStore,
@@ -54,17 +64,20 @@ class ChapterCheckCoordinator(
 
     @Volatile private var closed = false
 
+    /** When the latest automatic run started in this process, so two never start closer than the minimum. */
+    @Volatile private var lastAutomaticStart: Long? = null
+
     init {
-        store.interruptRunning(now())
         planUnscheduled()
+        store.recoverRunning(now())?.let(::resume)
     }
 
     /**
-     * Works admitted before admission planned their first check get it planned once here, from
-     * their durable list and without querying any source, so every work has a forecast.
+     * Works admitted before admission planned their forecast get it planned once here, from their
+     * durable list and without querying any source, so every work has a predicted date.
      */
     private fun planUnscheduled() {
-        val missing = store.schedules().values.filter { it.mode != CheckIntervalMode.DISABLED && it.nextCheckAt == null }
+        val missing = store.schedules().values.filter { it.mode != CheckIntervalMode.DISABLED && it.predictedDate == null }
         if (missing.isEmpty()) return
         val entries = sources.libraryEntries(missing.map { it.libraryId })
         missing.forEach { schedule -> entries[schedule.libraryId]?.let { store.saveSchedule(planned(it, schedule)) } }
@@ -72,18 +85,52 @@ class ChapterCheckCoordinator(
 
     fun settings(): ChapterCheckSettings = store.settings()
 
-    fun saveSettings(value: ChapterCheckSettings): ChapterCheckSettings = store.saveSettings(value)
+    /**
+     * Saves [value]. A new expression, or the updates turned back on, starts counting from the cron
+     * time before now, so saving never fires a run by itself.
+     */
+    fun saveSettings(value: ChapterCheckSettings): ChapterCheckSettings {
+        val current = store.settings()
+        val restarted = value.enabled && (!current.enabled || value.expression != current.expression)
+        val anchor =
+            if (restarted) {
+                value.expression
+                    .previous(at(now()))
+                    ?.toInstant()
+                    ?.toEpochMilli() ?: now()
+            } else {
+                null
+            }
+        return store.saveSettings(value, anchor)
+    }
 
-    /** When the next scheduled run starts, or null while the schedule is off. */
-    fun nextScheduledAt(): Long? {
-        val hours = store.settings().intervalHours ?: return null
-        val last = store.lastScheduledAt() ?: return now()
-        return last + hours * HOUR
+    /** When the next automatic run starts: now while one is pending, null while the updates are off. */
+    fun nextScheduledAt(): Long? = nextFires(1).firstOrNull()
+
+    /** The next [count] times automatic runs start, the pending one first; empty while the updates are off. */
+    fun nextFires(count: Int = 3): List<Long> {
+        val settings = store.settings()
+        if (!settings.enabled) return emptyList()
+        val fires = mutableListOf<Long>()
+        if (store.firePending() || due(settings)) fires += now()
+        var cursor = at(now())
+        while (fires.size < count) {
+            cursor = settings.expression.next(cursor) ?: break
+            fires += cursor.toInstant().toEpochMilli()
+        }
+        return fires
     }
 
     fun running(): ChapterCheckRun? = store.running()
 
     fun latest(): ChapterCheckRun? = store.latestFinished()
+
+    /** A page of the works of [runId] in check order, or null for an unknown run. */
+    fun items(
+        runId: String,
+        cursor: String?,
+        limit: Int,
+    ): ChapterCheckItemPage? = store.items(runId, cursor, limit.coerceIn(1, MAX_PAGE))
 
     fun schedule(libraryId: String): WorkCheckSchedule = store.schedule(libraryId)
 
@@ -99,16 +146,36 @@ class ChapterCheckCoordinator(
         return store.saveSchedule(planned(entry, changed.copy(intervalDays = current.intervalDays)))
     }
 
-    /** Starts the scheduled run when it is due. */
+    /** Attends a cron time that came and starts the automatic run when nothing else runs. */
     @Synchronized
     fun tick() {
         if (closed) return
-        val next = nextScheduledAt() ?: return
-        if (now() < next || store.running() != null) return
-        start(DiscoveryOrigin.SCHEDULED, null)
+        val settings = store.settings()
+        var pending = store.firePending()
+        if (!settings.enabled) {
+            if (pending) store.markFired(null, false)
+            return
+        }
+        val slot =
+            settings.expression
+                .previous(at(now()))
+                ?.toInstant()
+                ?.toEpochMilli()
+        val last = store.lastFireSlot()
+        if (slot != null && (last == null || slot > last)) {
+            store.markFired(slot, true)
+            pending = true
+        }
+        if (!pending || store.running() != null) return
+        val previous = lastAutomaticStart
+        if (previous != null && now() - previous < ChapterCheckSettings.MIN_GAP_MINUTES * MINUTE) return
+        if (start(DiscoveryOrigin.SCHEDULED, null) != null) {
+            lastAutomaticStart = now()
+            store.markFired(null, false)
+        }
     }
 
-    /** Starts a manual run of the whole library ([libraryId] null) or of one work. */
+    /** Starts a manual run of the library with the automatic selection ([libraryId] null) or of one work, ignoring every rule. */
     @Synchronized
     fun startManual(libraryId: String? = null): ChapterCheckRun {
         if (libraryId != null) sources.libraryMembershipById(libraryId) ?: throw AutomationFailure(AutomationFailure.LIBRARY_NOT_FOUND)
@@ -119,58 +186,176 @@ class ChapterCheckCoordinator(
         origin: DiscoveryOrigin,
         libraryId: String?,
     ): ChapterCheckRun? {
-        val run = store.start(newId(), origin, libraryId, now()) ?: return null
-        runner.submit { execute(run) }
+        if (store.running() != null) return null
+        val selection = if (libraryId != null) Selection(work(libraryId)) else select()
+        val works = selection.works
+        val at = now()
+        val planned =
+            works.map {
+                ChapterCheckItem(
+                    it.libraryId,
+                    it.snapshot.details.manga.title,
+                    checkNotNull(it.binding).sourceId,
+                    CheckOutcome.PENDING,
+                    at = at,
+                )
+            }
+        val run = store.start(newId(), origin, libraryId, at, planned) ?: return null
+        log.within(mapOf("check" to run.id)) {
+            if (libraryId != null) {
+                log.info("Chapter check run started origin=${origin.name} scope=work library=$libraryId works=${works.size}")
+            } else {
+                log.info(
+                    "Chapter check run started origin=${origin.name} scope=library works=${works.size} " +
+                        "leftOut=${selection.leftOut.size} notDue=${selection.notDue} disabled=${selection.disabled}",
+                )
+            }
+        }
+        selection.leftOut.forEach { (entry, reason) ->
+            log.within(mapOf("source" to entry.canonicalSourceId, "check" to run.id)) {
+                log.info("Chapter check left out library=${entry.libraryId} filter=${reason.name}")
+            }
+        }
+        runner.submit { execute(run, works) }
         return run
     }
 
-    private fun execute(run: ChapterCheckRun) {
+    /** Resumes an automatic run a restart interrupted, with the works it had not checked. */
+    private fun resume(run: ChapterCheckRun) {
+        val pending = store.pendingWorks(run.id)
+        val entries = sources.libraryEntries(pending)
+        val works = pending.mapNotNull { entries[it]?.takeIf { entry -> entry.binding != null } }
+        log.within(mapOf("check" to run.id)) {
+            log.info("Chapter check run resumed origin=${run.origin.name} works=${works.size}")
+            (pending.toSet() - works.map { it.libraryId }.toSet()).forEach { gone ->
+                store.record(run.id, ChapterCheckItem(gone, gone, UNKNOWN_SOURCE, CheckOutcome.FAILED, LIBRARY_NOT_FOUND, at = now()))
+                log.warn("Chapter check work failed library=$gone code=$LIBRARY_NOT_FOUND")
+            }
+        }
+        runner.submit { execute(run, works) }
+    }
+
+    private fun execute(
+        run: ChapterCheckRun,
+        works: List<LibraryEntry>,
+    ) {
         // A running round keeps the runner alive between the checks of its works.
         leases.hold(RunnerLeaseKind.CHAPTER_CHECK, run.id)
         try {
-            val selected = select(run)
-            val bySource = selected.groupBy { checkNotNull(it.binding).sourceId }
-            val futures = bySource.values.map { works -> workers.submit { checkSource(run, works) } }
+            val bySource = works.groupBy { checkNotNull(it.binding).sourceId }
+            val futures = bySource.values.map { group -> workers.submit { checkSource(run, group) } }
             futures.forEach { it.get() }
-            store.finish(run.id, if (closed) CheckRunState.INTERRUPTED else CheckRunState.COMPLETED, now())
+            if (closed) {
+                stopped(run)
+            } else {
+                store.finish(run.id, CheckRunState.COMPLETED, now())
+                finished(run)
+            }
         } catch (_: Throwable) {
-            store.finish(run.id, CheckRunState.INTERRUPTED, now())
+            // Closing for a restart leaves an automatic run running so the next start resumes it.
+            if (closed) {
+                stopped(run)
+            } else {
+                store.finish(run.id, CheckRunState.INTERRUPTED, now())
+                finished(run)
+            }
         } finally {
             leases.release(RunnerLeaseKind.CHAPTER_CHECK, run.id)
         }
     }
 
+    /** Logs how [run] ended, with how many of its works ended in each outcome. */
+    private fun finished(run: ChapterCheckRun) {
+        val ended = store.latestFinished()?.takeIf { it.id == run.id } ?: return
+        val counts = ended.counts
+        log.within(mapOf("check" to run.id)) {
+            log.info(
+                "Chapter check run finished origin=${run.origin.name} state=${ended.state.name} works=${counts.total} " +
+                    "checked=${counts.checked} withNews=${counts.withNews} failed=${counts.failed} skipped=${counts.skipped} " +
+                    "pending=${counts.pending}",
+            )
+        }
+    }
+
+    /** Logs a run the server stopped: an automatic one resumes at the next start, a manual one ends interrupted. */
+    private fun stopped(run: ChapterCheckRun) {
+        if (run.origin != DiscoveryOrigin.SCHEDULED) store.finish(run.id, CheckRunState.INTERRUPTED, now())
+        log.within(mapOf("check" to run.id)) {
+            if (run.origin == DiscoveryOrigin.SCHEDULED) {
+                log.info("Chapter check run stopped by the server; it resumes at the next start")
+            } else {
+                log.info("Chapter check run stopped by the server state=${CheckRunState.INTERRUPTED.name}")
+            }
+        }
+    }
+
     /**
-     * The works a run checks: linked to a ready source and inside the check's category rule. A
-     * scheduled run also skips works completed at the source, works with checks turned off and
-     * works not due yet; a manual library run checks every eligible work; a work run its work.
+     * The works of a run and, for a library run, why the others stay out: the due works a filter
+     * left out, each with its reason, and how many were not due yet or had their checks off.
      */
-    private fun select(run: ChapterCheckRun): List<LibraryEntry> {
-        val entries = sources.library().filter { it.binding != null }
-        if (run.libraryId != null) return entries.filter { it.libraryId == run.libraryId }
+    private data class Selection(
+        val works: List<LibraryEntry>,
+        val leftOut: List<Pair<LibraryEntry, CheckSkipReason>> = emptyList(),
+        val notDue: Int = 0,
+        val disabled: Int = 0,
+    )
+
+    /** The one work of a forced run, whatever its schedule, status or categories. */
+    private fun work(libraryId: String): List<LibraryEntry> = sources.library().filter { it.libraryId == libraryId && it.binding != null }
+
+    /**
+     * The works of a library run: due, linked to a ready source, inside the check's category rule
+     * and not skipped by status or reading, the earliest forecast first. A due work a filter leaves
+     * out is reported with its reason; works not due or with checks off are only counted.
+     */
+    private fun select(): Selection {
+        val settings = store.settings()
+        val today = LocalDate.ofInstant(Instant.ofEpochMilli(now()), zone)
         val rule = categories.rule(CategoryUse.CHECK.key)
         val memberships = categories.memberships()
         val schedules = store.schedules()
-        val window = ChapterIntervalBusinessService.window(ZonedDateTime.ofInstant(Instant.ofEpochMilli(now()), zone))
         val readable = mutableMapOf<String, Boolean>()
-        return entries
-            .filter { rule.admits(memberships[it.libraryId].orEmpty()) }
-            .filter { entry ->
+
+        fun schedule(entry: LibraryEntry) = schedules[entry.libraryId] ?: WorkCheckSchedule(entry.libraryId)
+        val (due, waiting) =
+            sources
+                .library()
+                .filter { it.binding != null }
+                .partition { ChapterIntervalBusinessService.eligible(schedule(it), today) }
+        val disabled = waiting.count { schedule(it).mode == CheckIntervalMode.DISABLED }
+        val leftOut = mutableListOf<Pair<LibraryEntry, CheckSkipReason>>()
+        val candidates =
+            due.filter { entry ->
                 val sourceId = checkNotNull(entry.binding).sourceId
-                readable.getOrPut(sourceId) { sources.readable(sourceId) }
-            }.filter { run.origin == DiscoveryOrigin.MANUAL || !it.snapshot.details.manga.completed }
-            .filter {
-                val schedule = schedules[it.libraryId] ?: WorkCheckSchedule(it.libraryId)
-                val due = schedule.nextCheckAt
-                when {
-                    schedule.mode == CheckIntervalMode.DISABLED -> run.origin == DiscoveryOrigin.MANUAL
-                    run.origin == DiscoveryOrigin.MANUAL -> true
-                    else -> due == null || due <= window.last
-                }
-            }.sortedWith(
-                compareBy<LibraryEntry> { schedules[it.libraryId]?.nextCheckAt ?: Long.MIN_VALUE }
-                    .thenBy { it.snapshot.details.manga.title },
-            )
+                val reason =
+                    when {
+                        !readable.getOrPut(sourceId) { sources.readable(sourceId) } -> CheckSkipReason.SOURCE_NOT_READY
+                        !rule.admits(memberships[entry.libraryId].orEmpty()) -> CheckSkipReason.CATEGORY
+                        else -> null
+                    }
+                reason?.let { leftOut += entry to it }
+                reason == null
+            }
+        val reading =
+            if (settings.skipUnread || settings.skipNotStarted) store.readingSummaries(candidates.map { it.libraryId }) else emptyMap()
+        val works =
+            candidates
+                .filter { entry ->
+                    val reason =
+                        ChapterCheckSelectionBusinessService.skipReason(
+                            schedule(entry),
+                            entry.snapshot.details.manga.status,
+                            reading[entry.libraryId] ?: WorkReadingSummary.NONE,
+                            settings,
+                            today,
+                        )
+                    reason?.let { leftOut += entry to it }
+                    reason == null
+                }.sortedWith(
+                    compareBy<LibraryEntry> { schedules[it.libraryId]?.predictedDate }
+                        .thenBy { it.snapshot.details.manga.title },
+                )
+        return Selection(works, leftOut, waiting.size - disabled, disabled)
     }
 
     /** Checks the works of one source in sequence; an intervention skips the rest of them. */
@@ -186,6 +371,9 @@ class ChapterCheckCoordinator(
             val title = entry.snapshot.details.manga.title
             if (blocked != null) {
                 store.record(run.id, ChapterCheckItem(entry.libraryId, title, sourceId, CheckOutcome.SKIPPED, blocked, at = now()))
+                log.within(mapOf("source" to sourceId, "check" to run.id)) {
+                    log.info("Chapter check work skipped library=${entry.libraryId} reason=$blocked")
+                }
                 continue
             }
             log.within(mapOf("source" to sourceId, "check" to run.id)) {
@@ -206,7 +394,6 @@ class ChapterCheckCoordinator(
         try {
             val discovery = sources.checkLibraryEntry(entry.libraryId, run.origin, run.id)
             discovery?.let(discoveries::add)
-            reschedule(entry.libraryId)
             store.record(
                 run.id,
                 ChapterCheckItem(
@@ -218,6 +405,7 @@ class ChapterCheckCoordinator(
                     at = now(),
                 ),
             )
+            log.info("Chapter check work checked library=${entry.libraryId} discovered=${discovery?.chapters?.size ?: 0}")
         } catch (failure: SourceFailure) {
             if (failure.code in BLOCKING || failure.work?.state == SourceWorkState.WAITING) {
                 val reason =
@@ -226,28 +414,35 @@ class ChapterCheckCoordinator(
                         else -> INTERVENTION_REQUIRED
                     }
                 store.record(run.id, ChapterCheckItem(entry.libraryId, title, sourceId, CheckOutcome.SKIPPED, reason, at = now()))
-                log.warn("Chapter check stopped by $reason; skipping the rest of the source")
+                log.warn("Chapter check work skipped library=${entry.libraryId} reason=$reason; skipping the rest of the source")
                 return reason
             }
             store.record(run.id, ChapterCheckItem(entry.libraryId, title, sourceId, CheckOutcome.FAILED, failure.code, at = now()))
-            log.warn("Chapter check failed code=${failure.code}")
+            log.warn("Chapter check work failed library=${entry.libraryId} code=${failure.code}")
         } catch (_: RuntimeException) {
             store.record(run.id, ChapterCheckItem(entry.libraryId, title, sourceId, CheckOutcome.FAILED, UNEXPECTED, at = now()))
-            log.warn("Chapter check failed code=$UNEXPECTED")
+            log.warn("Chapter check work failed library=${entry.libraryId} code=$UNEXPECTED")
         }
         return null
     }
 
-    /** After a check, the work's interval is computed again from its durable list. */
-    private fun reschedule(libraryId: String) {
-        val entry = sources.libraryMembershipById(libraryId) ?: return
-        store.saveSchedule(planned(entry, store.schedule(libraryId)))
+    /** Whether a cron time came that was not attended yet. */
+    private fun due(settings: ChapterCheckSettings): Boolean {
+        val slot =
+            settings.expression
+                .previous(at(now()))
+                ?.toInstant()
+                ?.toEpochMilli() ?: return false
+        val last = store.lastFireSlot()
+        return last == null || slot > last
     }
+
+    private fun at(instant: Long): ZonedDateTime = Instant.ofEpochMilli(instant).atZone(zone)
 
     private fun planned(
         entry: LibraryEntry,
         schedule: WorkCheckSchedule,
-    ): WorkCheckSchedule = ChapterIntervalBusinessService.plan(schedule, entry.chapters, Instant.ofEpochMilli(now()).atZone(zone))
+    ): WorkCheckSchedule = ChapterIntervalBusinessService.plan(schedule, entry.chapters, zone)
 
     @Synchronized
     override fun close() {
@@ -259,10 +454,13 @@ class ChapterCheckCoordinator(
     }
 
     private companion object {
-        const val HOUR = 3_600_000L
+        const val MINUTE = 60_000L
+        const val MAX_PAGE = 200
         const val INTERVENTION_REQUIRED = "INTERVENTION_REQUIRED"
         const val SERVER_BLOCKED = "SERVER_BLOCKED"
         const val CHALLENGE_SOLVER_TIMEOUT = "CHALLENGE_SOLVER_TIMEOUT"
+        const val LIBRARY_NOT_FOUND = "LIBRARY_NOT_FOUND"
+        const val UNKNOWN_SOURCE = "unknown"
 
         /**
          * Failures that mean the source needs a human (or a solver) before it answers again, or that it refuses the

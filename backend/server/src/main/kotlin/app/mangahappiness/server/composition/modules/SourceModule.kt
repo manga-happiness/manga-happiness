@@ -15,6 +15,7 @@ import app.mangahappiness.application.services.RuntimeCompatibilityService
 import app.mangahappiness.application.services.SourceRepositoryService
 import app.mangahappiness.application.services.SourceService
 import app.mangahappiness.application.stores.ChallengeSolverSettingsStore
+import app.mangahappiness.application.stores.ChapterCheckStore
 import app.mangahappiness.application.stores.RepositoryHeaderStore
 import app.mangahappiness.application.stores.RepositoryRefreshStore
 import app.mangahappiness.application.stores.RunnerReleaseStore
@@ -267,6 +268,7 @@ class SourceModule(
                 installations = stores.installations,
                 covers = libraryCovers,
                 leases = supervisor,
+                checks = stores.stored<ChapterCheckStore>(),
             ),
         )
 

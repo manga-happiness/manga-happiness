@@ -1,6 +1,6 @@
 @if (loaded()) {
   <div class="grid gap-4">
-    <app-check-settings [(interval)]="interval" [(rule)]="checkRule" />
+    <app-check-settings [(automatic)]="automatic" [(rule)]="checkRule" />
   </div>
 } @else if (checks.error()) {
   <div class="notice error" role="alert">

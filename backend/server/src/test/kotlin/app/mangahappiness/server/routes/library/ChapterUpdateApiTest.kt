@@ -38,9 +38,13 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Path
+import java.time.LocalDate
 
 @Timeout(30)
 class ChapterUpdateApiTest {
+    /** The day [offset] days after 2027-01-01. */
+    private fun day(offset: Int): LocalDate = LocalDate.of(2027, 1, 1).plusDays(offset.toLong())
+
     @TempDir
     lateinit var directory: Path
 
@@ -88,10 +92,10 @@ class ChapterUpdateApiTest {
             val manga = Manga(SourceReference("toon", "work", "{}"), "Scheduled work", status = "ongoing")
             val work = server.get<LibraryRepository>().add(CatalogSnapshot(MangaDetails(manga, emptyList()), 100))
             val schedule = server.components.persistence.component<ChapterCheckStore>()
-            schedule.saveSchedule(WorkCheckSchedule(work.libraryId, nextCheckAt = 150))
+            schedule.saveSchedule(WorkCheckSchedule(work.libraryId, predictedDate = day(15)))
             server.get<PersonalLibraryStore>().add(readerId, setOf(work.libraryId))
 
-            val path = "/calendar?from=100&until=200"
+            val path = "/calendar?from=${day(0)}&until=${day(60)}"
             assertEquals(401, updates(path).statusCode())
             assertEquals("""{"items":[]}""", updates(path, admin).body())
             val calendar = updates(path, reader)
@@ -111,11 +115,18 @@ class ChapterUpdateApiTest {
             assertEquals(work.libraryId, forecast.getValue("libraryId").jsonPrimitive.content)
             assertEquals("toon", forecast.getValue("sourceId").jsonPrimitive.content)
             assertEquals("Scheduled work", forecast.getValue("title").jsonPrimitive.content)
-            assertEquals("150", forecast.getValue("nextCheckAt").jsonPrimitive.content)
-            schedule.saveSchedule(WorkCheckSchedule(work.libraryId, nextCheckAt = 180))
-            assertEquals("180", item(updates(path, reader)).getValue("nextCheckAt").jsonPrimitive.content)
+            assertEquals(day(15).toString(), forecast.getValue("predictedDate").jsonPrimitive.content)
+            schedule.saveSchedule(WorkCheckSchedule(work.libraryId, predictedDate = day(18)))
+            assertEquals(day(18).toString(), item(updates(path, reader)).getValue("predictedDate").jsonPrimitive.content)
 
-            for (query in listOf("from=100", "from=x&until=200", "from=200&until=200", "from=200&until=100", "from=0&until=9999999999")) {
+            for (query in listOf(
+                "from=${day(0)}",
+                "from=x&until=${day(60)}",
+                "from=${day(60)}&until=${day(60)}",
+                "from=${day(60)}&until=${day(0)}",
+                "from=${day(0)}&until=${day(70)}",
+                "from=100&until=200",
+            )) {
                 val invalidRange = updates("/calendar?$query", reader)
                 assertEquals(400, invalidRange.statusCode(), query)
                 assertTrue(invalidRange.body().contains("INVALID_REQUEST"), query)
@@ -148,7 +159,7 @@ class ChapterUpdateApiTest {
                 val manga = Manga(SourceReference(sourceId, title, "{}"), title, status = "ongoing")
                 val chapter = Chapter(SourceReference(sourceId, "chapter", "{}"), title, "Chapter 1", "1")
                 val entry = server.get<LibraryRepository>().add(CatalogSnapshot(MangaDetails(manga, listOf(chapter)), 100))
-                schedule.saveSchedule(WorkCheckSchedule(entry.libraryId, nextCheckAt = 160))
+                schedule.saveSchedule(WorkCheckSchedule(entry.libraryId, predictedDate = day(16)))
                 return entry.libraryId
             }
 

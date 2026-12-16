@@ -11,6 +11,7 @@ import app.mangahappiness.application.services.DownloadService
 import app.mangahappiness.application.services.LibraryCoverService
 import app.mangahappiness.application.services.ManagementService
 import app.mangahappiness.application.services.SourceService
+import app.mangahappiness.application.stores.ChapterCheckStore
 import app.mangahappiness.application.stores.LibraryCoverStore
 import app.mangahappiness.application.stores.SourceInstallationStore
 import app.mangahappiness.domain.models.catalog.CatalogCacheSettings
@@ -41,6 +42,9 @@ import java.io.ByteArrayInputStream
 import java.lang.reflect.Proxy
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 @WithPersistence
 class CatalogLifecycleTest {
@@ -195,6 +199,9 @@ class CatalogLifecycleTest {
         val management = ManagementService(repository, repository, sources, DownloadService(repository, repository, sources), repository)
         val saved = repository.add(CatalogSnapshot(MangaDetails(manga, listOf(chapter), "old-revision"), time))
 
+        // Inside the TTL nothing is queried, even with another installed revision.
+        assertFalse(management.resolveLibrary("source", saved.libraryId).chaptersNeedRefresh)
+        time = 60_000
         assertTrue(management.resolveLibrary("source", saved.libraryId).chaptersNeedRefresh)
         assertEquals(0, runnerSourceCalls)
         val rebound = sources.refreshLibraryEntry(saved.libraryId, saved.bindingRevision, CatalogPart.CHAPTERS, ifChaptersStale = true)
@@ -203,12 +210,12 @@ class CatalogLifecycleTest {
         assertTrue(partials.isEmpty())
         assertEquals(listOf(chapter), sources.librarySelection(saved.libraryId, saved.bindingRevision, listOf("chapter")).chapters)
 
-        time = 59_999
+        time = 119_999
         assertFalse(management.resolveLibrary("source", saved.libraryId).chaptersNeedRefresh)
         sources.refreshLibraryEntry(saved.libraryId, saved.bindingRevision, CatalogPart.CHAPTERS, ifChaptersStale = true)
         assertTrue(partials.isEmpty())
 
-        time = 60_000
+        time = 120_000
         assertTrue(management.resolveLibrary("source", saved.libraryId).chaptersNeedRefresh)
         val refreshed = sources.refreshLibraryEntry(saved.libraryId, saved.bindingRevision, CatalogPart.CHAPTERS, ifChaptersStale = true)
         assertEquals(time, refreshed.snapshot.chaptersObtainedAt)
@@ -228,9 +235,42 @@ class CatalogLifecycleTest {
         assertFalse(management.resolveLibrary("source", saved.libraryId).chaptersNeedRefresh)
     }
 
+    @Test
+    fun `opening revalidates only a due work past the ttl, wholly when its status is skipped`() {
+        val database = PersistenceFixture(directory.resolve("eligible.sqlite")).also { it.installFixtureSource() }
+        val repository = BusinessRepositories(database)
+        val checks = database.bean<ChapterCheckStore>()
+        val sources = sources(repository, checks = checks)
+        sources.saveCatalogCacheSettings(CatalogCacheSettings(30, 1))
+        time = 1_800_000_000_000L
+        val saved = repository.add(CatalogSnapshot(MangaDetails(manga, listOf(chapter), "fixture-a"), time))
+        val today = LocalDate.ofInstant(Instant.ofEpochMilli(time), ZoneOffset.UTC)
+        checks.saveSchedule(checks.schedule(saved.libraryId).copy(predictedDate = today.plusDays(1)))
+
+        time += 10 * 60_000L
+        assertNull(sources.chapterRefreshPart(checkNotNull(repository.entryById(saved.libraryId))), "not due yet")
+        checks.saveSchedule(checks.schedule(saved.libraryId).copy(predictedDate = today))
+        assertEquals(CatalogPart.CHAPTERS, sources.chapterRefreshPart(checkNotNull(repository.entryById(saved.libraryId))))
+
+        val hiatus =
+            repository.add(
+                CatalogSnapshot(
+                    MangaDetails(manga.copy(reference = manga.reference.copy(id = "hiatus"), status = "hiatus"), emptyList(), "fixture-a"),
+                    time,
+                ),
+            )
+        checks.saveSchedule(checks.schedule(hiatus.libraryId).copy(predictedDate = today))
+        time += 10 * 60_000L
+        assertEquals(CatalogPart.ALL, sources.chapterRefreshPart(checkNotNull(repository.entryById(hiatus.libraryId))))
+        checks.saveSettings(checks.settings().copy(skipHiatus = false))
+        assertEquals(CatalogPart.CHAPTERS, sources.chapterRefreshPart(checkNotNull(repository.entryById(hiatus.libraryId))))
+        assertEquals(0, runnerSourceCalls)
+    }
+
     private fun sources(
         repository: BusinessRepositories,
         covers: LibraryCoverService? = null,
+        checks: ChapterCheckStore? = null,
     ): SourceService =
         SourceService(
             runtime,
@@ -251,6 +291,8 @@ class CatalogLifecycleTest {
                     },
                 ),
             covers = covers,
+            checks = checks,
+            zone = ZoneOffset.UTC,
         )
 
     @Test

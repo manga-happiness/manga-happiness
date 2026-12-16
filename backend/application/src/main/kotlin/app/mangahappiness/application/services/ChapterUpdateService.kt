@@ -6,8 +6,8 @@ import app.mangahappiness.application.models.StatusFilter
 import app.mangahappiness.application.models.UpcomingRelease
 import app.mangahappiness.application.stores.ChapterUpdateStore
 import app.mangahappiness.domain.models.progress.ChapterStatus
-import java.time.Duration
-import java.time.Instant
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 class ChapterUpdateService(
     private val store: ChapterUpdateStore,
@@ -18,12 +18,12 @@ class ChapterUpdateService(
 
     fun upcomingReleases(
         owner: String,
-        from: Long,
-        until: Long,
+        from: LocalDate,
+        until: LocalDate,
         statuses: Set<ChapterStatus>,
         hideNsfw: Boolean,
     ): List<UpcomingRelease> {
-        if (from >= until || Duration.between(Instant.ofEpochMilli(from), Instant.ofEpochMilli(until)) > Duration.ofDays(65)) {
+        if (!from.isBefore(until) || ChronoUnit.DAYS.between(from, until) > MAX_CALENDAR_DAYS) {
             throw InvalidChapterUpdateQuery()
         }
         val candidates = store.upcomingReleases(owner, from, until, hideNsfw)
@@ -50,5 +50,9 @@ class ChapterUpdateService(
                 item.copy(coverUrl = management.libraryCoverUrl(item.libraryId, hasSourceCover = false, stored[item.libraryId]))
             }
         return ChapterUpdatePage(items, page.next?.let { cursor.encode(owner, it) })
+    }
+
+    private companion object {
+        const val MAX_CALENDAR_DAYS = 65L
     }
 }

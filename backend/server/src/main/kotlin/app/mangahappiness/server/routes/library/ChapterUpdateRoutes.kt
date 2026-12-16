@@ -16,6 +16,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.application
 import io.ktor.server.routing.get
 import kotlinx.serialization.Serializable
+import java.time.LocalDate
 
 fun Route.chapterUpdateRoutes() {
     val updates = application.components.library.chapterUpdates
@@ -35,8 +36,8 @@ fun Route.chapterUpdateRoutes() {
     }
     get("/api/me/updates/calendar") {
         val owner = call.session().user.id
-        val from = call.requiredQuery("from").toLongOrNull() ?: throw InvalidRequest()
-        val until = call.requiredQuery("until").toLongOrNull() ?: throw InvalidRequest()
+        val from = call.requiredQuery("from").let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: throw InvalidRequest()
+        val until = call.requiredQuery("until").let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: throw InvalidRequest()
         val statuses = call.chapterStatusFilter()?.selected.orEmpty()
         val hideNsfw = call.queryBoolean("hideNsfw", false)
         val forecasts =
@@ -48,7 +49,7 @@ fun Route.chapterUpdateRoutes() {
         call.respondFresh(
             UpcomingReleasesView(
                 forecasts.map {
-                    UpcomingReleaseView(it.libraryId, it.sourceId, it.title, it.coverUrl, it.nextCheckAt)
+                    UpcomingReleaseView(it.libraryId, it.sourceId, it.title, it.coverUrl, it.predictedDate.toString())
                 },
             ),
         )
@@ -66,7 +67,7 @@ private data class UpcomingReleaseView(
     val sourceId: String,
     val title: String,
     val coverUrl: String?,
-    val nextCheckAt: Long,
+    val predictedDate: String,
 )
 
 @Serializable

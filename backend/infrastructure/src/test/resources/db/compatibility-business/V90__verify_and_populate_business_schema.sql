@@ -125,7 +125,7 @@ UNION ALL
 SELECT count(*) = 2 FROM pragma_foreign_key_list('user_default_categories')
 WHERE "table" = 'user_categories' AND "from" IN ('user_id', 'category_id') AND on_delete = 'CASCADE'
 UNION ALL
-SELECT count(*) = 1 FROM chapter_check_settings WHERE id = 1 AND interval_hours = 24
+SELECT count(*) = 1 FROM chapter_check_settings WHERE id = 1 AND automatic_enabled = 1 AND cron_expression = '0 */12 * * *' AND skip_unread = 1 AND skip_hiatus = 1 AND fire_pending = 0
 UNION ALL
 SELECT count(*) = 1 FROM pragma_index_list('chapter_check_runs') WHERE name = 'one_running_chapter_check' AND partial = 1 AND "unique" = 1
 UNION ALL

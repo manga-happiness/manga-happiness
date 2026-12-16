@@ -174,13 +174,13 @@ internal class LibraryPersistenceAdapter(
                 it[checkMode] = "AUTO"
                 it[checkFixedDays] = null
                 it[checkIntervalDays] = null
-                it[nextCheckAt] = null
+                it[predictedReleaseDate] = null
                 it[removalPending] = false
                 it[nsfw] = classification.stored
             }
             applyServerDefaults(id)
             val baseline = chapters?.baseline(id, snapshot.details, snapshot.chaptersObtainedAt ?: snapshot.obtainedAt).orEmpty()
-            planCheck(id, baseline, addedAt)
+            planCheck(id, baseline)
             if (alias(identity.sourceId, identity.mangaId) == null) {
                 ServerLibraryAliasesTable.insert {
                     it[sourceId] = identity.sourceId
@@ -202,13 +202,13 @@ internal class LibraryPersistenceAdapter(
         }
 
     /**
-     * Plans the next chapter check of [libraryId] from its baseline list, keeping its check mode, in
-     * the transaction that admits or migrates it, so the work has a forecast before its first check.
+     * Plans the predicted release date of [libraryId] from its durable [list], keeping its check
+     * mode, in the transaction that replaces the list (admission, migration or any refresh), so the
+     * forecast follows every new chapter.
      */
     private fun planCheck(
         libraryId: String,
-        baseline: List<LibraryChapter>,
-        at: Long,
+        list: List<LibraryChapter>,
     ) {
         val row = checkNotNull(byLibraryId(libraryId))
         val current =
@@ -218,10 +218,10 @@ internal class LibraryPersistenceAdapter(
                 row[ServerLibraryEntriesTable.checkFixedDays],
                 row[ServerLibraryEntriesTable.checkIntervalDays],
             )
-        val schedule = ChapterIntervalBusinessService.plan(current, baseline, Instant.ofEpochMilli(at).atZone(checkZone))
+        val schedule = ChapterIntervalBusinessService.plan(current, list, checkZone)
         ServerLibraryEntriesTable.update({ ServerLibraryEntriesTable.libraryId eq libraryId }) {
             it[checkIntervalDays] = schedule.intervalDays
-            it[nextCheckAt] = schedule.nextCheckAt
+            it[predictedReleaseDate] = schedule.predictedDate?.toString()
         }
     }
 
@@ -290,7 +290,9 @@ internal class LibraryPersistenceAdapter(
                     it[sourceRevision] = snapshot.details.sourceRevision
                 } == 1
             if (!changed) return@write SnapshotRefresh(false)
-            SnapshotRefresh(true, chapters?.merge(libraryId, stored, snapshot.details, now(), origin, runId))
+            val discovery = chapters?.merge(libraryId, stored, snapshot.details, now(), origin, runId)
+            chapters?.let { planCheck(libraryId, it.load(libraryId)) }
+            SnapshotRefresh(true, discovery)
         }
 
     override fun migrate(
@@ -335,10 +337,26 @@ internal class LibraryPersistenceAdapter(
                 }
             if (changed != 1) throw SourceFailure("STALE_LIBRARY_BINDING")
             chapters?.baseline(libraryId, snapshot.details, snapshot.chaptersObtainedAt ?: snapshot.obtainedAt)?.let { baseline ->
-                planCheck(libraryId, baseline, now())
+                planCheck(libraryId, baseline)
             }
             domain(checkNotNull(byLibraryId(libraryId)))
         }
+
+    /**
+     * Fills, in short transactions of [batch] works, the release date of every chapter stored
+     * without one, from the stored source data and without querying any source; answers how many
+     * works it filled.
+     */
+    fun fillReleaseDates(batch: Int = 50): Int {
+        val records = chapters ?: return 0
+        var filled = 0
+        while (true) {
+            val works = db.read { records.withoutReleaseDates(batch) }
+            if (works.isEmpty()) return filled
+            works.forEach { libraryId -> db.write { records.fillReleaseDates(libraryId) } }
+            filled += works.size
+        }
+    }
 
     override fun propagateSourceNsfw(): Boolean = db.read { propagates() }
 

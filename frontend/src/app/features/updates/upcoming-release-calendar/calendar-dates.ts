@@ -12,13 +12,20 @@ export function calendarWindow(now: Date) {
     firstMonth,
     lastMonth,
     today: dayKey(now),
-    from: new Date(year, month, day).getTime(),
-    until: new Date(year, month + 2, lastDay + 1).getTime(),
+    from: dayKey(new Date(year, month, day)),
+    until: dayKey(new Date(year, month + 2, lastDay + 1)),
   };
 }
 
 export function dayKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/** The local date of a calendar day (`YYYY-MM-DD`), the same day in every time zone. */
+export function calendarDay(key: string): Date {
+  const [year, month, day] = key.split('-').map(Number);
+
+  return new Date(year ?? 0, (month ?? 1) - 1, day ?? 1);
 }
 
 export function shiftMonth(month: Date, offset: number): Date {
@@ -35,12 +42,13 @@ export function daysOfMonth(month: Date): Date[] {
 
 export function groupReleases(releases: readonly UpcomingRelease[], month: Date) {
   const groups = new Map<string, { key: string; date: Date; items: UpcomingRelease[] }>();
-  const until = shiftMonth(month, 1).getTime();
+  const from = dayKey(month);
+  const until = dayKey(shiftMonth(month, 1));
 
   for (const item of releases) {
-    if (item.nextCheckAt >= month.getTime() && item.nextCheckAt < until) {
-      const date = new Date(item.nextCheckAt);
-      const key = dayKey(date);
+    if (item.predictedDate >= from && item.predictedDate < until) {
+      const key = item.predictedDate;
+      const date = calendarDay(key);
       const group = groups.get(key);
 
       if (group) {
@@ -64,7 +72,7 @@ export function releasesByDay(releases: readonly UpcomingRelease[], days: readon
   const byKey = new Map<string, UpcomingRelease[]>();
 
   for (const item of releases) {
-    const key = dayKey(new Date(item.nextCheckAt));
+    const key = item.predictedDate;
 
     byKey.set(key, [...(byKey.get(key) ?? []), item]);
   }

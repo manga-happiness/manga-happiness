@@ -6,6 +6,7 @@ import app.mangahappiness.domain.models.library.ChapterDiscovery
 import app.mangahappiness.domain.models.library.DiscoveryOrigin
 import app.mangahappiness.domain.models.library.LibraryChapter
 import app.mangahappiness.domain.services.ChapterListBusinessService
+import app.mangahappiness.domain.services.ChapterReleaseBusinessService
 import app.mangahappiness.infrastructure.storage.CatalogJson
 import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterDiscoveriesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterDiscoveryItemsTable
@@ -14,14 +15,19 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.DomainEventsTabl
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryChaptersTable
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.upsert
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 /**
@@ -33,6 +39,7 @@ import java.util.UUID
 internal class LibraryChapterRecords(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val updates: ChapterUpdateEvents? = null,
+    private val zone: ZoneId = ZoneId.systemDefault(),
 ) {
     fun load(libraryId: String): List<LibraryChapter> =
         ServerLibraryChaptersTable
@@ -52,6 +59,53 @@ internal class LibraryChapterRecords(
                 .groupBy({ it[ServerLibraryChaptersTable.libraryId] }, ::domain)
         }
 
+    /** Up to [limit] works with chapters stored without a release date, as by an older server. */
+    fun withoutReleaseDates(limit: Int): List<String> =
+        ServerLibraryChaptersTable
+            .select(ServerLibraryChaptersTable.libraryId)
+            .where { ServerLibraryChaptersTable.releaseDate.isNull() }
+            .withDistinct()
+            .limit(limit)
+            .map { it[ServerLibraryChaptersTable.libraryId] }
+
+    /**
+     * Gives every chapter of [libraryId] stored without a release date the date its stored source
+     * data gives: a repost the date of the chapter it replaced, any other chapter the date its
+     * source informed, else the day it was first listed. No source is queried.
+     */
+    fun fillReleaseDates(libraryId: String) {
+        val table = ServerLibraryChaptersTable
+        val rows =
+            table
+                .select(table.chapterId, table.chapterJson, table.firstSeenAt, table.supersededBy, table.releaseDate)
+                .where { table.libraryId eq libraryId }
+                .toList()
+        val stored = rows.associate { it[table.chapterId] to it[table.releaseDate]?.let(LocalDate::parse) }
+        val replaced = rows.filter { it[table.supersededBy] != null }.associateBy { checkNotNull(it[table.supersededBy]) }
+        val byId = rows.associateBy { it[table.chapterId] }
+        val dates = mutableMapOf<String, LocalDate>()
+
+        fun dateOf(
+            id: String,
+            seen: Set<String>,
+        ): LocalDate =
+            dates.getOrPut(id) {
+                val row = byId.getValue(id)
+                stored[id]
+                    ?: replaced[id]?.get(table.chapterId)?.takeIf { it !in seen }?.let { dateOf(it, seen + id) }
+                    ?: ChapterReleaseBusinessService.releaseDate(
+                        runCatching { CatalogJson.chapter(row[table.chapterJson]).uploadedAt }.getOrNull(),
+                        row[table.firstSeenAt],
+                        zone,
+                    )
+            }
+        rows.filter { it[table.releaseDate] == null }.forEach { row ->
+            val id = row[table.chapterId]
+            val date = dateOf(id, setOf(id))
+            table.update({ (table.libraryId eq libraryId) and (table.chapterId eq id) }) { it[releaseDate] = date.toString() }
+        }
+    }
+
     /** Replaces the list of [libraryId] with [details] as a baseline seen at [at]. */
     fun baseline(
         libraryId: String,
@@ -59,7 +113,7 @@ internal class LibraryChapterRecords(
         at: Long,
     ): List<LibraryChapter> {
         ServerLibraryChaptersTable.deleteWhere { ServerLibraryChaptersTable.libraryId eq libraryId }
-        val merged = ChapterListBusinessService.merge(emptyList(), details.chapters, details.manga.title, at, baseline = true)
+        val merged = ChapterListBusinessService.merge(emptyList(), details.chapters, details.manga.title, at, baseline = true, zone = zone)
         write(libraryId, merged.chapters)
         return merged.chapters
     }
@@ -78,9 +132,17 @@ internal class LibraryChapterRecords(
     ): ChapterDiscovery? {
         val previous =
             load(libraryId).ifEmpty {
-                ChapterListBusinessService.merge(emptyList(), stored.chapters, stored.manga.title, now, baseline = true).chapters
+                ChapterListBusinessService
+                    .merge(
+                        emptyList(),
+                        stored.chapters,
+                        stored.manga.title,
+                        now,
+                        baseline = true,
+                        zone = zone,
+                    ).chapters
             }
-        val merged = ChapterListBusinessService.merge(previous, details.chapters, details.manga.title, now)
+        val merged = ChapterListBusinessService.merge(previous, details.chapters, details.manga.title, now, zone = zone)
         write(libraryId, merged.chapters)
         val advances = merged.discovered.mapTo(mutableSetOf()) { it.reference.id } + merged.reposts.values
         if (advances.isNotEmpty()) {
@@ -162,6 +224,7 @@ internal class LibraryChapterRecords(
                     it[availableAtSource] = chapter.availableAtSource.bit()
                     it[supersededBy] = chapter.supersededBy
                     it[chapterKey] = key
+                    it[releaseDate] = chapter.releaseDate?.toString()
                 }
             } else {
                 ServerLibraryChaptersTable.update({ ServerLibraryChaptersTable.id eq row }) {
@@ -173,6 +236,7 @@ internal class LibraryChapterRecords(
                     it[availableAtSource] = chapter.availableAtSource.bit()
                     it[supersededBy] = chapter.supersededBy
                     it[chapterKey] = key
+                    it[releaseDate] = chapter.releaseDate?.toString()
                 }
             }
         }
@@ -188,6 +252,7 @@ internal class LibraryChapterRecords(
             row[ServerLibraryChaptersTable.availableAtSource] == 1,
             row[ServerLibraryChaptersTable.supersededBy],
             row[ServerLibraryChaptersTable.chapterKey],
+            row[ServerLibraryChaptersTable.releaseDate]?.let(LocalDate::parse),
         )
     }
 

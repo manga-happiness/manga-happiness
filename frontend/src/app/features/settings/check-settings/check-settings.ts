@@ -1,57 +1,55 @@
 import { SettingsSection } from '../../../shared/ui/settings-section/settings-section.js';
 import { LucideLoaderCircle } from '@lucide/angular';
-import { Component, inject, input, model } from '@angular/core';
+import { Component, inject, input, model, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TranslatePipe } from '@ngx-translate/core';
 import { ButtonModule } from '@openng/optimus-ui/button';
-import { CHECK_INTERVALS } from '../../../core/api/automation.models.js';
-import { errorCodeMessage } from '../../../core/api/api-errors.js';
+import { DEFAULT_CHECK_CRON } from '../../../core/api/automation.models.js';
+import type { AutomaticCheckSettings, CheckRun } from '../../../core/api/automation.models.js';
 import type { CategoryRule } from '../../../core/api/categories.models.js';
 import { LibraryCategories } from '../../../core/library/library-categories.js';
 import { UiDate } from '../../../shared/presentation/ui-date.js';
 import { CategoryRuleEditor } from '../../../shared/ui/category-rule-editor/category-rule-editor.js';
+import { CheckRunWorks } from '../check-run-works/check-run-works.js';
 import { ChapterChecksState } from '../data-access/chapter-checks.js';
 
-const KNOWN_REASONS = new Set([
-  'INTERVENTION_REQUIRED',
-  'SERVER_BLOCKED',
-  'NO_CHAPTERS',
-  'TIMEOUT',
-  'SOURCE_UNAVAILABLE',
-  'SOURCE_NOT_INSTALLED',
-  'RUNTIME_UNAVAILABLE',
-  'LIBRARY_NOT_FOUND',
-  'LIBRARY_SOURCE_UNKNOWN',
-]);
+/** The options that skip works in automatic updates, in the order the page shows them. */
+const SKIP_OPTIONS = ['skipUnread', 'skipNotStarted', 'skipCompleted', 'skipCancelled', 'skipHiatus'] as const;
+
+type SkipOption = (typeof SKIP_OPTIONS)[number];
 
 /**
- * The scheduled chapter check: how often it runs and which works it covers, edited here and saved
- * by the automation tab, and its runs with a manual check of the whole library now. The state comes
- * from the [ChapterChecksState] the tab provides.
+ * The automatic updates: their cron, which works they skip and which categories they cover, edited
+ * here and saved by the page, and their runs with a check of the library now that ignores only the
+ * cron. Each run shows its summary and opens its works in a dialog. The state comes from the
+ * [ChapterChecksState] the page provides.
  */
 @Component({
   selector: 'app-check-settings',
-  imports: [SettingsSection, LucideLoaderCircle, FormsModule, TranslatePipe, ButtonModule, UiDate, CategoryRuleEditor],
+  imports: [SettingsSection, LucideLoaderCircle, FormsModule, TranslatePipe, ButtonModule, UiDate, CategoryRuleEditor, CheckRunWorks],
   templateUrl: './check-settings.html',
   styleUrl: './check-settings.scss',
 })
 export class CheckSettings {
   protected readonly checks = inject(ChapterChecksState);
   protected readonly categories = inject(LibraryCategories);
-  protected readonly intervals = CHECK_INTERVALS;
-  /** The schedule chosen in the form: an interval in hours, or `off`. */
-  readonly interval = model.required<string>();
+  protected readonly skipOptions = SKIP_OPTIONS;
+  protected readonly defaultCron = DEFAULT_CHECK_CRON;
+  readonly automatic = model.required<AutomaticCheckSettings>();
   readonly rule = model.required<CategoryRule>();
   readonly disabled = input(false);
+  /** The run whose works the dialog lists, or null while it is closed. */
+  protected readonly shownRun = signal<CheckRun | null>(null);
 
-  /** Translation key of the typed reason of a skip or failure; unknown codes read as a generic failure. */
-  protected reasonKey(code: string): string {
-    if (KNOWN_REASONS.has(code)) {
-      return `checks.reason.${code}`;
-    }
+  protected setEnabled(value: string) {
+    this.automatic.update((current) => ({ ...current, enabled: value === 'cron' }));
+  }
 
-    const message = errorCodeMessage(code);
+  protected setCron(cron: string) {
+    this.automatic.update((current) => ({ ...current, cron }));
+  }
 
-    return message === 'errors.generic' ? 'checks.reason.OTHER' : message;
+  protected setSkip(option: SkipOption, value: boolean) {
+    this.automatic.update((current) => ({ ...current, [option]: value }));
   }
 }

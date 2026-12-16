@@ -7,6 +7,7 @@ import { AutomationApi } from '../../../core/api/automation-api.js';
 import type {
   AutomaticDownloads,
   AutomaticRemoval,
+  AutomaticCheckSettings,
   ChapterChecks,
   Readahead,
   RepositoryRefreshes,
@@ -22,7 +23,16 @@ import { RepositoryRefreshSettingsForm } from '../repository-refresh-settings-fo
 import { AutomationSettings } from './automation-settings.js';
 
 const rule = { include: [], exclude: [] };
-const checks: ChapterChecks = { intervalHours: 24, nextScheduledAt: 10, rule, running: null, latest: null };
+const automatic: AutomaticCheckSettings = {
+  enabled: true,
+  cron: '0 */12 * * *',
+  skipUnread: true,
+  skipNotStarted: true,
+  skipCompleted: true,
+  skipCancelled: true,
+  skipHiatus: true,
+};
+const checks: ChapterChecks = { ...automatic, nextFires: [10], rule, running: null, latest: null };
 const refreshes: RepositoryRefreshes = { intervalHours: 24, nextScheduledAt: 20, running: null, latest: null };
 const downloads: AutomaticDownloads = { downloadNew: true, skipDuplicates: true, rule };
 const readahead = { count: 2, includeOnline: false, skipRead: true, rule } as const;
@@ -129,9 +139,9 @@ it('does not save the removal rule after reading without users', async () => {
   expect(put).not.toHaveBeenCalled();
 });
 
-it('saves the chapter check interval and rule together and applies the returned state', async () => {
+it('saves the automatic updates and rule together and applies the returned state', async () => {
   const { form, api, put, ready, save } = open<{
-    interval: WritableSignal<string>;
+    automatic: WritableSignal<AutomaticCheckSettings>;
     checkRule: WritableSignal<CategoryRule>;
     checks: ChapterChecksState;
   }>(() => new ChapterCheckSettingsForm());
@@ -139,13 +149,14 @@ it('saves the chapter check interval and rule together and applies the returned 
   await ready();
   expect(form.checks.checks()).toBe(checks);
   const rule = { include: ['cat-weekly'], exclude: [] };
-  const result = { ...checks, intervalHours: 168, rule };
+  const changed = { ...automatic, cron: '0 6 * * *', skipHiatus: false };
+  const result = { ...checks, ...changed, rule };
 
   put.mockReturnValueOnce(of({ checks: result }));
-  form.interval.set('168');
+  form.automatic.set({ ...changed, cron: ' 0 6 * * * ' });
   form.checkRule.set(rule);
   await save.save('chapter-updates');
-  expect(put).toHaveBeenCalledExactlyOnceWith('api/settings/pages/chapter-updates', { intervalHours: 168, rule });
+  expect(put).toHaveBeenCalledExactlyOnceWith('api/settings/pages/chapter-updates', { automatic: changed, rule });
   expect(api.downloads).not.toHaveBeenCalled();
   expect(form.checks.checks()).toEqual(result);
 });

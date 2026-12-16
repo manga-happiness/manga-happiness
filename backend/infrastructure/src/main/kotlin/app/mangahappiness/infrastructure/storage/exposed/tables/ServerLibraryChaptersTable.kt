@@ -16,6 +16,7 @@ internal object ServerLibraryChaptersTable : Table("server_library_chapters") {
     val availableAtSource = integer("available_at_source")
     val supersededBy = text("superseded_by").nullable()
     val chapterKey = text("chapter_key").nullable()
+    val releaseDate = text("release_date").nullable()
 
     override val primaryKey = PrimaryKey(id)
 

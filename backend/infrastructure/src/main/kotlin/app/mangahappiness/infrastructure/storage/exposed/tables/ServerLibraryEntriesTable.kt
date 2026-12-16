@@ -19,7 +19,7 @@ internal object ServerLibraryEntriesTable : Table("server_library_entries") {
     val checkMode = text("check_mode")
     val checkFixedDays = integer("check_fixed_days").nullable()
     val checkIntervalDays = integer("check_interval_days").nullable()
-    val nextCheckAt = long("next_check_at").nullable()
+    val predictedReleaseDate = text("predicted_release_date").nullable()
     val removalPending = bool("removal_pending")
 
     /** `true` Yes, `false` No, `null` inherits from the installed source. */

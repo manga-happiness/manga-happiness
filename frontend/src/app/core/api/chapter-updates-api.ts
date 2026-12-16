@@ -8,7 +8,8 @@ import { request } from './http-request.js';
 export class ChapterUpdatesApi {
   private readonly http = inject(HttpClient);
 
-  calendar(from: number, until: number, hideNsfw: boolean, statuses: readonly ChapterStatus[], signal?: AbortSignal) {
+  /** The forecasts predicted from [from] until before [until], both calendar days (`YYYY-MM-DD`). */
+  calendar(from: string, until: string, hideNsfw: boolean, statuses: readonly ChapterStatus[], signal?: AbortSignal) {
     const params = new HttpParams({ fromObject: { from, until, hideNsfw, statuses: statuses.join(',') } });
 
     return request(this.http.get<UpcomingReleaseCalendarPage>('api/me/updates/calendar', { params }), signal);

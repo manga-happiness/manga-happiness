@@ -16,5 +16,7 @@ data class Manga(
 
     companion object {
         const val COMPLETED = "completed"
+        const val CANCELLED = "cancelled"
+        const val HIATUS = "hiatus"
     }
 }

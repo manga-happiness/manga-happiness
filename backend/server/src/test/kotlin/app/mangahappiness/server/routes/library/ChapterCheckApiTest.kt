@@ -20,6 +20,7 @@ import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.time.LocalDate
 
 /** A scheduled chapter check end to end: real runner fixture, real SQLite and the public API. */
 @Timeout(120)
@@ -78,41 +79,76 @@ class ChapterCheckApiTest {
                             .asString()
 
                     val initial = call(app, "/library/entries/$libraryId/check-schedule").tree()
-                    val nextCheckAt = initial.path("nextCheckAt").asLong()
+                    val predicted = LocalDate.parse(initial.path("predictedDate").asString())
                     assertEquals("AUTO", initial.path("mode").asString())
-                    assertTrue(nextCheckAt > System.currentTimeMillis())
+                    assertTrue(predicted.isAfter(LocalDate.now()))
                     assertEquals(204, call(app, "/me/library/entries", "POST", """{"libraryIds":["$libraryId"]}""").statusCode())
-                    val forecast = call(app, "/me/updates/calendar?from=$nextCheckAt&until=${nextCheckAt + 1}").tree().path("items").path(0)
+                    val forecast =
+                        call(
+                            app,
+                            "/me/updates/calendar?from=$predicted&until=${predicted.plusDays(1)}",
+                        ).tree().path("items").path(0)
                     assertEquals(libraryId, forecast.path("libraryId").asString())
-                    assertEquals(nextCheckAt, forecast.path("nextCheckAt").asLong())
+                    assertEquals(predicted.toString(), forecast.path("predictedDate").asString())
                     val schedules = app.components.persistence.component<ChapterCheckStore>()
-                    schedules.saveSchedule(schedules.schedule(libraryId).copy(nextCheckAt = System.currentTimeMillis()))
+                    schedules.saveSchedule(schedules.schedule(libraryId).copy(predictedDate = LocalDate.now()))
+
+                    // An invalid expression is refused and changes nothing.
+                    val invalid = call(app, "/automation/checks/settings", "PUT", """{"enabled":true,"cron":"0 25 * * *"}""")
+                    assertEquals(400, invalid.statusCode())
+                    assertEquals("INVALID_CRON", invalid.tree().path("code").asString())
+                    assertEquals("0 */12 * * *", call(app, "/automation/checks").tree().path("cron").asString())
 
                     // The source now lists chapters 3, 2 and 1; the scheduled run picks up the due work.
                     Files.writeString(control, """{"chapterCount":3}""")
-                    val saved = call(app, "/automation/checks/settings", "PUT", """{"intervalHours":24}""")
+                    val saved =
+                        call(
+                            app,
+                            "/automation/checks/settings",
+                            "PUT",
+                            """{"enabled":true,"cron":"0 */12 * * *","skipUnread":false,"skipNotStarted":false}""",
+                        )
                     assertEquals(200, saved.statusCode())
-                    assertEquals(24, saved.tree().path("intervalHours").asInt())
+                    assertEquals("0 */12 * * *", saved.tree().path("cron").asString())
+                    assertEquals(3, saved.tree().path("nextFires").size())
                     app.get(ChapterCheckCoordinator::class.java).tick()
                     val scheduled = finished(app).path("latest")
                     assertEquals("SCHEDULED", scheduled.path("origin").asString())
                     assertEquals("COMPLETED", scheduled.path("state").asString())
-                    val item = scheduled.path("items").path(0)
+                    assertEquals(1, scheduled.path("counts").path("withNews").asInt())
+                    val runId = scheduled.path("id").asString()
+                    val item = call(app, "/automation/checks/runs/$runId/items").tree().path("items").path(0)
                     assertEquals("CHECKED", item.path("outcome").asString())
                     assertEquals(2, item.path("discovered").asInt())
+                    assertTrue(item.path("inLibrary").asBoolean())
+                    assertEquals("test.kotlin", item.path("librarySourceId").asString())
+                    assertEquals(404, call(app, "/automation/checks/runs/missing/items").statusCode())
                     val details = call(app, "/library/entries/$libraryId").tree()
                     assertEquals(3, details.path("chapters").size())
                     val schedule = call(app, "/library/entries/$libraryId/check-schedule").tree()
                     assertEquals("AUTO", schedule.path("mode").asString())
-                    assertTrue(schedule.path("nextCheckAt").asLong() > 0)
+                    assertTrue(LocalDate.parse(schedule.path("predictedDate").asString()).isAfter(LocalDate.now()))
+
+                    // Not due anymore: checking the library now uses the automatic selection and checks nothing.
+                    assertEquals(200, call(app, "/automation/checks/run", "POST", "{}").statusCode())
+                    assertEquals(
+                        0,
+                        finished(app)
+                            .path("latest")
+                            .path("counts")
+                            .path("total")
+                            .asInt(),
+                    )
 
                     // A challenge without a verification URL fails the check without asking for a person.
                     Files.writeString(control, """{"chapterCount":3,"chaptersChallenge":true}""")
                     val before = chapterCalls(stats)
-                    assertEquals(200, call(app, "/automation/checks/run", "POST", "{}").statusCode())
+                    // Checking the work now ignores its forecast.
+                    assertEquals(200, call(app, "/automation/checks/run", "POST", """{"libraryId":"$libraryId"}""").statusCode())
                     val challenged = finished(app).path("latest")
                     assertEquals("MANUAL", challenged.path("origin").asString())
-                    val failed = challenged.path("items").path(0)
+                    val failed =
+                        call(app, "/automation/checks/runs/${challenged.path("id").asString()}/items").tree().path("items").path(0)
                     assertEquals("FAILED", failed.path("outcome").asString())
                     assertEquals("BROWSER_FAILED", failed.path("reason").asString())
                     assertEquals(before + 1, chapterCalls(stats))

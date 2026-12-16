@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import java.time.LocalDate
 import java.util.UUID
 
 @WithPersistence
@@ -41,17 +42,20 @@ class UpcomingReleasePersistenceTest {
                 users.create(User(id, Username.parse(name), UserRole.READER, false, 1, 1, 1), "hash")
             }
 
+        /** The day [offset] days after 2027-01-01. */
+        fun day(offset: Int): LocalDate = LocalDate.of(2027, 1, 1).plusDays(offset.toLong())
+
         val ana = account("ana")
         val bia = account("bia")
 
         fun work(
             name: String,
-            at: Long?,
+            at: Int?,
             status: String = "ongoing",
         ): String {
             val manga = Manga(SourceReference("source", name, "{}"), name, status = status)
             val id = catalog.add(CatalogSnapshot(MangaDetails(manga, emptyList()), 100)).libraryId
-            schedules.saveSchedule(WorkCheckSchedule(id, nextCheckAt = at))
+            schedules.saveSchedule(WorkCheckSchedule(id, predictedDate = at?.let(::day)))
             return id
         }
 
@@ -71,13 +75,13 @@ class UpcomingReleasePersistenceTest {
         }
 
         assertEquals(
-            listOf(UpcomingRelease(shared, "source", "Shared", 100), UpcomingRelease(last, "source", "Last", 199)),
-            updates.upcomingReleases(ana, 100, 200),
+            listOf(UpcomingRelease(shared, "source", "Shared", day(100)), UpcomingRelease(last, "source", "Last", day(199))),
+            updates.upcomingReleases(ana, day(100), day(200)),
         )
-        assertEquals(listOf(shared, exclusive), updates.upcomingReleases(bia, 100, 200).map { it.libraryId })
+        assertEquals(listOf(shared, exclusive), updates.upcomingReleases(bia, day(100), day(200)).map { it.libraryId })
         links.remove(ana, last)
-        schedules.saveSchedule(WorkCheckSchedule(shared, nextCheckAt = 180))
-        assertEquals(listOf(UpcomingRelease(shared, "source", "Shared", 180)), updates.upcomingReleases(ana, 100, 200))
-        assertEquals(listOf(exclusive, shared), updates.upcomingReleases(bia, 100, 200).map { it.libraryId })
+        schedules.saveSchedule(WorkCheckSchedule(shared, predictedDate = day(180)))
+        assertEquals(listOf(UpcomingRelease(shared, "source", "Shared", day(180))), updates.upcomingReleases(ana, day(100), day(200)))
+        assertEquals(listOf(exclusive, shared), updates.upcomingReleases(bia, day(100), day(200)).map { it.libraryId })
     }
 }

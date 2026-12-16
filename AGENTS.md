@@ -44,10 +44,15 @@ synchronization never admits downloads. Reading progress can admit downloads onl
 through the server's **Baixar enquanto lê** automation, when a curator or
 administrator triggers its atomic batch admission.
 Library works keep a
-durable chapter list; administrators configure scheduled chapter checks with a
-smart interval, automatic downloads of discovered chapters and automatic removal
-of read downloads and **Baixar enquanto lê**. In "Configurações do servidor", scheduled
-chapter checks are configured in "Atualizações de capítulos", automatic downloads,
+durable chapter list with a release date per chapter (the source's, else the day it was
+first listed, fixed when it enters the list) and a predicted release date per work (the
+latest release plus the median gap between its 5 latest chapters, at least one day, no
+maximum), recomputed in the transaction of every list replacement. Administrators configure
+**Atualizações automáticas** on a cron (every 12 hours by default, at most once a
+minute), which check only due works their categories and skip options admit,
+automatic downloads of discovered chapters and automatic removal
+of read downloads and **Baixar enquanto lê**. In "Configurações do servidor", automatic
+updates are configured in "Atualizações de capítulos", automatic downloads,
 removal and **Baixar enquanto lê** in "Downloads e importação", and the refresh of every
 repository index in "Catálogo e repositórios". Opening "Instalar nova fonte" also
 runs the refresh, which never installs or updates a source; curators
@@ -578,9 +583,13 @@ Library, chapters and reading:
 - Every replacement of a library chapter list goes through one pure domain diff. An
   empty source list is a failure, vanished chapters stay marked unavailable, and
   first or migrated lists are baselines without discovery, event or download.
-  Never auto-admit baselines or reposts. Persist a check run before it starts, never
-  overlap runs, skip the rest of a source after an intervention and never retry in a
-  loop.
+  Never auto-admit baselines or reposts. Persist a check run and its planned works before
+  it starts, never overlap runs, skip the rest of a source after an intervention and never
+  retry in a loop. Each cron time is attended once: times missed while the server was down
+  make one run, a time that comes during a run waits as one pending run, and an automatic
+  run a restart interrupted resumes with its unchecked works. **Verificar agora** uses the
+  automatic selection; only the work page buttons ignore its rules, and opening a work
+  queries its source only when it is due and its list outlived the details TTL.
 - `chapter_key` is a random UUID, never derived from the source ID, URL or number. A
   job's key is fixed at admission and its downloaded chapter inherits it; a
   downloaded chapter keeps the effective key (the one the work's list gives it, filled
@@ -842,9 +851,9 @@ same status filter component under `shared/ui/`, backed by one Optimus UI
 `p-multiselect`. Its four localized options are **Não lido**, **Baixado**,
 **Iniciados** and **Concluído**. Match any selected option (OR). An empty
 selection leaves the list unfiltered by status. Combine this control with the
-other filters on the list. The one exception is the list of works of the current
-and latest chapter check runs on the "Automação" tab, a report of the run that
-shows every work it covered and has no status filter.
+other filters on the list. The one exception is the dialog of the works of the current
+and latest chapter check runs on the "Atualizações de capítulos" page, a report of the run
+that shows every work it covered and has neither the status filter nor the NSFW filter.
 
 **Não lido** matches chapters without completed reading, including chapters in
 progress. **Iniciados** matches chapters in progress, and **Concluído** matches
@@ -858,7 +867,8 @@ Every existing and future screen or dialog that lists works also offers the shar
 NSFW filter under `shared/ui/nsfw-toggle` (an Optimus UI `p-selectbutton` choosing
 **Ocultar** or **Mostrar**, labelled "Conteúdo NSFW" like the other filter fields, or
 reading "Ocultar NSFW"/"Mostrar NSFW" where filters have no labels), apart from the
-status filter and combined with the other filters. It hides works whose effective classification is
+status filter and combined with the other filters; the chapter check run report above is
+the one exception. It hides works whose effective classification is
 NSFW: the work's own Yes or No, otherwise the `nsfw` of its installed source
 (`WorkNsfwBusinessService`, expressed in SQL only by the library list query). Server
 lists filter before paginating (`hideNsfw`); searches filter only the page the source

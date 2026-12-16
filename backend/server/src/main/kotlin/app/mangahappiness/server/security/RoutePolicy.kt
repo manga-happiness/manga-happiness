@@ -379,6 +379,7 @@ object RoutePolicy {
             "/api/admin/webhooks",
             // Library automation is server configuration.
             "/api/automation/checks",
+            "/api/automation/checks/runs/{runId}/items",
             "/api/automation/downloads",
             "/api/automation/readahead",
             "/api/automation/removal",

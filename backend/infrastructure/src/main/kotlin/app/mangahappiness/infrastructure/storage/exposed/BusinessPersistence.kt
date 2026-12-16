@@ -116,7 +116,14 @@ class BusinessPersistence(
             val domainEvents = DomainEventWriter(now)
             val categories = CategoryPersistenceAdapter(db, now)
             val chapterUpdates = ChapterUpdateEvents(db)
-            val library = LibraryPersistenceAdapter(db, now, chapters = LibraryChapterRecords(updates = chapterUpdates), checkZone = zone)
+            val library =
+                LibraryPersistenceAdapter(
+                    db,
+                    now,
+                    chapters = LibraryChapterRecords(updates = chapterUpdates, zone = zone),
+                    checkZone = zone,
+                )
+            library.fillReleaseDates()
             val coverMetadata = LibraryCoverPersistenceAdapter(db)
             val covers = FileLibraryCoverStore(coversDirectory, coverMetadata).also { it.sweep() }
             components =

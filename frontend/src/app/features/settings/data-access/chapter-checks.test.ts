@@ -6,8 +6,21 @@ import { AutomationApi } from '../../../core/api/automation-api.js';
 import type { ChapterChecks, CheckRun } from '../../../core/api/automation.models.js';
 import { ChapterChecksState } from './chapter-checks.js';
 
-const run: CheckRun = { id: 'run-1', origin: 'MANUAL', libraryId: null, state: 'RUNNING', startedAt: 1, finishedAt: null, items: [] };
-const idle: ChapterChecks = { intervalHours: null, nextScheduledAt: null, rule: { include: [], exclude: [] }, running: null, latest: null };
+const counts = { total: 0, checked: 0, withNews: 0, failed: 0, skipped: 0, pending: 0 };
+const run: CheckRun = { id: 'run-1', origin: 'MANUAL', libraryId: null, state: 'RUNNING', startedAt: 1, finishedAt: null, counts };
+const idle: ChapterChecks = {
+  enabled: false,
+  cron: '0 */12 * * *',
+  skipUnread: true,
+  skipNotStarted: true,
+  skipCompleted: true,
+  skipCancelled: true,
+  skipHiatus: true,
+  nextFires: [],
+  rule: { include: [], exclude: [] },
+  running: null,
+  latest: null,
+};
 
 function setup(api: Partial<Record<keyof AutomationApi, unknown>>) {
   const injector = Injector.create({ providers: [ChapterChecksState, { provide: AutomationApi, useValue: api }] });
@@ -49,8 +62,8 @@ it('applies a saved value, polls while it runs and stops once destroyed', async 
   const checks = vi.fn(async () => idle);
   const { state, destroy } = setup({ checks });
 
-  state.apply({ ...idle, intervalHours: 24, nextScheduledAt: 5, running: run });
-  expect(state.checks()?.intervalHours).toBe(24);
+  state.apply({ ...idle, enabled: true, nextFires: [5], running: run });
+  expect(state.checks()?.enabled).toBe(true);
   destroy();
   await vi.advanceTimersByTimeAsync(5000);
   expect(checks).not.toHaveBeenCalled();

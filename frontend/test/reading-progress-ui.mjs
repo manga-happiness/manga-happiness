@@ -421,16 +421,16 @@ try {
       });
 
       assert.equal(result.status, 200, JSON.stringify(result.body));
-      assert.ok(result.body.nextCheckAt);
+      assert.match(result.body.predictedDate, /^\d{4}-\d{2}-\d{2}$/);
 
-      return result.body.nextCheckAt;
+      return result.body.predictedDate;
     };
     const firstRelease = await scheduleRelease(1);
 
     await owner.page.setViewportSize({ width: 1280, height: 900 });
     await owner.page.goto(base + '/updates');
     const calendarButton = owner.page.getByRole('button', { name: 'Calendário', exact: true });
-    const showCalendar = async (nextCheckAt) => {
+    const showCalendar = async (predictedDate) => {
       const loading = owner.page.waitForResponse((response) => new URL(response.url()).pathname === '/api/me/updates/calendar');
 
       const isCalendar = (url) => url.pathname === '/api/me/updates/calendar';
@@ -457,11 +457,12 @@ try {
       const forecasts = await response.json();
 
       assert.equal(response.status(), 200, JSON.stringify(forecasts));
-      assert.equal(forecasts.items.find((item) => item.libraryId === libraryId)?.nextCheckAt, nextCheckAt, JSON.stringify(forecasts));
+      assert.equal(forecasts.items.find((item) => item.libraryId === libraryId)?.predictedDate, predictedDate, JSON.stringify(forecasts));
       await calendar.locator('.calendar-skeleton').waitFor({ state: 'detached' });
       const { monthOffset, daysAhead, upcomingThisMonth } = await owner.page.evaluate((at) => {
         const today = new Date();
-        const forecast = new Date(at);
+        const [year, month, day] = at.split('-').map(Number);
+        const forecast = new Date(year, month - 1, day);
         const midnight = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
 
         return {
@@ -472,7 +473,7 @@ try {
             (_, offset) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset),
           ).filter((day) => day.getMonth() === today.getMonth()).length,
         };
-      }, nextCheckAt);
+      }, predictedDate);
       const work = calendar.getByRole('link', { name: 'Wire round trip', exact: true });
       const heading = calendar.locator('[data-calendar-day]');
 

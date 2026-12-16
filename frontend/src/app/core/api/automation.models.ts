@@ -1,10 +1,12 @@
 import type { CategoryRule } from './categories.models.js';
 
-/** The schedules a curator can choose for chapter checks, in hours; null turns them off. */
-export const CHECK_INTERVALS = [12, 24, 48, 72, 168] as const;
+/** The default cron of the automatic updates: every 12 hours. */
+export const DEFAULT_CHECK_CRON = '0 */12 * * *';
 
-export type CheckOutcome = 'CHECKED' | 'SKIPPED' | 'FAILED';
+/** `PENDING` works were planned and not checked yet, or never checked when their run was interrupted. */
+export type CheckOutcome = 'PENDING' | 'CHECKED' | 'SKIPPED' | 'FAILED';
 
+/** One work of a chapter check report; the links and cover exist while the work is still in the library. */
 export interface CheckItem {
   libraryId: string;
   title: string;
@@ -14,6 +16,26 @@ export interface CheckItem {
   reason: string | null;
   discovered: number;
   at: number;
+  inLibrary: boolean;
+  coverUrl: string | null;
+  /** Public address of the work at its source. */
+  url: string | null;
+  /** Source segment of the work's page. */
+  librarySourceId: string | null;
+}
+
+export interface CheckItemsPage {
+  items: CheckItem[];
+  next: string | null;
+}
+
+export interface CheckCounts {
+  total: number;
+  checked: number;
+  withNews: number;
+  failed: number;
+  skipped: number;
+  pending: number;
 }
 
 export interface CheckRun {
@@ -23,12 +45,23 @@ export interface CheckRun {
   state: 'RUNNING' | 'COMPLETED' | 'INTERRUPTED';
   startedAt: number;
   finishedAt: number | null;
-  items: CheckItem[];
+  counts: CheckCounts;
 }
 
-export interface ChapterChecks {
-  intervalHours: number | null;
-  nextScheduledAt: number | null;
+/** The automatic updates of the server library and which works they skip. */
+export interface AutomaticCheckSettings {
+  enabled: boolean;
+  cron: string;
+  skipUnread: boolean;
+  skipNotStarted: boolean;
+  skipCompleted: boolean;
+  skipCancelled: boolean;
+  skipHiatus: boolean;
+}
+
+export interface ChapterChecks extends AutomaticCheckSettings {
+  /** The next times automatic runs start, a pending one first; empty while the updates are off. */
+  nextFires: number[];
   rule: CategoryRule;
   running: CheckRun | null;
   latest: CheckRun | null;
@@ -102,12 +135,13 @@ export interface AutomaticRemoval {
 
 export type CheckMode = 'AUTO' | 'FIXED' | 'DISABLED';
 
-/** The scheduled check of one library work. */
+/** The automatic update of one library work. */
 export interface WorkSchedule {
   mode: CheckMode;
   fixedDays: number | null;
   intervalDays: number | null;
-  nextCheckAt: number | null;
+  /** The calendar day (`YYYY-MM-DD`) its next chapter is expected; null while its checks are off. */
+  predictedDate: string | null;
 }
 
 /** The rule after reading needs at least one user while it is on. */

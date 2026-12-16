@@ -4,10 +4,11 @@
  * Copyright Komikku and Tachiyomi contributors, Apache License 2.0
  * (LICENSES/Komikku-Apache-2.0.txt).
  *
- * Modified for Manga Happiness: a pure function over the durable chapter list (release dates
- * informed by the source, else the first time each chapter was seen), an explicit clock and zone,
- * a fixed interval chosen by a curator instead of a negative interval, the doubled interval used for
- * both the cycle and the next date (so a long hiatus really spaces the checks), and no Android
+ * Modified for Manga Happiness: a pure function over the durable chapter list and the release date
+ * stored for each chapter (informed by the source, else the day the chapter was first listed); the
+ * median gap between the 5 latest releases, at least one day and without a maximum; a predicted
+ * calendar day instead of a check window, with no grace period and no growth during a hiatus; a
+ * fixed interval chosen by an administrator instead of a negative interval, and no Android
  * preferences.
  */
 package app.mangahappiness.domain.services
@@ -15,113 +16,59 @@ package app.mangahappiness.domain.services
 import app.mangahappiness.domain.models.library.CheckIntervalMode
 import app.mangahappiness.domain.models.library.LibraryChapter
 import app.mangahappiness.domain.models.library.WorkCheckSchedule
-import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
-/** When a library work is due for its next scheduled chapter check. */
+/** When a library work is expected to release its next chapter, and whether it is due. */
 object ChapterIntervalBusinessService {
-    const val MAX_INTERVAL = 28
     const val DEFAULT_INTERVAL = 7
-    private const val GRACE_PERIOD = 1L
-    private const val INCREASE_WHEN_OVER = 10
+    const val CONSIDERED_RELEASES = 5
+    private const val MIN_INTERVAL = 1
 
-    /** Plans from the durable chapter list, both at admission and after a check. */
+    /**
+     * Plans [schedule] from the durable [chapters]: the interval in use and the predicted date, the
+     * latest release plus that interval. A work with checks turned off has no predicted date.
+     */
     fun plan(
         schedule: WorkCheckSchedule,
         chapters: List<LibraryChapter>,
-        now: ZonedDateTime,
+        zone: ZoneId,
     ): WorkCheckSchedule {
-        if (schedule.mode == CheckIntervalMode.DISABLED) return schedule.copy(nextCheckAt = null)
-        val fixed = schedule.mode == CheckIntervalMode.FIXED
-        val interval = if (fixed) checkNotNull(schedule.fixedDays) else interval(chapters, now.zone)
-        val lastUpdate = chapters.maxOfOrNull { it.firstSeenAt }
-        val next = nextCheck(lastUpdate, interval, now, planned = null, fixed = fixed)
-        return schedule.copy(intervalDays = interval, nextCheckAt = next)
+        if (schedule.mode == CheckIntervalMode.DISABLED) return schedule.copy(predictedDate = null)
+        val interval = if (schedule.mode == CheckIntervalMode.FIXED) checkNotNull(schedule.fixedDays) else interval(chapters, zone)
+        val latest = releases(chapters, zone).firstOrNull()
+        return schedule.copy(intervalDays = interval, predictedDate = latest?.plusDays(interval.toLong()))
     }
 
-    /** The check window around [now]: one day of grace before and after today. */
-    fun window(now: ZonedDateTime): LongRange {
-        val today = now.toLocalDate().atStartOfDay(now.zone)
-        val lower = today.minusDays(GRACE_PERIOD).toInstant().toEpochMilli()
-        val upper = today.plusDays(GRACE_PERIOD).toInstant().toEpochMilli() - 1
-        return lower..upper
-    }
+    /** Whether a work planned as [schedule] is due on [today]: its predicted date is today or earlier. */
+    fun eligible(
+        schedule: WorkCheckSchedule,
+        today: LocalDate,
+    ): Boolean = schedule.mode != CheckIntervalMode.DISABLED && schedule.predictedDate?.let { !it.isAfter(today) } == true
 
     /**
-     * The interval in days between releases of a work: the median gap between its 3 to 10 latest
-     * distinct release days, else between the days its latest chapters were first seen, else
-     * [DEFAULT_INTERVAL]; always between 1 and [MAX_INTERVAL].
+     * The interval in days between releases of a work: the median gap between its
+     * [CONSIDERED_RELEASES] latest chapters by release date (the lower middle value for an even
+     * count), at least one day; [DEFAULT_INTERVAL] with fewer than two chapters.
      */
     fun interval(
         chapters: List<LibraryChapter>,
         zone: ZoneId,
     ): Int {
-        val window = if (chapters.size <= 8) 3 else 10
-        val uploads =
-            chapters
-                .mapNotNull { uploaded(it.chapter.uploadedAt) }
-                .let { days(it, zone, window) }
-        val sightings = days(chapters.map { it.firstSeenAt }, zone, window)
-        val interval =
-            when {
-                uploads.size >= 3 -> median(uploads)
-                sightings.size >= 3 -> median(sightings)
-                else -> DEFAULT_INTERVAL
-            }
-        return interval.coerceIn(1, MAX_INTERVAL)
+        val latest = releases(chapters, zone).take(CONSIDERED_RELEASES)
+        if (latest.size < 2) return DEFAULT_INTERVAL
+        val gaps = latest.windowed(2).map { ChronoUnit.DAYS.between(it[1], it[0]) }.sorted()
+        return gaps[(gaps.size - 1) / 2].toInt().coerceAtLeast(MIN_INTERVAL)
     }
 
-    /**
-     * The next check of a work whose chapter list last changed at [lastUpdate]. A check already
-     * planned inside the current [window] is kept. A work that went more than 10 cycles without
-     * news is checked on a doubled interval, up to [MAX_INTERVAL]; a [fixed] interval never grows.
-     */
-    fun nextCheck(
-        lastUpdate: Long?,
-        interval: Int,
-        now: ZonedDateTime,
-        planned: Long?,
-        window: LongRange = window(now),
-        fixed: Boolean = false,
-    ): Long {
-        if (planned != null && planned in window.first..window.last + 1) return planned
-        val latest =
-            ZonedDateTime
-                .ofInstant(if (lastUpdate != null && lastUpdate > 0) Instant.ofEpochMilli(lastUpdate) else now.toInstant(), now.zone)
-                .toLocalDate()
-                .atStartOfDay(now.zone)
-        val since = ChronoUnit.DAYS.between(latest, now).toInt()
-        val effective = if (fixed) interval else increased(interval, since)
-        val cycle = since.floorDiv(effective)
-        return latest.plusDays((cycle + 1L) * effective).toInstant().toEpochMilli()
-    }
-
-    private fun increased(
-        delta: Int,
-        since: Int,
-    ): Int {
-        if (delta >= MAX_INTERVAL) return MAX_INTERVAL
-        val cycle = since.floorDiv(delta) + 1
-        return if (cycle > INCREASE_WHEN_OVER) increased(delta * 2, since) else delta
-    }
-
-    private fun days(
-        instants: List<Long>,
+    /** The release dates of the chapters not replaced by a repost, newest first, ties in source order. */
+    private fun releases(
+        chapters: List<LibraryChapter>,
         zone: ZoneId,
-        window: Int,
-    ) = instants
-        .sortedDescending()
-        .map { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
-        .distinct()
-        .take(window)
-
-    private fun median(days: List<java.time.LocalDate>): Int {
-        val ranges = days.windowed(2).map { ChronoUnit.DAYS.between(it[1], it[0]) }.sorted()
-        return ranges[(ranges.size - 1) / 2].toInt()
-    }
-
-    private fun uploaded(value: String?): Long? =
-        value?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }?.takeIf { it > 0 }
+    ): List<LocalDate> =
+        chapters
+            .filterNot { it.superseded }
+            .map { ChapterReleaseBusinessService.of(it, zone) }
+            .sortedDescending()
 }
