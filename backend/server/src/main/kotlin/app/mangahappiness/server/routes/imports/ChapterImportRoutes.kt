@@ -9,6 +9,7 @@ import app.mangahappiness.domain.models.imports.ChapterImportItem
 import app.mangahappiness.domain.services.ChapterImportBusinessService
 import app.mangahappiness.server.http.ApiErrors
 import app.mangahappiness.server.http.CacheControls
+import app.mangahappiness.server.http.InvalidRequest
 import app.mangahappiness.server.http.applicationPath
 import app.mangahappiness.server.http.blocking
 import app.mangahappiness.server.http.components
@@ -143,8 +144,9 @@ fun Route.chapterImportRoutes() {
                         call.blocking { imports.chooseLocal(user, sessionId, itemId, body.libraryId, local.number, local.name) }
                     }
 
+                    // Neither or both: a malformed request, as one without the chapter always was.
                     else -> {
-                        throw ChapterImportFailure(ChapterImportFailure.INVALID_LOCAL_CHAPTER)
+                        throw InvalidRequest()
                     }
                 }
             call.respondSession(view)
