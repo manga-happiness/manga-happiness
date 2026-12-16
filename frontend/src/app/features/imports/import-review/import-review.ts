@@ -40,7 +40,7 @@ export function itemStatus(item: ImportItem): ItemStatus {
     return 'CONFLICT';
   }
 
-  return item.assignment?.chapterId ? 'ASSIGNED' : 'PENDING';
+  return item.assignment?.chapterId || item.assignment?.local ? 'ASSIGNED' : 'PENDING';
 }
 
 /** The items a filter shows. */
@@ -66,7 +66,7 @@ export function summary(items: readonly ImportItem[], works: Readonly<Record<str
   for (const item of items) {
     const libraryId = item.assignment?.libraryId;
 
-    if (item.marked && libraryId && item.assignment?.chapterId) {
+    if (item.marked && libraryId && (item.assignment?.chapterId || item.assignment?.local)) {
       const title = works[libraryId] ?? libraryId;
 
       counts.set(title, (counts.get(title) ?? 0) + 1);
@@ -95,6 +95,15 @@ export const IMPORT_TABLE_TEXTS: AssignmentTexts = {
     work: 'imports.columns.work',
     chapter: 'imports.columns.chapter',
   },
+  local: {
+    choice: 'imports.localChapter.choice',
+    listed: 'imports.localChapter.listed',
+    number: 'imports.localChapter.number',
+    name: 'imports.localChapter.name',
+    numberFor: 'imports.localChapter.numberFor',
+    nameFor: 'imports.localChapter.nameFor',
+    hint: 'imports.localChapter.hint',
+  },
 };
 
 /**
@@ -104,7 +113,7 @@ export const IMPORT_TABLE_TEXTS: AssignmentTexts = {
 export function itemRow(
   item: ImportItem,
   title: (libraryId: string) => string,
-  chapters: readonly { id: string; name: string; previousVersion: boolean }[],
+  chapters: readonly { id: string; name: string; previousVersion: boolean; local: boolean }[],
 ): AssignmentRow {
   const status = itemStatus(item);
   const statusNotes: AssignmentNote[] = [];
@@ -158,12 +167,16 @@ export function itemRow(
           id: chapter.id,
           name: chapter.name,
           previousVersion: chapter.previousVersion,
+          local: chapter.local,
           lookup: { libraryId: assignment.libraryId, chapterId: chapter.id },
         }))
       : null,
     chapterId: assignment?.chapterId ?? null,
     chosen:
       assignment && item.chapter ? { id: item.chapter.id, name: item.chapter.name, previousVersion: item.chapter.previousVersion } : null,
+    local: assignment?.local ?? null,
+    // A chapter the source does not list can always become a local one, from what the analysis read.
+    localDraft: assignment ? (assignment.local ?? { number: item.number, name: item.chapterName || item.name }) : null,
     chapterNotes,
     conflict: item.conflict,
     invalid: !!item.invalidReason,
@@ -337,6 +350,14 @@ export class ImportReview {
 
     if (libraryId && chapterId) {
       void this.imports.chooseChapter(id, libraryId, chapterId);
+    }
+  }
+
+  protected chooseLocal(id: string, local: { number: string | null; name: string }) {
+    const libraryId = this.items().find((item) => item.id === id)?.assignment?.libraryId;
+
+    if (libraryId && local.name) {
+      void this.imports.chooseLocal(id, libraryId, local);
     }
   }
 

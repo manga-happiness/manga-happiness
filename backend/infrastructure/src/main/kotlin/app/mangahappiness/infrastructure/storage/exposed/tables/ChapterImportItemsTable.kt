@@ -34,6 +34,9 @@ internal object ChapterImportItemsTable : Table("chapter_import_items") {
     val jobId = text("job_id").nullable()
     val adoptionJobId = text("adoption_job_id").nullable()
     val detectedChapterKey = text("detected_chapter_key").nullable()
+    val localChapter = integer("local_chapter")
+    val localNumber = text("local_number").nullable()
+    val localName = text("local_name").nullable()
 
     override val primaryKey = PrimaryKey(id)
 

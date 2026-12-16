@@ -34,6 +34,15 @@
   }
 }
 
+// The number and name of a new local chapter, under the chapter choice.
+.local-fields {
+  max-width: 24rem;
+
+  .local-number {
+    width: 6rem;
+  }
+}
+
 // A suggestion is never shown as a choice already made.
 .suggestion {
   border-left: 3px dashed var(--accent);

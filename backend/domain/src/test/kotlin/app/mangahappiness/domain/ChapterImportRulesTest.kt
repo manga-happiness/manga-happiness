@@ -11,6 +11,7 @@ import app.mangahappiness.domain.models.imports.ImportAssignment
 import app.mangahappiness.domain.models.imports.ImportDetection
 import app.mangahappiness.domain.models.imports.ImportItemKind
 import app.mangahappiness.domain.models.imports.ImportedChapterIdentity
+import app.mangahappiness.domain.models.imports.LocalChapterDraft
 import app.mangahappiness.domain.models.imports.SuggestionLayer
 import app.mangahappiness.domain.models.library.LibraryChapter
 import app.mangahappiness.domain.models.library.LibraryEntry
@@ -18,9 +19,11 @@ import app.mangahappiness.domain.models.source.SourceReference
 import app.mangahappiness.domain.services.ChapterImportBusinessService
 import app.mangahappiness.domain.services.ChapterImportBusinessService.Blocker
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.time.ZoneOffset
 
 class ChapterImportRulesTest {
     private fun chapter(
@@ -145,5 +148,43 @@ class ChapterImportRulesTest {
         assertTrue(ChapterImportBusinessService.blockers(listOf(first, second.copy(marked = false))).isEmpty())
         assertEquals(setOf(Blocker.PENDING_ITEMS), ChapterImportBusinessService.blockers(listOf(first, item("c", "c.cbz"))))
         assertEquals(setOf(Blocker.NOTHING_MARKED), ChapterImportBusinessService.blockers(listOf(first.copy(marked = false))))
+    }
+
+    @Test
+    fun `a work without the chapter fills in a local one the user may change, and local numbers conflict`() {
+        val work = entry("Kingdom", listOf(LibraryChapter(chapter("c45", "45"), 1, 1)))
+        val assigned = ChapterImportBusinessService.assignWork(item("b", "Kingdom - Cap. 99.cbz"), work)
+        assertNull(assigned.assignment?.chapterId)
+        assertEquals(LocalChapterDraft("99", "Kingdom - Cap. 99"), assigned.assignment?.local)
+        assertTrue(assigned.assigned)
+        assertTrue(ChapterImportBusinessService.blockers(listOf(assigned)).isEmpty())
+
+        // A local chapter the user wrote survives a later assignment of the same work.
+        val renamed = ChapterImportBusinessService.chooseLocal(assigned, work, LocalChapterDraft("99.5", "Extra"))
+        assertEquals(LocalChapterDraft("99.5", "Extra"), ChapterImportBusinessService.assignWork(renamed, work).assignment?.local)
+
+        // Two local chapters with one number conflict; without a number they never do.
+        val other = ChapterImportBusinessService.assignWork(item("c", "Cap. 99.cbz"), work)
+        assertEquals(setOf("b", "c"), ChapterImportBusinessService.conflicts(listOf(assigned, other)))
+        val unnumbered = ChapterImportBusinessService.assignWork(item("d", "extras.cbz"), work)
+        assertEquals(LocalChapterDraft(null, "extras"), unnumbered.assignment?.local)
+        assertTrue(ChapterImportBusinessService.conflicts(listOf(unnumbered, unnumbered.copy(id = "e"))).isEmpty())
+
+        val local =
+            ChapterImportBusinessService.localChapter(
+                work,
+                LocalChapterDraft("99", "Cap. 99"),
+                "local-1",
+                "key-1",
+                1_000,
+                ZoneOffset.UTC,
+            )
+        assertTrue(local.local)
+        assertFalse(local.availableAtSource)
+        assertEquals(
+            listOf("source", "manga", "local-1", "key-1"),
+            listOf(local.chapter.reference.sourceId, local.chapter.mangaId, local.id, local.key),
+        )
+        assertEquals("99", local.chapter.canonicalNumber?.text)
     }
 }

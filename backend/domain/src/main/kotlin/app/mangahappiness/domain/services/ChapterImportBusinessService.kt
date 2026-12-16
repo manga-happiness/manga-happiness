@@ -1,17 +1,21 @@
 package app.mangahappiness.domain.services
 
+import app.mangahappiness.domain.models.catalog.Chapter
 import app.mangahappiness.domain.models.catalog.ChapterNumber
 import app.mangahappiness.domain.models.imports.AssignmentOrigin
 import app.mangahappiness.domain.models.imports.ChapterImportItem
 import app.mangahappiness.domain.models.imports.ImportAssignment
 import app.mangahappiness.domain.models.imports.ImportItemKind
 import app.mangahappiness.domain.models.imports.ImportedChapterIdentity
+import app.mangahappiness.domain.models.imports.LocalChapterDraft
 import app.mangahappiness.domain.models.imports.SuggestionLayer
 import app.mangahappiness.domain.models.library.ChapterKeys
 import app.mangahappiness.domain.models.library.LibraryChapter
 import app.mangahappiness.domain.models.library.LibraryEntry
+import app.mangahappiness.domain.models.source.SourceReference
 import java.math.BigInteger
 import java.text.Normalizer
+import java.time.ZoneId
 import java.util.Locale
 
 /**
@@ -26,6 +30,12 @@ object ChapterImportBusinessService {
         PENDING_ITEMS,
         CONFLICTS,
     }
+
+    /** The opaque reference of a local chapter: it names no source chapter. */
+    const val LOCAL_REFERENCE = """{"local":true}"""
+
+    /** The prefix of the ID of a local chapter, followed by a random UUID. */
+    const val LOCAL_PREFIX = "local-"
 
     private val digits = Regex("""\d+|\D+""")
     private val mihonSource = Regex("""^.+ \((?:[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*|ALL|all)\)$""")
@@ -185,8 +195,8 @@ object ChapterImportBusinessService {
 
     /**
      * [item] assigned to [entry] by the user: its chapter is matched by the number recognized with the
-     * work title, or left empty when no chapter of the list has it. A chapter the user picked for the
-     * same work is kept.
+     * work title, or, when no chapter of the list has it, a local chapter with the recognized number
+     * and name. A chapter the user picked for the same work is kept.
      */
     fun assignWork(
         item: ChapterImportItem,
@@ -198,8 +208,10 @@ object ChapterImportBusinessService {
         ) {
             return item.copy(assignment = current.copy(origin = AssignmentOrigin.USER))
         }
-        val chapter = matchChapter(entry, number(item, entry.snapshot.details.manga.title))
-        return item.copy(assignment = ImportAssignment(entry.libraryId, chapter?.id, AssignmentOrigin.USER))
+        val number = number(item, entry.snapshot.details.manga.title)
+        val chapter = matchChapter(entry, number)
+        val local = if (chapter == null) localDraft(item, number) else null
+        return item.copy(assignment = ImportAssignment(entry.libraryId, chapter?.id, AssignmentOrigin.USER, local = local))
     }
 
     /** [item] with the chapter the user picked from [entry]'s list; the choice survives later changes. */
@@ -212,12 +224,67 @@ object ChapterImportBusinessService {
         return item.copy(assignment = ImportAssignment(entry.libraryId, chapterId, AssignmentOrigin.USER, chapterChosen = true))
     }
 
-    /** The marked items that point at the same chapter as another marked item. */
+    /** [item] imported into a local chapter of [entry] as the user wrote it; the choice survives later changes. */
+    fun chooseLocal(
+        item: ChapterImportItem,
+        entry: LibraryEntry,
+        draft: LocalChapterDraft,
+    ): ChapterImportItem =
+        item.copy(assignment = ImportAssignment(entry.libraryId, null, AssignmentOrigin.USER, chapterChosen = true, local = draft))
+
+    /**
+     * The local chapter proposed for [item]: the canonical [number] recognized for it (null when none
+     * was) and the chapter name the analysis read, the item name otherwise.
+     */
+    fun localDraft(
+        item: ChapterImportItem,
+        number: ChapterNumber?,
+    ): LocalChapterDraft {
+        val name =
+            item.detection.chapterName
+                .trim()
+                .ifEmpty { itemName(item.path, item.kind) }
+                .ifBlank { number?.text ?: item.path }
+                .take(LocalChapterDraft.MAX_NAME)
+        return LocalChapterDraft(number?.text?.take(LocalChapterDraft.MAX_NUMBER), name)
+    }
+
+    /**
+     * The local chapter [draft] creates in [entry] under [id] and [key] at [now]: of the work's source
+     * work, never available at the source, its number recognized with the work title, released the day
+     * it was imported in [zone]. Its reference only marks it as local and is never sent to a source.
+     */
+    fun localChapter(
+        entry: LibraryEntry,
+        draft: LocalChapterDraft,
+        id: String,
+        key: String,
+        now: Long,
+        zone: ZoneId,
+    ): LibraryChapter {
+        val manga = entry.snapshot.details.manga.reference
+        val chapter = Chapter(SourceReference(manga.sourceId, id, LOCAL_REFERENCE), manga.id, draft.name, draft.number)
+        return LibraryChapter(
+            ChapterListBusinessService.canonical(chapter, entry.snapshot.details.manga.title),
+            firstSeenAt = now,
+            lastSeenAt = now,
+            availableAtSource = false,
+            key = key,
+            releaseDate = ChapterReleaseBusinessService.releaseDate(null, now, zone),
+            local = true,
+        )
+    }
+
+    /** The marked items that point at the same chapter (listed, or local with the same number) as another marked item. */
     fun conflicts(items: List<ChapterImportItem>): Set<String> =
         items
             .filter { it.marked && it.assigned }
-            .groupBy { checkNotNull(it.assignment).libraryId to it.assignment.chapterId }
-            .values
+            .groupBy { item ->
+                val assignment = checkNotNull(item.assignment)
+                // Local chapters of the same work conflict by number; one without a number never does.
+                val local = assignment.local?.let { ChapterNumber.recognize(it.number, it.name)?.text ?: item.id }
+                Triple(assignment.libraryId, assignment.chapterId, local)
+            }.values
             .filter { it.size > 1 }
             .flatten()
             .mapTo(linkedSetOf()) { it.id }

@@ -11,7 +11,8 @@ package app.mangahappiness.application.models
  * same canonical number are one row: this one is the variant shown, [variants] the others, and
  * [latestVersionId] the variant "Baixar versão mais atual" downloads; [downloadedPreviousVersion]
  * also says that the download read is of a variant that is not the latest. [downloadId] names the
- * downloaded chapter read, for deleting its files.
+ * downloaded chapter read, for deleting its files. A [local] chapter was created by a chapter
+ * import because the source does not list it: it is read only from its download.
  */
 data class ChapterView(
     val id: String,
@@ -29,4 +30,5 @@ data class ChapterView(
     val latestVersionId: String? = null,
     val variants: List<ReplacedChapterView> = emptyList(),
     val downloadId: String? = null,
+    val local: Boolean = false,
 )

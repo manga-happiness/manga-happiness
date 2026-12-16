@@ -6,9 +6,11 @@ import app.mangahappiness.domain.models.source.SourceReference
 import app.mangahappiness.domain.services.ChapterListBusinessService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.time.LocalDate
 
 class ChapterListMergeTest {
     private fun chapter(
@@ -207,5 +209,49 @@ class ChapterListMergeTest {
         var drawn = 0
         val keyed = ChapterListBusinessService.withKeys(stored) { "new-${++drawn}" }
         assertEquals(listOf("key-c", "key-c", "key-c", "new-1"), keyed.map { it.key })
+    }
+
+    @Test
+    fun `a local chapter merges into the source chapter of its number and hands over only its key`() {
+        val local =
+            LibraryChapter(
+                Chapter(SourceReference("toon", "local-1", """{"local":true}"""), "work", "Imported 5", "5"),
+                1,
+                1,
+                availableAtSource = false,
+                key = "key-local",
+                releaseDate = LocalDate.of(2020, 1, 1),
+                local = true,
+            )
+        val previous = durable(chapter("4")) + local
+        val result = merge(previous, chapter("5"), chapter("4"))
+        val merged = result.chapters.single { it.id == "5" }
+        assertEquals("key-local", merged.key)
+        assertEquals(20L, merged.firstSeenAt)
+        assertNotEquals(local.releaseDate, merged.releaseDate)
+        // Not new: the user already has it, so nothing is discovered or downloaded for it.
+        assertTrue(result.discovered.isEmpty())
+        assertEquals(mapOf("local-1" to "5"), result.reposts)
+        val kept = result.chapters.single { it.id == "local-1" }
+        assertTrue(kept.local)
+        assertFalse(kept.availableAtSource)
+        assertEquals("5", kept.supersededBy)
+
+        // A baseline (a migration) merges it too.
+        val baseline = ChapterListBusinessService.merge(listOf(local), listOf(chapter("5")), "Obra", 30, baseline = true)
+        assertEquals("key-local", baseline.chapters.single { it.id == "5" }.key)
+
+        // Without that number at the source it stays as it is and never counts as vanished.
+        val alone = merge(previous, chapter("4"))
+        assertTrue(alone.vanished.isEmpty())
+        assertNull(alone.chapters.single { it.id == "local-1" }.supersededBy)
+        assertEquals("key-local", alone.chapters.single { it.id == "local-1" }.key)
+
+        // Moved to another source work, it keeps its key and is merged again by the new list.
+        val moved = ChapterListBusinessService.keptLocals(listOf(kept), SourceReference("other", "work-2", "{}")).single()
+        assertEquals(listOf("other", "work-2"), listOf(moved.chapter.reference.sourceId, moved.chapter.mangaId))
+        assertNull(moved.supersededBy)
+        assertEquals("key-local", moved.key)
+        assertTrue(moved.local)
     }
 }

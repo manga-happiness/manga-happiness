@@ -16,6 +16,12 @@ import java.time.LocalDate
  * [releaseDate] is the calendar day the chapter came out: the date the source informed or, without
  * it, the day the work first listed the chapter. It is fixed when the chapter enters the list and
  * inherited by a repost; it is null only in a list built in memory from source data alone.
+ *
+ * A [local] chapter was created by a chapter import for a chapter the source does not list: it is
+ * never available at the source, its reference is never sent to a source, it is read only through
+ * its imported downloaded chapter and it takes no part in the predicted release date. When the
+ * source lists a chapter with its canonical number, that chapter takes its key (so the download,
+ * the read state and the progress follow it) and the local chapter is kept as replaced by it.
  */
 data class LibraryChapter(
     val chapter: Chapter,
@@ -25,8 +31,13 @@ data class LibraryChapter(
     val supersededBy: String? = null,
     val key: String? = null,
     val releaseDate: LocalDate? = null,
+    val local: Boolean = false,
 ) {
     val id: String get() = chapter.reference.id
 
     val superseded: Boolean get() = supersededBy != null
+
+    init {
+        require(!local || !availableAtSource) { "A local chapter is never available at the source" }
+    }
 }

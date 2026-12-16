@@ -3,6 +3,7 @@ package app.mangahappiness.application.stores
 import app.mangahappiness.application.models.DownloadRegistration
 import app.mangahappiness.domain.models.download.DownloadedChapter
 import app.mangahappiness.domain.models.download.OutputFormat
+import app.mangahappiness.domain.models.library.LibraryChapter
 
 /**
  * Downloaded chapters: the only record linking a chapter to its final files. A work has at most one
@@ -33,12 +34,18 @@ interface DownloadedChapterStore {
      * [DownloadedChapter.chapterKey] only says which one it was recorded with) and with the library
      * link of its work when it has one. The downloaded chapter in its place under another id is
      * replaced, and its output recorded for removal. Registering the same id again updates it.
+     * With [local], the import's local chapter is added to the work's list in the same transaction,
+     * so the downloaded chapter takes its key; it fails when the work is gone.
      */
-    fun register(chapter: DownloadedChapter): DownloadRegistration
+    fun register(
+        chapter: DownloadedChapter,
+        local: LibraryChapter? = null,
+    ): DownloadRegistration
 
     /**
      * Deletes the downloaded chapter [id] while it still records [relativePath], after its files
-     * were deleted. False when it is gone or changed.
+     * were deleted. False when it is gone or changed. The local chapter of its work it was the only
+     * copy of (one with its key that no source chapter replaced) is removed from the list with it.
      */
     fun delete(
         id: String,

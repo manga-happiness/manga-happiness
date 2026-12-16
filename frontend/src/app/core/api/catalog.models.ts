@@ -79,6 +79,11 @@ export interface Chapter {
   variants?: ReplacedChapter[];
   /** The downloaded chapter the reader opens for this chapter, which deleting its files names. */
   downloadId?: string | null;
+  /**
+   * In a library work, a chapter a chapter import created because the source does not list it: it is
+   * read only from its download and leaves the work when that download is deleted.
+   */
+  local?: boolean;
 }
 
 /** A library chapter the source replaced by a repost, shown with its replacement. */

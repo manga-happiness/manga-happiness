@@ -258,7 +258,11 @@
                   }
                 </small>
               }
-              @if (chapter.availableAtSource === false) {
+              @if (chapter.local) {
+                <small class="source-state muted">
+                  <app-local-chapter-badge [focusable]="!route" />
+                </small>
+              } @else if (chapter.availableAtSource === false) {
                 <small class="source-state muted">
                   <svg lucideCloudOff class="size-3 shrink-0" aria-hidden="true"></svg>{{ 'catalog.unavailableAtSource' | translate }}
                 </small>
@@ -314,7 +318,9 @@
               [menuItems]="chapterMenuItems().get(chapter.id) ?? []"
               (markReading)="markChapter(chapter, $event)"
               (requestDownload)="downloadOne(chapter)"
-              (requestRemoval)="state?.kind === 'downloaded' && state.downloadId && askRemoval(state.downloadId, chapter.name)"
+              (requestRemoval)="
+                state?.kind === 'downloaded' && state.downloadId && askRemoval(state.downloadId, chapter.name, !!chapter.local)
+              "
               (requestCancellation)="state?.kind === 'active' && askCancel(state.jobId, chapter.name)"
             />
             @if (chapter.variants?.length) {

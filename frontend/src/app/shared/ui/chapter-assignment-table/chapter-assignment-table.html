@@ -96,17 +96,27 @@
           </td>
           <td>
             @if (row.chapters; as chapters) {
+              @let localTexts = texts().local;
               <select
                 [disabled]="busy()"
                 [attr.aria-label]="texts().chapterFor | translate: { name: row.name }"
                 (change)="chapter(row, $event)"
               >
-                @if (!row.chapterId) {
+                @if (!row.chapterId && !row.local) {
                   <option value="">{{ texts().chooseChapter | translate }}</option>
+                }
+                @if (localTexts && (row.local || row.localDraft)) {
+                  <option [value]="localChoice" [selected]="!!row.local">{{ localTexts.choice | translate }}</option>
                 }
                 @for (chapter of chapters; track chapter.id) {
                   <option [value]="chapter.id" [selected]="chapter.id === row.chapterId" [hidden]="!visibleChapters().has(chapter)">
-                    {{ chapter.previousVersion ? (texts().previousVersion | translate: { name: chapter.name }) : chapter.name }}
+                    @if (chapter.previousVersion) {
+                      {{ texts().previousVersion | translate: { name: chapter.name } }}
+                    } @else if (chapter.local && localTexts) {
+                      {{ localTexts.listed | translate: { name: chapter.name } }}
+                    } @else {
+                      {{ chapter.name }}
+                    }
                   </option>
                 }
                 @if (missing(row) && row.chosen; as chosen) {
@@ -115,6 +125,44 @@
                   </option>
                 }
               </select>
+              @if (row.local; as local) {
+                @if (localTexts) {
+                  <div class="local-fields mt-2 grid gap-2">
+                    <span class="muted inline-flex flex-wrap items-center gap-2 text-sm">
+                      <app-local-chapter-badge />{{ localTexts.hint | translate }}
+                    </span>
+                    <div class="flex flex-wrap gap-2">
+                      <label class="grid gap-1 text-sm">
+                        {{ localTexts.number | translate }}
+                        <input
+                          #localNumber
+                          class="local-number"
+                          type="text"
+                          inputmode="decimal"
+                          maxlength="32"
+                          [value]="local.number ?? ''"
+                          [disabled]="busy()"
+                          [attr.aria-label]="localTexts.numberFor | translate: { name: row.name }"
+                          (change)="saveLocal(row, localNumber, localName)"
+                        />
+                      </label>
+                      <label class="grid min-w-0 flex-1 gap-1 text-sm">
+                        {{ localTexts.name | translate }}
+                        <input
+                          #localName
+                          type="text"
+                          maxlength="512"
+                          required
+                          [value]="local.name"
+                          [disabled]="busy()"
+                          [attr.aria-label]="localTexts.nameFor | translate: { name: row.name }"
+                          (change)="saveLocal(row, localNumber, localName)"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                }
+              }
             }
             @for (note of row.chapterNotes; track $index) {
               <span class="block text-sm" [class.muted]="note.tone === 'muted'" [class.inline-warning]="note.tone === 'warning'">

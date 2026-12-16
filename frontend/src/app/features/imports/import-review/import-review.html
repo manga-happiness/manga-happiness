@@ -74,6 +74,7 @@
       (mark)="imports.mark([$event.id], $event.marked)"
       (accept)="imports.acceptSuggestions([$event])"
       (chooseChapter)="chooseChapter($event.id, $event.chapterId)"
+      (chooseLocal)="chooseLocal($event.id, $event.local)"
     />
     <ng-template #itemCell let-id>
       @if (itemOf(id); as item) {

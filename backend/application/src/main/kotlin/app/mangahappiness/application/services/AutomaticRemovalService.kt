@@ -120,6 +120,8 @@ class AutomaticRemovalService(
         val entry = entry(chapter) ?: return
         if (!categories.rule(CategoryUse.REMOVAL.key).admits(categories.categoriesOf(entry.libraryId))) return
         val listed = entry.chapter(chapter.chapterId) ?: return
+        // A local chapter's download is its only copy: the source can never give it back.
+        if (listed.local) return
         if ((!listed.availableAtSource || listed.superseded) && !settings.removeUnavailable) return
         if (requireListedReaders && settings.users.any { progress.chapter(it, chapter)?.read != true }) return
         val keys = ChapterKeyBusinessService.keys(entry.chapters)

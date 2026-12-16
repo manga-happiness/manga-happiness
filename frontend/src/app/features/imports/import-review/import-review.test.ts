@@ -134,14 +134,17 @@ describe('import rows of the shared table', () => {
 
   it('shows an assignment as the work and a suggestion only apart from it', () => {
     const chosen = itemRow(item('a', { assignment: { ...assigned('lib-1', 'c-1'), origin: 'MANIFEST' } }), title, [
-      { id: 'c-1', name: 'Ch 1', previousVersion: false },
+      { id: 'c-1', name: 'Ch 1', previousVersion: false, local: false },
     ]);
 
     expect(chosen.work).toEqual({ title: 'Work lib-1', notes: [{ key: 'imports.byManifest' }] });
     expect(chosen.suggestion).toBeNull();
     expect(chosen.chapters).toEqual([
-      { id: 'c-1', name: 'Ch 1', previousVersion: false, lookup: { libraryId: 'lib-1', chapterId: 'c-1' } },
+      { id: 'c-1', name: 'Ch 1', previousVersion: false, local: false, lookup: { libraryId: 'lib-1', chapterId: 'c-1' } },
     ]);
+    expect(chosen.local).toBeNull();
+    // A listed chapter can still be traded for a local one, starting from what the analysis read.
+    expect(chosen.localDraft).toEqual({ number: null, name: 'a' });
     expect(chosen.status).toEqual({ key: 'imports.status.ASSIGNED', tone: 'complete' });
 
     const suggested = itemRow(item('b', { suggestedLibraryId: 'lib-2', suggestionLayer: 'NAME' }), title, []);
@@ -149,6 +152,27 @@ describe('import rows of the shared table', () => {
     expect(suggested.work).toBeNull();
     expect(suggested.suggestion).toMatchObject({ label: { key: 'imports.suggested', params: { title: 'Work lib-2' } }, acceptable: true });
     expect(suggested.chapters).toBeNull();
+  });
+
+  it('offers a local chapter, filled in, when the work lists none for the item', () => {
+    const local = { number: '5', name: 'Capítulo 5' };
+    const row = itemRow(
+      item('d', { number: '5', assignment: { libraryId: 'lib-1', chapterId: null, origin: 'USER', chapterChosen: false, local } }),
+      title,
+      [{ id: 'c-1', name: 'Ch 1 (imported)', previousVersion: false, local: true }],
+    );
+
+    expect(
+      itemStatus(item('d', { assignment: { libraryId: 'lib-1', chapterId: null, origin: 'USER', chapterChosen: false, local } })),
+    ).toBe('ASSIGNED');
+    expect(row.chapterId).toBeNull();
+    expect(row.local).toEqual(local);
+    expect(row.localDraft).toEqual(local);
+    expect(row.chapters?.[0]?.local).toBe(true);
+    expect(IMPORT_TABLE_TEXTS.local?.choice).toBe('imports.localChapter.choice');
+    expect(
+      summary([item('d', { assignment: { libraryId: 'lib-1', chapterId: null, origin: 'USER', chapterChosen: false, local } })], {}),
+    ).toEqual([{ title: 'lib-1', count: 1 }]);
   });
 
   it('keeps invalid items without a work or suggestion and with their reason', () => {

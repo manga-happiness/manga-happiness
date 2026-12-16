@@ -172,7 +172,8 @@ class MihonExportService(
                                         it.libraryId,
                                         it.snapshot.details.manga.reference,
                                         it.snapshot.details.manga.title,
-                                        it.chapters.map { listed -> listed.chapter },
+                                        // A local chapter names no source chapter, so it has no upstream URL.
+                                        it.chapters.filterNot { listed -> listed.local }.map { listed -> listed.chapter },
                                     )
                                 },
                                 "mihon-export-${newId()}",

@@ -1,11 +1,12 @@
 import type { DestroyRef } from '@angular/core';
 import type { Confirmation } from '../confirmation.js';
 
-export function confirmChapterRemoval(confirmation: Confirmation, owner: DestroyRef, name: string) {
+/** Confirms deleting a chapter's files; a [local] chapter is its only copy and leaves the work with them. */
+export function confirmChapterRemoval(confirmation: Confirmation, owner: DestroyRef, name: string, local = false) {
   return confirmation.ask(
     {
       header: 'catalog.deleteChapterTitle',
-      message: 'catalog.deleteChapterConsequence',
+      message: local ? 'catalog.deleteLocalChapterConsequence' : 'catalog.deleteChapterConsequence',
       params: { name },
       accept: 'catalog.deleteChapter',
       reject: 'catalog.cancelChapterRemoval',

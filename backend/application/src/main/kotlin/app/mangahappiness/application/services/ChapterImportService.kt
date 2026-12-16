@@ -25,12 +25,15 @@ import app.mangahappiness.domain.models.imports.ImportOutcome
 import app.mangahappiness.domain.models.imports.ImportResult
 import app.mangahappiness.domain.models.imports.ImportSessionState
 import app.mangahappiness.domain.models.imports.ImportSettings
+import app.mangahappiness.domain.models.imports.LocalChapterDraft
 import app.mangahappiness.domain.models.library.LibraryEntry
 import app.mangahappiness.domain.services.ChapterImportBusinessService
+import app.mangahappiness.domain.services.ChapterListBusinessService
 import app.mangahappiness.domain.services.WorkNsfwBusinessService
 import java.io.IOException
 import java.io.InputStream
 import java.io.UncheckedIOException
+import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
@@ -64,8 +67,12 @@ class ChapterImportService(
         },
     private val failed: (sessionId: String, failure: Exception) -> Unit = { _, _ -> },
     private val settings: ChapterImportSettingsStore? = null,
+    /** The zone of the import day a local chapter is released on. */
+    private val zone: ZoneId = ZoneId.systemDefault(),
 ) : AutoCloseable {
     private val locks = ConcurrentHashMap<String, Any>()
+
+    private fun LibraryEntry.title(): String = snapshot.details.manga.title
 
     /** The published limits: the upload limits administrators configured, the item count and expiry. */
     fun limits(): ImportLimits {
@@ -263,6 +270,40 @@ class ChapterImportService(
             listOf(ChapterImportBusinessService.chooseChapter(item, entry, chapterId))
         }
 
+    /**
+     * Puts on [itemId] a local chapter of the item's work (or of [libraryId]) numbered [number] and
+     * named [name], for a chapter its source does not list; the choice is kept. Fails with
+     * `IMPORT_INVALID_LOCAL_CHAPTER` for a blank or too long name, or a number that is not a plain
+     * non-negative decimal.
+     */
+    fun chooseLocal(
+        owner: String,
+        id: String,
+        itemId: String,
+        libraryId: String?,
+        number: String?,
+        name: String,
+    ): ImportSessionView {
+        val written = number?.trim()?.takeIf { it.isNotEmpty() }
+        if (written != null &&
+            ChapterNumber.ofSource(written) == null
+        ) {
+            throw ChapterImportFailure(ChapterImportFailure.INVALID_LOCAL_CHAPTER)
+        }
+        val draft =
+            try {
+                LocalChapterDraft(written, name.trim())
+            } catch (_: IllegalArgumentException) {
+                throw ChapterImportFailure(ChapterImportFailure.INVALID_LOCAL_CHAPTER)
+            }
+        return review(owner, id) { items ->
+            val item = selected(items, listOf(itemId), valid = true).single()
+            val work = libraryId ?: item.assignment?.libraryId ?: throw ChapterImportFailure(ChapterImportFailure.WORK_NOT_IN_LIBRARY)
+            val entry = library.entryById(work) ?: throw ChapterImportFailure(ChapterImportFailure.WORK_NOT_IN_LIBRARY)
+            listOf(ChapterImportBusinessService.chooseLocal(item, entry, draft))
+        }
+    }
+
     /** Takes the work and chapter off [itemIds], leaving them pending. */
     fun clear(
         owner: String,
@@ -448,7 +489,16 @@ class ChapterImportService(
                         assignment = ImportAssignment(entry.libraryId, current.id, AssignmentOrigin.MANIFEST),
                     )
                 }
-                return pending.copy(suggestedLibraryId = entry.libraryId)
+                // Another chapter with its number is only suggested: an unknown chapter never decides it.
+                val number = ChapterImportBusinessService.number(pending, entry.title())
+                val listed = ChapterImportBusinessService.matchChapter(entry, number)
+                if (listed != null) return pending.copy(suggestedLibraryId = entry.libraryId)
+                // The manifest names this work, whose list has no chapter with its number: a local chapter keeps it.
+                val local = ChapterImportBusinessService.localDraft(pending, number)
+                return pending.copy(
+                    suggestedLibraryId = entry.libraryId,
+                    assignment = ImportAssignment(entry.libraryId, null, AssignmentOrigin.MANIFEST, local = local),
+                )
             }
         }
         val suggestion = ChapterImportBusinessService.suggestWork(pending, entries) ?: return pending
@@ -492,8 +542,24 @@ class ChapterImportService(
         val assignment = item.assignment ?: return ImportResult(ImportOutcome.FAILED, PENDING)
         val entry =
             library.entryById(assignment.libraryId) ?: return ImportResult(ImportOutcome.FAILED, ChapterImportFailure.WORK_NOT_IN_LIBRARY)
+        val local = assignment.local
         val chapter =
-            assignment.chapterId?.let(entry::chapter) ?: return ImportResult(ImportOutcome.FAILED, ChapterImportFailure.CHAPTER_NOT_IN_LIST)
+            if (local != null) {
+                // The source may have listed the chapter since the review: it then takes the import, as a merge would.
+                val number = ChapterNumber.recognize(local.number, local.name, entry.title())
+                ChapterImportBusinessService.matchChapter(entry, number)
+                    ?: ChapterImportBusinessService.localChapter(
+                        entry,
+                        local,
+                        ChapterImportBusinessService.LOCAL_PREFIX + newId(),
+                        ChapterListBusinessService.randomKey(),
+                        now(),
+                        zone,
+                    )
+            } else {
+                assignment.chapterId?.let(entry::chapter)
+                    ?: return ImportResult(ImportOutcome.FAILED, ChapterImportFailure.CHAPTER_NOT_IN_LIST)
+            }
         val downloadId = newId()
         // Recorded before promotion, so a crash in between is reconciled instead of leaving an output without a record.
         store.updateItems(listOf(item.copy(adoptionJobId = downloadId)))
@@ -614,6 +680,7 @@ class ChapterImportService(
             ChapterNumber.of(chapter.chapter)?.text,
             downloaded,
             chapter.superseded,
+            chapter.local,
         )
     }
 

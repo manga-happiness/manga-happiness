@@ -34,6 +34,7 @@ import { CatalogSkeleton } from '../../../shared/ui/catalog-skeleton/catalog-ske
 import { confirmChapterCancellation, confirmChapterRemoval } from '../../../shared/ui/chapter-actions/chapter-action-confirmation.js';
 import { ChapterActions } from '../../../shared/ui/chapter-actions/chapter-actions.js';
 import { ChapterStatusFilter } from '../../../shared/ui/chapter-status-filter/chapter-status-filter.js';
+import { LocalChapterBadge } from '../../../shared/ui/local-chapter-badge/local-chapter-badge.js';
 import { MangaCover } from '../../../shared/ui/manga-cover/manga-cover.js';
 import { RefreshButton } from '../../../shared/ui/refresh-button/refresh-button.js';
 import { Confirmation } from '../../../shared/ui/confirmation.js';
@@ -85,6 +86,7 @@ const identity = (details: Details) => details.manga.libraryId ?? `${details.man
     CatalogSkeleton,
     ChapterStatusFilter,
     ChapterActions,
+    LocalChapterBadge,
   ],
   providers: [ChapterDownloads, ReadingProgressState, TrackerLinksState],
   templateUrl: './manga-details.html',
@@ -119,6 +121,8 @@ export class MangaDetails {
   readonly refresh = output<RefreshPart>();
   readonly download = output<string[]>();
   readonly refreshCover = output<void>();
+  /** The stored chapter list changed here (a local chapter left with its files); no source is queried. */
+  readonly chaptersChanged = output<void>();
 
   protected readonly busy = computed(() => this.submitting() || this.loading());
   protected readonly updatingDetails = computed(() => this.refreshing() === 'DETAILS' || this.refreshing() === 'ALL');
@@ -509,16 +513,21 @@ export class MangaDetails {
   }
 
   /** Deletes the downloaded files of one chapter after the confirmation. */
-  protected async askRemoval(downloadId: string, name: string) {
+  protected async askRemoval(downloadId: string, name: string, local = false) {
     if (this.downloads.removing()) {
       return;
     }
 
     this.downloads.clearError();
-    const accepted = await confirmChapterRemoval(this.confirmation, this.destroyRef, name);
+    const accepted = await confirmChapterRemoval(this.confirmation, this.destroyRef, name, local);
 
     if (accepted && !this.downloads.removing()) {
-      await this.downloads.remove(downloadId);
+      const removed = await this.downloads.remove(downloadId);
+
+      // A local chapter leaves the work with its only files, so the chapter list is read again.
+      if (removed && local) {
+        this.chaptersChanged.emit();
+      }
     }
   }
 

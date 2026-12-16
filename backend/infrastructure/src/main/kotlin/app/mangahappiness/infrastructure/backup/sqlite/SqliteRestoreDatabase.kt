@@ -517,7 +517,9 @@ internal class SqliteRestoreDatabase(
     /**
      * Moves a work to another source, keeping its library id: the new chapter list replaces the old
      * one (a chapter keeps the key of the old chapter with its canonical number) and reading progress
-     * follows the canonical numbers. Returns the chapters whose progress found no match.
+     * follows the canonical numbers. A local chapter whose number the new list does not have is kept,
+     * naming the new source work, so its imported download stays with the work. Returns the chapters
+     * whose progress found no match.
      */
     private fun replace(
         connection: Connection,
@@ -540,7 +542,17 @@ internal class SqliteRestoreDatabase(
                 .rows(
                     connection,
                     "server_library_chapters",
-                    listOf("library_id", "chapter_id", "chapter_json", "number_canonical", "chapter_key"),
+                    listOf(
+                        "library_id",
+                        "chapter_id",
+                        "chapter_json",
+                        "number_canonical",
+                        "chapter_key",
+                        "local_chapter",
+                        "first_seen_at",
+                        "release_date",
+                        "superseded_by",
+                    ),
                 ).filter { it[0] == libraryId }
         val keyByNumber = old.filter { it[3] != null && it[4] != null }.associate { it[3] to it[4] }
         val numberById = old.associate { it[1] to it[3] }
@@ -565,6 +577,7 @@ internal class SqliteRestoreDatabase(
             it.executeUpdate()
         }
         val newByNumber = mutableMapOf<String, Pair<String, String>>()
+        val used = mutableSetOf<String>()
         details.chapters.forEachIndexed { position, chapter ->
             val number = ChapterNumber.of(chapter)?.text
             val key =
@@ -585,6 +598,30 @@ internal class SqliteRestoreDatabase(
                     it.setLong(6, now())
                     it.setLong(7, now())
                     it.setString(8, key)
+                    it.executeUpdate()
+                }
+            used += key
+        }
+        // A local chapter the old source had merged comes back too when the new source lacks its number.
+        val locals = old.filter { it[5] == "1" && it[4] != null && it[4] !in used }.distinctBy { it[4] }
+        locals.forEachIndexed { index, row ->
+            val stored = CatalogJson.chapter(checkNotNull(row[2]))
+            val local = stored.copy(reference = stored.reference.copy(sourceId = sourceId), mangaId = mangaId)
+            connection
+                .prepareStatement(
+                    "INSERT INTO server_library_chapters (library_id, chapter_id, chapter_json, number_canonical, position, " +
+                        "first_seen_at, last_seen_at, available_at_source, chapter_key, release_date, local_chapter) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1)",
+                ).use {
+                    it.setString(1, libraryId)
+                    it.setString(2, row[1])
+                    it.setString(3, CatalogJson.encodeChapter(local))
+                    it.setString(4, row[3])
+                    it.setInt(5, details.chapters.size + index)
+                    it.setLong(6, row[6]?.toLongOrNull() ?: now())
+                    it.setLong(7, now())
+                    it.setString(8, row[4])
+                    it.setString(9, row[7])
                     it.executeUpdate()
                 }
         }

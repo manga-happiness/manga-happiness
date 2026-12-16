@@ -131,7 +131,23 @@ fun Route.chapterImportRoutes() {
             val sessionId = call.pathParameter("sessionId")
             val itemId = call.pathParameter("itemId")
             val body = call.receiveJson<ImportChapterRequest>()
-            call.respondSession(call.blocking { imports.chooseChapter(user, sessionId, itemId, body.libraryId, body.chapterId) })
+            val chapterId = body.chapterId
+            val local = body.local
+            val view =
+                when {
+                    chapterId != null && local == null -> {
+                        call.blocking { imports.chooseChapter(user, sessionId, itemId, body.libraryId, chapterId) }
+                    }
+
+                    chapterId == null && local != null -> {
+                        call.blocking { imports.chooseLocal(user, sessionId, itemId, body.libraryId, local.number, local.name) }
+                    }
+
+                    else -> {
+                        throw ChapterImportFailure(ChapterImportFailure.INVALID_LOCAL_CHAPTER)
+                    }
+                }
+            call.respondSession(view)
         }
         post("/{sessionId}/options") {
             val user = call.user()
@@ -177,6 +193,7 @@ fun StatusPagesConfig.chapterImportErrors() {
 
                 ChapterImportFailure.INVALID_PATH, ChapterImportFailure.NAME_TOO_LONG,
                 ChapterImportFailure.UNSUPPORTED_FILE, ChapterImportFailure.UPLOAD_INCOMPLETE,
+                ChapterImportFailure.INVALID_LOCAL_CHAPTER,
                 -> {
                     HttpStatusCode.BadRequest
                 }
@@ -225,6 +242,15 @@ private data class ImportAssignmentResponse(
     val chapterId: String?,
     val origin: String,
     val chapterChosen: Boolean,
+    /** The local chapter the item creates, when the work lists none for it. */
+    val local: ImportLocalChapterBody? = null,
+)
+
+/** A local chapter as the review shows and sends it: its displayed number, if any, and its name. */
+@Serializable
+private data class ImportLocalChapterBody(
+    val number: String? = null,
+    val name: String,
 )
 
 @Serializable
@@ -236,6 +262,8 @@ private data class ImportChapterResponse(
     val downloaded: Boolean,
     /** A version a repost replaced; the work lists its replacement now. */
     val previousVersion: Boolean,
+    /** A local chapter an earlier import created; the source does not list it. */
+    val local: Boolean,
 ) {
     companion object {
         fun of(chapter: ImportWorkChapter) =
@@ -246,6 +274,7 @@ private data class ImportChapterResponse(
                 chapter.canonicalNumber,
                 chapter.downloaded,
                 chapter.previousVersion,
+                chapter.local,
             )
     }
 }
@@ -337,7 +366,15 @@ private data class ImportSessionResponse(
             view.numbers[item.id],
             item.suggestedLibraryId,
             item.suggestionLayer?.name,
-            item.assignment?.let { ImportAssignmentResponse(it.libraryId, it.chapterId, it.origin.name, it.chapterChosen) },
+            item.assignment?.let { assignment ->
+                ImportAssignmentResponse(
+                    assignment.libraryId,
+                    assignment.chapterId,
+                    assignment.origin.name,
+                    assignment.chapterChosen,
+                    assignment.local?.let { ImportLocalChapterBody(it.number, it.name) },
+                )
+            },
             view.chapters[item.id]?.let(ImportChapterResponse::of),
             item.marked,
             item.id in view.conflicts,
@@ -385,7 +422,10 @@ private data class ImportMarkRequest(
 @Serializable
 private data class ImportChapterRequest(
     val libraryId: String? = null,
-    val chapterId: String,
+    /** A chapter of the work's list; exactly one of it and [local] is sent. */
+    val chapterId: String? = null,
+    /** A local chapter to create, for a chapter the source does not list. */
+    val local: ImportLocalChapterBody? = null,
 )
 
 @Serializable

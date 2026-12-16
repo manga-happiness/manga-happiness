@@ -13,6 +13,7 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterDiscovery
 import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterUpdateItemsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.DomainEventsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryChaptersTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryEntriesTable
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
@@ -106,16 +107,53 @@ internal class LibraryChapterRecords(
         }
     }
 
-    /** Replaces the list of [libraryId] with [details] as a baseline seen at [at]. */
+    /**
+     * Replaces the list of [libraryId] with [details] as a baseline seen at [at]. Its local chapters
+     * are kept, now naming the source work of [details], and merge into its chapters by number.
+     */
     fun baseline(
         libraryId: String,
         details: MangaDetails,
         at: Long,
     ): List<LibraryChapter> {
+        val locals = ChapterListBusinessService.keptLocals(load(libraryId), details.manga.reference)
         ServerLibraryChaptersTable.deleteWhere { ServerLibraryChaptersTable.libraryId eq libraryId }
-        val merged = ChapterListBusinessService.merge(emptyList(), details.chapters, details.manga.title, at, baseline = true, zone = zone)
+        val merged = ChapterListBusinessService.merge(locals, details.chapters, details.manga.title, at, baseline = true, zone = zone)
         write(libraryId, merged.chapters)
         return merged.chapters
+    }
+
+    /**
+     * Adds the local [chapter] to the list of [libraryId], placed by its canonical number among the
+     * chapters (newest first) and last without a number. Fails when the work is gone.
+     */
+    fun addLocal(
+        libraryId: String,
+        chapter: LibraryChapter,
+    ) {
+        require(chapter.local)
+        val list = load(libraryId)
+        check(ServerLibraryEntriesTable.selectAll().where { ServerLibraryEntriesTable.libraryId eq libraryId }.any()) {
+            "The work of a local chapter no longer exists"
+        }
+        val number = ChapterNumber.of(chapter.chapter)
+        val at =
+            number
+                ?.let { wanted -> list.indexOfFirst { listed -> ChapterNumber.of(listed.chapter)?.let { it < wanted } == true } }
+                ?.takeIf { it >= 0 }
+                ?: list.size
+        write(libraryId, list.take(at) + chapter + list.drop(at))
+    }
+
+    /** Removes from the list of [libraryId] the local chapter with [key] that no source chapter replaced, if any. */
+    fun removeLocal(
+        libraryId: String,
+        key: String,
+    ) {
+        val table = ServerLibraryChaptersTable
+        table.deleteWhere {
+            (table.libraryId eq libraryId) and (table.chapterKey eq key) and (table.localChapter eq 1) and table.supersededBy.isNull()
+        }
     }
 
     /**
@@ -225,6 +263,7 @@ internal class LibraryChapterRecords(
                     it[supersededBy] = chapter.supersededBy
                     it[chapterKey] = key
                     it[releaseDate] = chapter.releaseDate?.toString()
+                    it[localChapter] = chapter.local.bit()
                 }
             } else {
                 ServerLibraryChaptersTable.update({ ServerLibraryChaptersTable.id eq row }) {
@@ -237,6 +276,7 @@ internal class LibraryChapterRecords(
                     it[supersededBy] = chapter.supersededBy
                     it[chapterKey] = key
                     it[releaseDate] = chapter.releaseDate?.toString()
+                    it[localChapter] = chapter.local.bit()
                 }
             }
         }
@@ -253,6 +293,7 @@ internal class LibraryChapterRecords(
             row[ServerLibraryChaptersTable.supersededBy],
             row[ServerLibraryChaptersTable.chapterKey],
             row[ServerLibraryChaptersTable.releaseDate]?.let(LocalDate::parse),
+            row[ServerLibraryChaptersTable.localChapter] == 1,
         )
     }
 

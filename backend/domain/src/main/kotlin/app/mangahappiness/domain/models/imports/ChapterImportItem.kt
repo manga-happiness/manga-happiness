@@ -26,6 +26,6 @@ data class ChapterImportItem(
 ) {
     val valid: Boolean get() = invalidReason == null
 
-    /** Whether the item has a work and a chapter to import into. */
-    val assigned: Boolean get() = assignment?.chapterId != null
+    /** Whether the item has a work and a chapter (listed or local) to import into. */
+    val assigned: Boolean get() = assignment?.chapterId != null || assignment?.local != null
 }

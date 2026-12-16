@@ -62,13 +62,16 @@ object ChapterIntervalBusinessService {
         return gaps[(gaps.size - 1) / 2].toInt().coerceAtLeast(MIN_INTERVAL)
     }
 
-    /** The release dates of the chapters not replaced by a repost, newest first, ties in source order. */
+    /**
+     * The release dates of the chapters not replaced by a repost, newest first, ties in source order.
+     * A local chapter was never released by the source, so it takes no part.
+     */
     private fun releases(
         chapters: List<LibraryChapter>,
         zone: ZoneId,
     ): List<LocalDate> =
         chapters
-            .filterNot { it.superseded }
+            .filterNot { it.superseded || it.local }
             .map { ChapterReleaseBusinessService.of(it, zone) }
             .sortedDescending()
 }

@@ -5,6 +5,7 @@ import { ChapterImportApi } from '../../../core/api/chapter-import-api.js';
 import type {
   ImportChapter,
   ImportLimits,
+  ImportLocalChapter,
   ImportSession,
   ImportSessionState,
   ImportWork,
@@ -282,6 +283,11 @@ export class ChapterImportSession {
 
   chooseChapter(itemId: string, libraryId: string, chapterId: string) {
     return this.review((id) => this.api.chooseChapter(id, itemId, libraryId, chapterId));
+  }
+
+  /** Imports [itemId] into a local chapter of [libraryId] numbered and named as given. */
+  chooseLocal(itemId: string, libraryId: string, local: ImportLocalChapter) {
+    return this.review((id) => this.api.chooseLocal(id, itemId, libraryId, local));
   }
 
   replaceExisting(replace: boolean) {

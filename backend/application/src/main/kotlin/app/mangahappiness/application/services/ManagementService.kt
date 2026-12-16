@@ -377,6 +377,12 @@ class ManagementService(
         val binding = entry?.binding
         val work = downloaded.ofWork(entry?.libraryId, binding?.sourceId ?: sourceId, binding?.mangaId ?: mangaId)
         val keys = ChapterKeyBusinessService.keys(entry?.chapters)
+        val locals =
+            entry
+                ?.chapters
+                .orEmpty()
+                .filter { it.local }
+                .mapTo(mutableSetOf()) { it.id }
         return work.map { chapter ->
             val listed = chapter.chapterKey?.let(keys::current)?.chapter
             val listedIdentity = listed?.let(::identity) ?: chapter.identity
@@ -385,7 +391,8 @@ class ManagementService(
                 chapter.chapterId,
                 chapter.chapterKey,
                 listedIdentity.chapterId,
-                DownloadedChapterBusinessService.previousVersion(chapter, listedIdentity),
+                // The download of a local chapter the source now lists is that chapter's own.
+                DownloadedChapterBusinessService.previousVersion(chapter, listedIdentity) && chapter.chapterId !in locals,
             )
         }
     }
@@ -537,11 +544,18 @@ class ManagementService(
         // The downloaded chapter of a library chapter is the one of its chapter key, previous versions included.
         val keys = ChapterKeyBusinessService.keys(entry?.chapters)
         val read = { chapter: Chapter -> DownloadedChapterBusinessService.of(work, keys, identity(chapter), entry?.libraryId) }
+        // A local chapter the source now lists was merged into it: it is no previous version to show.
+        val locals =
+            entry
+                ?.chapters
+                .orEmpty()
+                .filter { it.local }
+                .mapTo(mutableSetOf()) { it.id }
         val replaced =
             entry
                 ?.chapters
                 .orEmpty()
-                .filter { it.superseded }
+                .filter { it.superseded && !it.local }
                 .groupBy { checkNotNull(it.supersededBy) }
         // A library work shows the variants of one chapter number as one chapter.
         val groups =
@@ -570,7 +584,7 @@ class ManagementService(
                     download != null &&
                         (
                             group.latest.reference.id != it.reference.id ||
-                                DownloadedChapterBusinessService.previousVersion(download, identity(it))
+                                (DownloadedChapterBusinessService.previousVersion(download, identity(it)) && download.chapterId !in locals)
                         )
                 ChapterView(
                     it.reference.id,
@@ -608,6 +622,7 @@ class ManagementService(
                         )
                     },
                     download?.id,
+                    it.reference.id in locals,
                 )
             },
             chaptersObtainedAt = snapshot.chaptersObtainedAt,

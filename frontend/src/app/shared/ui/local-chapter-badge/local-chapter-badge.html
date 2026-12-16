@@ -1,0 +1,12 @@
+<span
+  class="local-chapter inline-flex items-center gap-1"
+  [attr.tabindex]="focusable() ? 0 : null"
+  [pTooltip]="'catalog.localChapterTooltip' | translate"
+  tooltipPosition="top"
+  [tooltipEvent]="focusable() ? 'both' : 'hover'"
+>
+  <svg lucideHardDrive class="size-3 shrink-0" aria-hidden="true"></svg>{{ 'catalog.localChapter' | translate }}
+  @if (focusable()) {
+    <span class="sr-only">{{ 'catalog.localChapterTooltip' | translate }}</span>
+  }
+</span>

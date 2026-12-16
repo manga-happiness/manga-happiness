@@ -17,7 +17,7 @@ export function reportGroups(items: readonly ImportItem[]): { outcome: ImportOut
 /** The report of a confirmed import: every item with its result and translated reason, kept until discarded. */
 @Component({
   selector: 'app-import-report',
-  imports: [TranslatePipe, UiNumber, ChapterStatusFilter],
+  imports: [TranslatePipe, UiNumber, ChapterStatusFilter, LocalChapterBadge],
   templateUrl: './import-report.html',
   styleUrl: './import-report.scss',
 })
@@ -37,4 +37,5 @@ export class ImportReport {
 }
 import { ChapterStatusResults } from '../../../core/library/chapter-status-results.js';
 import { ChapterStatusFilter } from '../../../shared/ui/chapter-status-filter/chapter-status-filter.js';
+import { LocalChapterBadge } from '../../../shared/ui/local-chapter-badge/local-chapter-badge.js';
 import { importStatusLookup } from '../data-access/import-status-lookup.js';

@@ -51,7 +51,8 @@ class ChapterAdoptionService(
      * [replace], a chapter that already has a valid download, or another chapter of the work with
      * the same canonical number that has one, is skipped with `ALREADY_DOWNLOADED`; a download of the
      * chapter that no longer validates is replaced. With it, those downloads are replaced, only after
-     * the new output was promoted and registered.
+     * the new output was promoted and registered. A local [chapter] the work does not list yet is
+     * added to its list in the transaction that registers the downloaded chapter.
      */
     fun adopt(
         entry: LibraryEntry,
@@ -118,6 +119,7 @@ class ChapterAdoptionService(
                             origin = DownloadOrigin.IMPORTED,
                             createdAt = now(),
                         ),
+                        chapter.takeIf { it.local && entry.chapter(it.id) == null },
                     )
                 } catch (_: RuntimeException) {
                     runCatching { adoption.discardUnregistered(downloadId) }

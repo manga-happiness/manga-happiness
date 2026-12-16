@@ -11,6 +11,7 @@ import app.mangahappiness.domain.models.imports.ImportOutcome
 import app.mangahappiness.domain.models.imports.ImportResult
 import app.mangahappiness.domain.models.imports.ImportSessionState
 import app.mangahappiness.domain.models.imports.ImportedChapterIdentity
+import app.mangahappiness.domain.models.imports.LocalChapterDraft
 import app.mangahappiness.domain.models.imports.SuggestionLayer
 import app.mangahappiness.infrastructure.storage.exposed.BusinessDatabase
 import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterImportItemsTable
@@ -206,6 +207,14 @@ internal class ChapterImportPersistenceAdapter(
                         row[ChapterImportItemsTable.chapterId],
                         AssignmentOrigin.valueOf(checkNotNull(row[ChapterImportItemsTable.assignedBy])),
                         row[ChapterImportItemsTable.chapterChosen] == 1,
+                        if (row[ChapterImportItemsTable.localChapter] == 1) {
+                            LocalChapterDraft(
+                                row[ChapterImportItemsTable.localNumber],
+                                checkNotNull(row[ChapterImportItemsTable.localName]),
+                            )
+                        } else {
+                            null
+                        },
                     )
                 },
             marked = row[ChapterImportItemsTable.marked] == 1,
@@ -244,6 +253,10 @@ private fun UpdateBuilder<*>.writeColumns(item: ChapterImportItem) {
     this[ChapterImportItemsTable.chapterId] = item.assignment?.chapterId
     this[ChapterImportItemsTable.assignedBy] = item.assignment?.origin?.name
     this[ChapterImportItemsTable.chapterChosen] = (item.assignment?.chapterChosen == true).bit()
+    val local = item.assignment?.local
+    this[ChapterImportItemsTable.localChapter] = (local != null).bit()
+    this[ChapterImportItemsTable.localNumber] = local?.number
+    this[ChapterImportItemsTable.localName] = local?.name
     this[ChapterImportItemsTable.marked] = item.marked.bit()
     this[ChapterImportItemsTable.outcome] = item.result?.outcome?.name
     this[ChapterImportItemsTable.outcomeReason] = item.result?.reason

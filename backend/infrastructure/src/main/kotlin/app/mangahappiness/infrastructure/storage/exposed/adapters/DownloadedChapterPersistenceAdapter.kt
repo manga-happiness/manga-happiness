@@ -8,6 +8,7 @@ import app.mangahappiness.application.stores.OutputRemovalStore
 import app.mangahappiness.domain.models.download.DownloadedChapter
 import app.mangahappiness.domain.models.download.OutputFormat
 import app.mangahappiness.domain.models.download.OutputRemoval
+import app.mangahappiness.domain.models.library.LibraryChapter
 import app.mangahappiness.domain.services.DownloadedChapterBusinessService
 import app.mangahappiness.infrastructure.storage.exposed.BusinessDatabase
 import app.mangahappiness.infrastructure.storage.exposed.tables.DownloadCandidatesTable
@@ -36,6 +37,8 @@ internal class DownloadedChapterPersistenceAdapter(
 ) : DownloadedChapterStore,
     OutputRemovalStore,
     DownloadCandidateStore {
+    private val chapters = LibraryChapterRecords()
+
     override fun downloaded(id: String): DownloadedChapter? = db.read { DownloadedChapterRecords.downloaded(id) }
 
     override fun all(): List<DownloadedChapter> =
@@ -83,8 +86,12 @@ internal class DownloadedChapterPersistenceAdapter(
             }
         }
 
-    override fun register(chapter: DownloadedChapter): DownloadRegistration =
+    override fun register(
+        chapter: DownloadedChapter,
+        local: LibraryChapter?,
+    ): DownloadRegistration =
         db.write {
+            if (local != null) chapters.addLocal(checkNotNull(chapter.libraryId) { "A local chapter belongs to a work" }, local)
             DownloadedChapterRecords.register(chapter, now()).also { events.append(DOWNLOADED, chapter.id) }
         }
 
@@ -93,11 +100,18 @@ internal class DownloadedChapterPersistenceAdapter(
         relativePath: String,
     ): Boolean =
         db.write {
+            val chapter = DownloadedChapterRecords.downloaded(id)
             val deleted =
                 DownloadedChaptersTable.deleteWhere {
                     (DownloadedChaptersTable.downloadId eq id) and (DownloadedChaptersTable.relativePath eq relativePath)
                 } == 1
-            if (deleted) events.append(DOWNLOADED, id)
+            if (deleted) {
+                val libraryId = chapter?.libraryId
+                val key = chapter?.chapterKey
+                // A local chapter has no other copy; without its download it leaves the work's list.
+                if (libraryId != null && key != null) chapters.removeLocal(libraryId, key)
+                events.append(DOWNLOADED, id)
+            }
             deleted
         }
 

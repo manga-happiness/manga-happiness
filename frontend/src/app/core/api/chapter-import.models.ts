@@ -51,6 +51,15 @@ export interface ImportChapter {
   downloaded: boolean;
   /** A version a repost replaced; importing into it does not download the chapter the work lists now. */
   previousVersion: boolean;
+  /** A local chapter an earlier import created; the source does not list it. */
+  local: boolean;
+}
+
+/** A local chapter an item creates in its work because the source lists no chapter for it. */
+export interface ImportLocalChapter {
+  /** The number as it is displayed; null when the chapter has none. */
+  number: string | null;
+  name: string;
 }
 
 export interface ImportItem {
@@ -72,7 +81,14 @@ export interface ImportItem {
   number: string | null;
   suggestedLibraryId: string | null;
   suggestionLayer: SuggestionLayer | null;
-  assignment: { libraryId: string; chapterId: string | null; origin: 'MANIFEST' | 'USER'; chapterChosen: boolean } | null;
+  assignment: {
+    libraryId: string;
+    chapterId: string | null;
+    origin: 'MANIFEST' | 'USER';
+    chapterChosen: boolean;
+    /** The local chapter the item creates; set instead of [chapterId]. */
+    local?: ImportLocalChapter | null;
+  } | null;
   chapter: ImportChapter | null;
   marked: boolean;
   conflict: boolean;

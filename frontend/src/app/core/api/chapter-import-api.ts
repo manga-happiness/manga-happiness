@@ -1,7 +1,15 @@
 import { HttpClient, HttpHeaders, type HttpEvent } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { Observable } from 'rxjs';
-import type { ImportChapter, ImportLimits, ImportSession, ImportSettings, ImportUpload, ImportWork } from './chapter-import.models.js';
+import type {
+  ImportChapter,
+  ImportLimits,
+  ImportLocalChapter,
+  ImportSession,
+  ImportSettings,
+  ImportUpload,
+  ImportWork,
+} from './chapter-import.models.js';
 import { request, segment } from './http-request.js';
 
 const base = 'api/imports/chapters';
@@ -78,6 +86,11 @@ export class ChapterImportApi {
 
   chooseChapter(id: string, itemId: string, libraryId: string, chapterId: string) {
     return request(this.http.post<ImportSession>(`${base}/${segment(id)}/items/${segment(itemId)}/chapter`, { libraryId, chapterId }));
+  }
+
+  /** Imports the item into a local chapter of the work, for a chapter its source does not list. */
+  chooseLocal(id: string, itemId: string, libraryId: string, local: ImportLocalChapter) {
+    return request(this.http.post<ImportSession>(`${base}/${segment(id)}/items/${segment(itemId)}/chapter`, { libraryId, local }));
   }
 
   replaceExisting(id: string, replaceExisting: boolean) {

@@ -615,6 +615,8 @@ private data class SourceChapterView(
     val variants: List<SourceReplacedChapterView>,
     /** The downloaded chapter read for this chapter, for deleting its files. */
     val downloadId: String?,
+    /** A chapter a chapter import created because the source does not list it. */
+    val local: Boolean,
 ) {
     companion object {
         fun of(value: ChapterView) =
@@ -634,6 +636,7 @@ private data class SourceChapterView(
                 value.latestVersionId,
                 value.variants.map(SourceReplacedChapterView::of),
                 value.downloadId,
+                value.local,
             )
     }
 }

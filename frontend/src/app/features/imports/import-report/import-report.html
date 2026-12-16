@@ -13,6 +13,8 @@
               {{ title(item.assignment.libraryId) }}
               @if (item.chapter) {
                 · {{ item.chapter.name }}
+              } @else if (item.assignment.local; as local) {
+                · {{ local.name }} <app-local-chapter-badge />
               }
             </span>
           }

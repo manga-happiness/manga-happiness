@@ -590,6 +590,17 @@ Library, chapters and reading:
   run a restart interrupted resumes with its unchecked works. **Verificar agora** uses the
   automatic selection; only the work page buttons ignore its rules, and opening a work
   queries its source only when it is due and its list outlived the details TTL.
+- The chapter import is the only creator of local chapters: entries of a work's list for a
+  chapter its source does not list, created with their imported downloaded chapter in one
+  transaction, when no listed chapter has the item's number (the review fills one in with the
+  recognized number and name; the user may change it). A local chapter is never available
+  at the source, its reference is never sent to the runner (refreshes, downloads, readahead,
+  online reading, upstream identity), it takes no part in the predicted release date, the
+  automatic removal never deletes its download and deleting that download removes it. The
+  list diff merges it, in a baseline too, into the source chapter that appears with its
+  canonical number: that chapter takes its key (never its dates), is not discovered, and the
+  local chapter stays replaced by it. A migration keeps the local chapters, naming the new
+  source work, and merges them again.
 - `chapter_key` is a random UUID, never derived from the source ID, URL or number. A
   job's key is fixed at admission and its downloaded chapter inherits it; a
   downloaded chapter keeps the effective key (the one the work's list gives it, filled

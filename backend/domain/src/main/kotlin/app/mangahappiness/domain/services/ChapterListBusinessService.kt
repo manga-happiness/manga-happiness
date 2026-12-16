@@ -16,6 +16,7 @@ import app.mangahappiness.domain.models.catalog.Chapter
 import app.mangahappiness.domain.models.catalog.ChapterNumber
 import app.mangahappiness.domain.models.library.ChapterListMerge
 import app.mangahappiness.domain.models.library.LibraryChapter
+import app.mangahappiness.domain.models.source.SourceReference
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
@@ -35,6 +36,11 @@ object ChapterListBusinessService {
      * Release dates: a chapter already listed keeps its date, a repost takes the date of the chapter
      * it replaced and a new chapter takes the date its source informed, else the day of [now], both
      * in [zone].
+     *
+     * Local chapters: a local chapter that no repost replaced merges into the chapter that appeared
+     * with its canonical number, in a baseline too. That chapter takes its key, so the imported
+     * download and every user's read state follow it, keeps its own dates and is not discovered; the
+     * local chapter stays replaced by it. Local chapters are never vanished or listed again.
      */
     fun merge(
         previous: List<LibraryChapter>,
@@ -53,13 +59,20 @@ object ChapterListBusinessService {
         val appeared = listed.filter { it.reference.id !in known }
         val vanished = prior.filter { it.availableAtSource && it.id !in listedIds }
         val reappeared = prior.filter { !it.availableAtSource && it.id in listedIds }.map { it.id }
-        val reposts = if (baseline) emptyMap() else pairReposts(vanished, appeared)
+        val reposts =
+            (if (baseline) emptyMap() else pairReposts(vanished, appeared)).let { paired ->
+                // A local chapter merges into the source chapter of its number, in a baseline too.
+                val locals = prior.filter { it.local && !it.superseded }
+                paired + pairReposts(locals, appeared.filter { it.reference.id !in paired.values })
+            }
         val replacedBy = reposts.entries.associate { (old, new) -> new to known.getValue(old) }
 
         val current =
             listed.map { chapter ->
                 val before = known[chapter.reference.id]
-                val replaced = replacedBy[chapter.reference.id]
+                val replacing = replacedBy[chapter.reference.id]
+                // A local chapter hands over only its key: its dates were never the source's.
+                val replaced = replacing?.takeUnless { it.local }
                 LibraryChapter(
                     chapter,
                     firstSeenAt = before?.firstSeenAt ?: replaced?.firstSeenAt ?: now,
@@ -70,7 +83,7 @@ object ChapterListBusinessService {
                         when {
                             before != null && laterVersionListed(before, known, listedIds) -> newKey()
                             before != null -> before.key
-                            replaced != null -> replaced.key
+                            replacing != null -> replacing.key
                             else -> newKey()
                         },
                     releaseDate =
@@ -130,6 +143,26 @@ object ChapterListBusinessService {
 
     /** A new opaque chapter key. */
     fun randomKey(): String = UUID.randomUUID().toString()
+
+    /**
+     * The local chapters of [chapters] kept when their work is bound to the source work [manga], as
+     * a migration does: each one names that source work, keeps its key (so its imported download
+     * stays with it) and is no longer replaced, so the new source's list merges it again by number.
+     */
+    fun keptLocals(
+        chapters: List<LibraryChapter>,
+        manga: SourceReference,
+    ): List<LibraryChapter> =
+        chapters.filter { it.local }.map { local ->
+            val chapter = local.chapter
+            local.copy(
+                chapter =
+                    chapter
+                        .copy(reference = chapter.reference.copy(sourceId = manga.sourceId), mangaId = manga.id)
+                        .withCanonicalNumber(chapter.canonicalNumber),
+                supersededBy = null,
+            )
+        }
 
     /** The canonical number of [chapter] recognized with the work [title]. */
     fun canonical(

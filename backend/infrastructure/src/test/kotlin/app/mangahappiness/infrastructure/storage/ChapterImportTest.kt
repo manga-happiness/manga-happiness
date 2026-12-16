@@ -4,6 +4,7 @@ import app.mangahappiness.application.ChapterImportFailure
 import app.mangahappiness.application.ImageEngineFailure
 import app.mangahappiness.application.models.ImportSessionView
 import app.mangahappiness.application.services.ChapterImportService
+import app.mangahappiness.domain.models.catalog.CatalogSnapshot
 import app.mangahappiness.domain.models.download.DownloadOrigin
 import app.mangahappiness.domain.models.download.DownloadSettings
 import app.mangahappiness.domain.models.download.JobOrigin
@@ -13,6 +14,7 @@ import app.mangahappiness.domain.models.imports.AssignmentOrigin
 import app.mangahappiness.domain.models.imports.ImportOutcome
 import app.mangahappiness.domain.models.imports.ImportSessionState
 import app.mangahappiness.domain.models.imports.SuggestionLayer
+import app.mangahappiness.domain.models.library.DiscoveryOrigin
 import app.mangahappiness.domain.services.ChapterImportBusinessService.Blocker
 import app.mangahappiness.infrastructure.json.JsonValues
 import app.mangahappiness.infrastructure.storage.ChapterImportFixture.Companion.png
@@ -119,6 +121,101 @@ class ChapterImportTest {
                 .tree()
                 .isEmpty(),
         )
+    }
+
+    @Test
+    fun `a chapter the work no longer lists goes into a local chapter that the source later takes over`() {
+        work
+        val service = fixture.service()
+        val owner = fixture.user("curator")
+        val view = reviewed(service, owner, "chapter-99.cbz" to fixture.platformCbz("source", "manga", "c99", "99"))
+        val item = view.items.single()
+        // The manifest names the work, which has no chapter 99: a local chapter is filled in.
+        assertEquals(AssignmentOrigin.MANIFEST, item.assignment?.origin)
+        assertNull(item.assignment?.chapterId)
+        assertEquals("99", item.assignment?.local?.number)
+        assertTrue(view.blockers.isEmpty())
+        // The user may change it; a number that is not one is refused.
+        service.chooseLocal(owner, view.session.id, item.id, null, "99", "Capítulo extra")
+        val invalid =
+            assertThrows<ChapterImportFailure> { service.chooseLocal(owner, view.session.id, item.id, null, "noventa", "Capítulo extra") }
+        assertEquals(ChapterImportFailure.INVALID_LOCAL_CHAPTER, invalid.code)
+
+        service.confirm(owner, view.session.id, replace = false)
+        val result =
+            checkNotNull(
+                service
+                    .session(owner, view.session.id)
+                    .items
+                    .single()
+                    .result,
+            )
+        assertEquals(ImportOutcome.IMPORTED, result.outcome)
+        val downloaded = checkNotNull(fixture.repository.downloaded(checkNotNull(result.jobId)))
+        val entry = checkNotNull(fixture.repository.entryById(work.libraryId))
+        val local = entry.chapters.single { it.local }
+        assertTrue(local.id.startsWith("local-"))
+        assertEquals("Capítulo extra", local.chapter.name)
+        assertEquals("99", local.chapter.canonicalNumber?.text)
+        assertFalse(local.availableAtSource)
+        // Placed by its number, newest first, and never offered to the source.
+        assertEquals(local.id, entry.chapters.first().id)
+        assertTrue(
+            entry.sourceSnapshot.details.chapters
+                .none { it.reference.id == local.id },
+        )
+        assertEquals(listOf(local.id, local.key), listOf(downloaded.chapterId, downloaded.chapterKey))
+        assertNotNull(fixture.reader.images(downloaded))
+
+        // The source lists chapter 99 again: it takes the local chapter's key, so the download stays with it.
+        val listed = entry.sourceSnapshot.details
+        val refresh =
+            fixture.repository.refreshSnapshot(
+                entry.identity,
+                entry.membershipRevision,
+                CatalogSnapshot(listed.copy(chapters = listOf(fixture.chapter("c99", "99")) + listed.chapters), 20),
+                DiscoveryOrigin.MANUAL,
+                null,
+            )
+        assertTrue(refresh.published)
+        assertNull(refresh.discovery, "a merged chapter is not new")
+        val merged = checkNotNull(fixture.repository.entryById(work.libraryId))
+        assertEquals(local.key, merged.chapter("c99")?.key)
+        assertEquals("c99", merged.chapter(local.id)?.supersededBy)
+        assertEquals(local.key, fixture.repository.downloaded(downloaded.id)?.chapterKey)
+
+        // Its files can go now: the source has the chapter, which stays in the work.
+        assertTrue(fixture.repository.delete(downloaded.id, downloaded.relativePath))
+        assertNotNull(checkNotNull(fixture.repository.entryById(work.libraryId)).chapter("c99"))
+    }
+
+    @Test
+    fun `a local chapter leaves the work with its only files`() {
+        work
+        val service = fixture.service()
+        val owner = fixture.user("curator")
+        val view = reviewed(service, owner, "Solo Leveling - Cap. 120.cbz" to zip(listOf("1.png" to png(20, 20))))
+        val item = view.items.single()
+        assertNull(item.assignment)
+        service.assign(owner, view.session.id, listOf(item.id), work.libraryId)
+        val assigned = service.session(owner, view.session.id).items.single()
+        assertEquals("120", assigned.assignment?.local?.number)
+
+        service.confirm(owner, view.session.id, replace = false)
+        val result =
+            checkNotNull(
+                service
+                    .session(owner, view.session.id)
+                    .items
+                    .single()
+                    .result,
+            )
+        assertEquals(ImportOutcome.IMPORTED, result.outcome)
+        val downloaded = checkNotNull(fixture.repository.downloaded(checkNotNull(result.jobId)))
+        assertTrue(checkNotNull(fixture.repository.entryById(work.libraryId)).chapters.any { it.local })
+
+        assertTrue(fixture.repository.delete(downloaded.id, downloaded.relativePath))
+        assertTrue(checkNotNull(fixture.repository.entryById(work.libraryId)).chapters.none { it.local })
     }
 
     @Test
@@ -808,6 +905,8 @@ class ChapterImportTest {
             fixture.downloads
                 .resolve("staging/imports/$session/upload")
                 .tree()
+                // Hidden entries are partial writes (and the host's own temporary files), never items.
+                .filterNot { it.substringAfterLast('/').startsWith(".") }
                 .sorted(),
         )
         // Names that only the encoding tells apart never share a file, and the same path replaces its own.
