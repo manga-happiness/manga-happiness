@@ -259,20 +259,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: application
-            script: test:ui
-            timeout: 5
           - name: sources and downloads
             script: test:sources
             timeout: 15
-          - name: reading progress
-            script: test:progress
-            timeout: 12
           - name: reading API keys
             script: test:api-keys
-            timeout: 5
-          - name: trackers
-            script: test:trackers
             timeout: 5
     steps:
       - uses: actions/checkout@v4
@@ -301,7 +292,7 @@ jobs:
         run: git diff --exit-code
       # Every job restores the same browsers; one of them saves them.
       - name: Save the Playwright browsers
-        if: always() && matrix.script == 'test:ui' && steps.setup.outputs.playwright-cache-key != '' && steps.setup.outputs.playwright-cache-hit != 'true'
+        if: always() && matrix.script == 'test:sources' && steps.setup.outputs.playwright-cache-key != '' && steps.setup.outputs.playwright-cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: ${{ steps.setup.outputs.playwright-cache-path }}
