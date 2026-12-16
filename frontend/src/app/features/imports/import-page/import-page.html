@@ -43,12 +43,7 @@
       <app-import-review />
     }
     @case ('confirmation') {
-      <section class="panel">
-        <p class="flex items-center gap-2" role="status">
-          <svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg>
-          {{ 'imports.applying' | translate }}
-        </p>
-      </section>
+      <app-import-progress />
     }
     @case ('report') {
       <app-import-report />

@@ -22,6 +22,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Changed
 
+- Chapter imports show two progress bars while they apply, with the works and chapters already imported out of the total and the work being imported now.
 - Downloads now shows unfinished jobs in scheduling order, followed by completed downloads with the most recent first.
 - My Library now sorts by latest chapter release by default and can also sort by title in either direction.
 - The sidebar footer links the running build's release tag or short commit ID to the corresponding GitHub release or commit. It displays `dev` when neither is available.

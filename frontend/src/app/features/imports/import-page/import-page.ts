@@ -7,6 +7,7 @@ import { ButtonModule } from '@openng/optimus-ui/button';
 import { map } from 'rxjs';
 import { Confirmation } from '../../../shared/ui/confirmation.js';
 import { ChapterImportSession, IMPORT_STEPS } from '../data-access/chapter-import-session.js';
+import { ImportProgress } from '../import-progress/import-progress.js';
 import { ImportReport } from '../import-report/import-report.js';
 import { ImportReview } from '../import-review/import-review.js';
 import { ImportUpload } from '../import-upload/import-upload.js';
@@ -20,7 +21,7 @@ import { ImportUpload } from '../import-upload/import-upload.js';
  */
 @Component({
   selector: 'app-import-page',
-  imports: [LucideLoaderCircle, TranslatePipe, ButtonModule, ImportUpload, ImportReview, ImportReport],
+  imports: [LucideLoaderCircle, TranslatePipe, ButtonModule, ImportUpload, ImportReview, ImportProgress, ImportReport],
   providers: [ChapterImportSession],
   templateUrl: './import-page.html',
   styleUrl: './import-page.scss',

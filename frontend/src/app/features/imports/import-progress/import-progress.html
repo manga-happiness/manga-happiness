@@ -1,0 +1,50 @@
+@let current = progress();
+<section class="panel" aria-live="polite">
+  <p class="m-0 flex items-center gap-2" role="status">
+    <svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg>
+    {{ 'imports.applying' | translate }}
+  </p>
+  @if (currentWork(); as title) {
+    <p class="muted mt-2 mb-0 text-sm break-words" data-import-progress="current">
+      {{ 'imports.progress.current' | translate: { title } }}
+    </p>
+  }
+  <div class="mt-4" data-import-progress="works">
+    <div class="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+      <span id="import-progress-works">{{ 'imports.progress.works' | translate }}</span>
+      <span class="muted">
+        {{ 'imports.progress.worksText' | translate: { done: (current.works.done | uiNumber), total: (current.works.total | uiNumber) } }}
+      </span>
+    </div>
+    <p-progressbar
+      class="import-progress mt-1"
+      [value]="worksPercent()"
+      [showValue]="false"
+      aria-labelledby="import-progress-works"
+      [attr.aria-valuetext]="
+        'imports.progress.worksText' | translate: { done: (current.works.done | uiNumber), total: (current.works.total | uiNumber) }
+      "
+    />
+  </div>
+  <div class="mt-3" data-import-progress="chapters">
+    <div class="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+      <span id="import-progress-chapters">{{ 'imports.progress.chapters' | translate }}</span>
+      <span class="muted">
+        {{
+          'imports.progress.chaptersText'
+            | translate: { done: (current.chapters.done | uiNumber), total: (current.chapters.total | uiNumber) }
+        }}
+      </span>
+    </div>
+    <p-progressbar
+      class="import-progress mt-1"
+      [value]="chaptersPercent()"
+      [showValue]="false"
+      aria-labelledby="import-progress-chapters"
+      [attr.aria-valuetext]="
+        'imports.progress.chaptersText'
+          | translate: { done: (current.chapters.done | uiNumber), total: (current.chapters.total | uiNumber) }
+      "
+    />
+  </div>
+</section>
