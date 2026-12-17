@@ -5,6 +5,7 @@ import app.mangahappiness.application.models.TrackerProviderInfo
 import app.mangahappiness.application.models.TrackerTestResult
 import app.mangahappiness.application.models.TrackerWork
 import app.mangahappiness.domain.models.tracker.TrackerConnection
+import app.mangahappiness.domain.models.tracker.TrackerLibrarySync
 import app.mangahappiness.domain.models.tracker.TrackerRuleViolation
 import app.mangahappiness.server.http.ApiErrors
 import app.mangahappiness.server.http.ApiJson
@@ -92,7 +93,10 @@ fun Route.trackerRoutes() {
             val id = call.pathParameter("id")
             val body = call.receiveJson<TriggerRequest>()
             val user = call.session().user.id
-            val connection = call.blocking { trackers.updateTriggers(user, id, body.sendOnRead, body.syncOnOpen) }
+            val connection =
+                call.blocking {
+                    trackers.updateTriggers(user, id, body.sendOnRead, body.syncOnOpen, body.librarySync?.let(TrackerLibrarySync::fromWire))
+                }
             call.respondFresh(TrackerConnectionView.of(connection))
         }
         delete("/connections/{id}") {
@@ -206,6 +210,8 @@ private data class OAuthCompletion(
 private data class TriggerRequest(
     val sendOnRead: Boolean,
     val syncOnOpen: Boolean,
+    /** Absent keeps the current period. */
+    val librarySync: String? = null,
 )
 
 @Serializable

@@ -425,6 +425,10 @@ try {
   // written only by the page's "Salvar".
   await preferences.getByRole('button', { name: /MyAnimeList · ana-mal/ }).click();
   await preferences.locator(`label[for="sync-${malConnection.id}"]`).click();
+  // The whole library synchronization starts off and its period is part of the same draft.
+  assert.equal(malConnection.librarySync, 'off', 'synchronizing the whole library starts off');
+  await preferences.getByRole('combobox', { name: 'Sincronizar toda a biblioteca' }).click();
+  await preferences.getByRole('option', { name: 'A cada 24 horas', exact: true }).click();
   assert.equal((await ana('/api/me/trackers')).body.connections.find((connection) => connection.id === malConnection.id).syncOnOpen, false);
   await preferences.getByRole('button', { name: 'Salvar', exact: true }).click();
   await preferences.getByText('Preferências salvas.', { exact: true }).waitFor();
@@ -432,6 +436,11 @@ try {
     async () => (await ana('/api/me/trackers')).body.connections.find((connection) => connection.id === malConnection.id).syncOnOpen,
     (value) => value === true,
     'synchronizing on open is saved',
+  );
+  assert.equal(
+    (await ana('/api/me/trackers')).body.connections.find((connection) => connection.id === malConnection.id).librarySync,
+    'every-24-hours',
+    'the library synchronization period is saved',
   );
   assert.equal(
     await preferences.getByRole('button', { name: 'Conectar MyAnimeList', exact: true }).isDisabled(),

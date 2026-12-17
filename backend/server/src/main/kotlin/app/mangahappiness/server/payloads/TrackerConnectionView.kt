@@ -12,6 +12,10 @@ data class TrackerConnectionView(
     val state: String,
     val sendOnRead: Boolean,
     val syncOnOpen: Boolean,
+    /** `off`, `every-12-hours` or `every-24-hours`. */
+    val librarySync: String,
+    /** When the last periodic library synchronization started, or null when none ran. */
+    val librarySyncedAt: Long?,
     val createdAt: Long,
     val updatedAt: Long,
 ) {
@@ -24,6 +28,8 @@ data class TrackerConnectionView(
                 value.state.wire,
                 value.sendOnRead,
                 value.syncOnOpen,
+                value.librarySync.wire,
+                value.librarySyncedAt,
                 value.createdAt,
                 value.updatedAt,
             )

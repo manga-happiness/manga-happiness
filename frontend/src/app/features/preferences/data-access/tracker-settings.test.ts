@@ -13,6 +13,8 @@ const connection = (id: string, provider: string): TrackerConnection => ({
   state: 'connected',
   sendOnRead: true,
   syncOnOpen: false,
+  librarySync: 'off',
+  librarySyncedAt: null,
   createdAt: 1,
   updatedAt: 1,
 });
@@ -35,12 +37,12 @@ it('keeps the triggers of each connection as a draft, across reloads, until the 
     await trackers.load();
     expect(trackers.loaded()).toBe(true);
     trackers.editTriggers(mal, { syncOnOpen: true });
-    trackers.editTriggers(kitsu, { sendOnRead: false });
+    trackers.editTriggers(kitsu, { sendOnRead: false, librarySync: 'every-24-hours' });
     expect(trackers.connections()).toEqual([mal, kitsu]);
     expect(trackers.draft()).toEqual({
       connections: [
-        { id: 'c1', sendOnRead: true, syncOnOpen: true },
-        { id: 'c2', sendOnRead: false, syncOnOpen: false },
+        { id: 'c1', sendOnRead: true, syncOnOpen: true, librarySync: 'off' },
+        { id: 'c2', sendOnRead: false, syncOnOpen: false, librarySync: 'every-24-hours' },
       ],
     });
 
@@ -49,11 +51,11 @@ it('keeps the triggers of each connection as a draft, across reloads, until the 
     await trackers.disconnect(kitsu);
     expect(disconnect).toHaveBeenCalledWith('c2');
     await trackers.load();
-    expect(trackers.draft()).toEqual({ connections: [{ id: 'c1', sendOnRead: true, syncOnOpen: true }] });
+    expect(trackers.draft()).toEqual({ connections: [{ id: 'c1', sendOnRead: true, syncOnOpen: true, librarySync: 'off' }] });
 
-    trackers.applySaved([{ ...mal, syncOnOpen: true }]);
-    expect(trackers.triggers(mal)).toEqual({ sendOnRead: true, syncOnOpen: false });
-    expect(trackers.draft()).toEqual({ connections: [{ id: 'c1', sendOnRead: true, syncOnOpen: true }] });
+    trackers.applySaved([{ ...mal, syncOnOpen: true, librarySync: 'every-12-hours' }]);
+    expect(trackers.triggers(mal)).toEqual({ sendOnRead: true, syncOnOpen: false, librarySync: 'off' });
+    expect(trackers.draft()).toEqual({ connections: [{ id: 'c1', sendOnRead: true, syncOnOpen: true, librarySync: 'every-12-hours' }] });
   } finally {
     injector.destroy();
   }

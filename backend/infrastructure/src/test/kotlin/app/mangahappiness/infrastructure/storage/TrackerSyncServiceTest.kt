@@ -13,8 +13,10 @@ import app.mangahappiness.application.models.TrackerSyncResult
 import app.mangahappiness.application.models.TrackerWork
 import app.mangahappiness.application.services.ReadingProgressService
 import app.mangahappiness.application.services.SourceService
+import app.mangahappiness.application.services.TrackerLibrarySyncService
 import app.mangahappiness.application.services.TrackerService
 import app.mangahappiness.application.services.TrackerSyncService
+import app.mangahappiness.application.stores.PersonalLibraryStore
 import app.mangahappiness.application.stores.ReadingProgressStore
 import app.mangahappiness.application.stores.TrackerConnectionStore
 import app.mangahappiness.application.stores.TrackerLinkStore
@@ -23,12 +25,15 @@ import app.mangahappiness.domain.models.catalog.CatalogSnapshot
 import app.mangahappiness.domain.models.catalog.Chapter
 import app.mangahappiness.domain.models.catalog.Manga
 import app.mangahappiness.domain.models.catalog.MangaDetails
+import app.mangahappiness.domain.models.catalog.MangaIdentity
 import app.mangahappiness.domain.models.progress.ChapterIdentity
 import app.mangahappiness.domain.models.progress.ProgressChange
 import app.mangahappiness.domain.models.progress.ReadingState
 import app.mangahappiness.domain.models.source.SourceDescriptor
 import app.mangahappiness.domain.models.source.SourceReference
+import app.mangahappiness.domain.models.tracker.TrackerConnectionState
 import app.mangahappiness.domain.models.tracker.TrackerEntry
+import app.mangahappiness.domain.models.tracker.TrackerLibrarySync
 import app.mangahappiness.domain.models.tracker.TrackerListStatus
 import app.mangahappiness.domain.models.tracker.TrackerRuleViolation
 import app.mangahappiness.domain.models.tracker.TrackerWorkKey
@@ -49,7 +54,9 @@ import java.lang.reflect.Proxy
 import java.net.URI
 import java.nio.file.Path
 import java.util.UUID
+import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 @WithPersistence
 class TrackerSyncServiceTest {
@@ -156,6 +163,7 @@ class TrackerSyncServiceTest {
         val progressStore = database.bean<ReadingProgressStore>()
         var clock = 1_000_000L
         val links = database.bean<TrackerLinkStore>()
+        val log = RecordingWorkLog()
         val progress: ReadingProgressService =
             ReadingProgressService(
                 progressStore,
@@ -167,10 +175,59 @@ class TrackerSyncServiceTest {
                 completedFromOpds = { user, chapter, completion -> sync.chapterCompleted(user, chapter, completion.trackerConnections) },
             )
         val sync: TrackerSyncService =
-            TrackerSyncService(trackers, links, progress, progressStore, library, now = { clock }, retryBaseMillis = 1000)
+            TrackerSyncService(
+                trackers,
+                links,
+                progress,
+                progressStore,
+                library,
+                now = { clock },
+                retryBaseMillis = 1000,
+                log = log,
+                username = { id -> users.user(id)?.username?.value },
+            )
 
         val users = database.bean<UserStore>()
         val ana = user("ana")
+        val personal = database.bean<PersonalLibraryStore>()
+        val pauses = mutableListOf<Long>()
+        val librarySync =
+            TrackerLibrarySyncService(
+                trackers,
+                links,
+                sync,
+                library,
+                personal,
+                now = { clock },
+                pause = { pauses += it },
+                executor = DirectExecutor(),
+                log = log,
+            )
+
+        /** Adds the work to the server library and, when [personal], to ana's own library. */
+        fun work(
+            manga: String,
+            personal: Boolean = true,
+        ) {
+            library.add(snapshot(manga = manga))
+            if (personal) this.personal.add(ana, setOf(library.entry(MangaIdentity("toon", manga))!!.libraryId))
+        }
+
+        fun linkWork(
+            manga: String,
+            connection: String,
+            remote: String,
+        ) = sync.link(ana, "toon", manga, connection, TrackerWork(remote, "Remote $remote"))
+
+        fun readWork(
+            manga: String,
+            vararg numbers: Int,
+        ) = numbers.forEach { progress.mark(ana, ChapterIdentity("toon", manga, "c$it"), true) }
+
+        fun stateOf(
+            manga: String,
+            number: Int,
+        ) = progress.chapter(ana, ChapterIdentity("toon", manga, "c$number"))?.state
 
         fun user(name: String): String {
             val user = User(UUID.randomUUID().toString(), Username.parse(name), UserRole.READER, false, 1, 1, 1)
@@ -202,17 +259,23 @@ class TrackerSyncServiceTest {
         fun state(number: Int) = progress.chapter(ana, chapter(number))?.state
     }
 
-    private fun snapshot(count: Int = 20): CatalogSnapshot {
+    private fun snapshot(
+        count: Int = 20,
+        manga: String = "42",
+    ): CatalogSnapshot {
         val chapters =
             (count downTo 1).map {
                 Chapter(
                     SourceReference("toon", "c$it", """{"id":"c$it"}"""),
-                    "42",
+                    manga,
                     "Chapter $it",
                     it.toString(),
                 )
             }
-        return CatalogSnapshot(MangaDetails(Manga(SourceReference("toon", "42", """{"id":"42"}"""), "Work"), chapters, "fixture-a"), 100)
+        return CatalogSnapshot(
+            MangaDetails(Manga(SourceReference("toon", manga, """{"id":"$manga"}"""), "Work $manga"), chapters, "fixture-a"),
+            100,
+        )
     }
 
     @Test
@@ -308,6 +371,17 @@ class TrackerSyncServiceTest {
         context.sync.tick()
         assertEquals(10, context.provider.counters["acc-1/77"])
         assertEquals(0L, context.database.operationCount())
+
+        // Each change at the provider is logged with the work, the chapter, the reason and the user.
+        context.provider.counters["acc-1/77"] = 5
+        context.progress.complete(context.ana, context.chapter(6), 0)
+        context.sync.tick()
+        assertEquals(6, context.provider.counters["acc-1/77"])
+        val sent = context.log.lines.filter { it.startsWith("INFO Tracker progress updated at the provider") }
+        assertEquals(2, sent.size, sent.toString())
+        assertTrue(sent[0].contains("reason=manual-mark") && sent[0].contains("chapter=4 previous=0"), sent.toString())
+        assertTrue(sent[1].contains("reason=chapter-read provider=myanimelist work=\"Work 42\""), sent.toString())
+        assertTrue(sent[1].endsWith("chapter=6 previous=5 user=ana userId=${context.ana}"), sent.toString())
     }
 
     @Test
@@ -385,6 +459,20 @@ class TrackerSyncServiceTest {
         assertEquals(ReadingState.READ, context.state(15))
         assertNull(context.state(16))
         assertEquals(15, context.provider.counters["acc-2/77"])
+        val ana = "user=ana userId=${context.ana}"
+        val libraryId = context.library.entry(MangaIdentity("toon", "42"))!!.libraryId
+        assertTrue(
+            "INFO Tracker progress updated at the provider reason=sync-on-open provider=myanimelist work=\"Work 42\" " +
+                "library=$libraryId chapter=7 previous=5 $ana" in context.log.lines,
+            context.log.lines.toString(),
+        )
+        assertTrue(
+            context.log.lines.any {
+                it.startsWith("INFO Tracker progress applied locally reason=sync-on-open provider=anilist work=\"Work 42\"") &&
+                    it.endsWith("state=read count=4 chapters=8,13,14,15 remote=15 $ana")
+            },
+            context.log.lines.toString(),
+        )
 
         // One connection down never stops the other.
         context.provider.down += "acc-2"
@@ -582,6 +670,129 @@ class TrackerSyncServiceTest {
         assertEquals(ReadingState.READ, context.state(3))
         assertNull(context.state(4))
         assertTrue(context.provider.updates.isEmpty())
+    }
+
+    @Test
+    fun `the periodic library synchronization lets the higher counter win for every linked work of the personal library`() {
+        val context = Context()
+        val connection = context.connect("acc-1")
+        context.work("42")
+        context.work("43")
+        context.work("44", personal = false)
+        context.work("45")
+        context.linkWork("42", connection, "77")
+        context.linkWork("43", connection, "78")
+        context.linkWork("44", connection, "79")
+        context.readWork("42", *(1..10).toList().toIntArray())
+        context.readWork("43", 1, 2)
+        context.readWork("44", 1, 2, 3)
+        context.readWork("45", 1, 2, 3, 4)
+        context.provider.counters["acc-1/77"] = 3
+        context.provider.counters["acc-1/78"] = 15
+        context.provider.counters["acc-1/79"] = 1
+
+        // Off by default: nothing runs.
+        context.librarySync.tick()
+        assertTrue(context.provider.updates.isEmpty())
+        assertNull(
+            context.trackers
+                .connections(context.ana)
+                .single()
+                .librarySyncedAt,
+        )
+
+        context.trackers.updateTriggers(context.ana, connection, sendOnRead = false, syncOnOpen = false, TrackerLibrarySync.EVERY_12_HOURS)
+        context.librarySync.tick()
+        // The tracker was behind on 42: raised to the local 10. Ahead on 43: chapters 3..15 read here.
+        assertEquals(10, context.provider.counters["acc-1/77"])
+        assertEquals(15, context.provider.counters["acc-1/78"])
+        assertEquals(ReadingState.READ, context.stateOf("43", 15))
+        assertNull(context.stateOf("43", 16))
+        // 44 is not in the personal library and 45 has no link: untouched, and nothing is linked.
+        assertEquals(1, context.provider.counters["acc-1/79"])
+        assertEquals(listOf("acc-1/77=10"), context.provider.updates)
+        assertTrue(context.links.links(context.ana, context.sync.key("toon", "45")).isEmpty())
+        assertEquals(listOf(1_500L), context.pauses, "works are spaced")
+        assertEquals(
+            context.clock,
+            context.trackers
+                .connections(context.ana)
+                .single()
+                .librarySyncedAt,
+        )
+        val ana = "user=ana userId=${context.ana}"
+        val run = context.log.lines.filter { it.contains("library synchronization") || it.contains("reason=automatic-sync") }
+        assertEquals("INFO Tracker library synchronization started connections=1", run.first(), run.toString())
+        assertTrue(run[1].startsWith("INFO Tracker library synchronization of a connection started provider=myanimelist"), run.toString())
+        assertTrue(run[1].endsWith("$ana works=2"), run.toString())
+        assertTrue(
+            run[2].startsWith(
+                "INFO Tracker progress updated at the provider reason=automatic-sync provider=myanimelist work=\"Work 42\"",
+            ) &&
+                run[2].endsWith("chapter=10 previous=3 $ana"),
+            run.toString(),
+        )
+        assertTrue(
+            run[3].contains("reason=automatic-sync") && run[3].contains("work=\"Work 43\"") && run[3].contains("count=13"),
+            run.toString(),
+        )
+        assertTrue(run[3].contains("chapters=3,4,5,6,7,8,9,10,11,12,13,14,15 remote=15 $ana"), run.toString())
+        assertTrue(run[4].endsWith("$ana works=2 sent=1 imported=1 unchanged=0 ambiguous=0 failed=0"), run.toString())
+        assertTrue(run[5].startsWith("INFO Tracker library synchronization finished connections=1 completed=1"), run.toString())
+        assertEquals(6, run.size, run.toString())
+
+        // Not due again before the period ends.
+        context.readWork("42", 11, 12)
+        context.clock += 12 * 3_600_000L - 1
+        context.librarySync.tick()
+        assertEquals(10, context.provider.counters["acc-1/77"])
+        context.clock += 1
+        context.librarySync.tick()
+        assertEquals(12, context.provider.counters["acc-1/77"])
+
+        // A rate limit waits once for the provider, then ends the run; the next waits for its period.
+        context.provider.rateLimited = true
+        context.pauses.clear()
+        context.clock += 12 * 3_600_000L
+        context.librarySync.tick()
+        assertEquals(listOf(7_000L), context.pauses)
+        assertTrue(context.log.lines.any { it.endsWith("failed=1 stopped=TRACKER_RATE_LIMITED") }, context.log.lines.toString())
+        context.librarySync.tick()
+        assertEquals(listOf(7_000L), context.pauses)
+
+        // An expired connection is skipped until it is connected again.
+        context.provider.rateLimited = false
+        context.readWork("42", 13)
+        context.database.bean<TrackerConnectionStore>().markState(connection, TrackerConnectionState.EXPIRED)
+        context.clock += 12 * 3_600_000L
+        context.librarySync.tick()
+        assertEquals(listOf(7_000L), context.pauses)
+        assertEquals(12, context.provider.counters["acc-1/77"])
+    }
+
+    /** Runs submitted work in place, so a test sees a run's effects when [TrackerLibrarySyncService.tick] returns. */
+    private class DirectExecutor : AbstractExecutorService() {
+        private var down = false
+
+        override fun execute(command: Runnable) = command.run()
+
+        override fun shutdown() {
+            down = true
+        }
+
+        override fun shutdownNow(): MutableList<Runnable> {
+            down = true
+            return mutableListOf()
+        }
+
+        override fun isShutdown() = down
+
+        override fun isTerminated() = down
+
+        override fun awaitTermination(
+            timeout: Long,
+            unit: TimeUnit,
+        ) = true
     }
 
     private fun PersistenceFixture.operationCount(): Long = persistence.db.read { TrackerOperationsTable.selectAll().count() }

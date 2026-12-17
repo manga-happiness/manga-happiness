@@ -1,10 +1,12 @@
 package app.mangahappiness.application.stores
 
+import app.mangahappiness.application.models.DueLibrarySync
 import app.mangahappiness.application.models.StoredTrackerConnection
 import app.mangahappiness.application.models.TrackerAccount
 import app.mangahappiness.application.models.TrackerCredentials
 import app.mangahappiness.domain.models.tracker.TrackerConnection
 import app.mangahappiness.domain.models.tracker.TrackerConnectionState
+import app.mangahappiness.domain.models.tracker.TrackerLibrarySync
 
 /**
  * Tracker connections of each user, keyed by the user's public id, with their credential encrypted
@@ -51,7 +53,20 @@ interface TrackerConnectionStore {
         connectionId: String,
         sendOnRead: Boolean,
         syncOnOpen: Boolean,
+        librarySync: TrackerLibrarySync,
     ): TrackerConnection
+
+    /**
+     * Connected connections of enabled users whose periodic library synchronization is on and due
+     * at [now]: never run, or last started a whole period ago. Oldest first.
+     */
+    fun dueLibrarySyncs(now: Long): List<DueLibrarySync>
+
+    /** Records that a library synchronization of the connection started at [at]. */
+    fun markLibrarySynced(
+        connectionId: String,
+        at: Long,
+    )
 
     fun markState(
         connectionId: String,

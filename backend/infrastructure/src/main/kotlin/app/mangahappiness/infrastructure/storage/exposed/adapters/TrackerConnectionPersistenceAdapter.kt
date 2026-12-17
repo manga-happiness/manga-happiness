@@ -1,12 +1,14 @@
 package app.mangahappiness.infrastructure.storage.exposed.adapters
 
 import app.mangahappiness.application.AccountFailure
+import app.mangahappiness.application.models.DueLibrarySync
 import app.mangahappiness.application.models.StoredTrackerConnection
 import app.mangahappiness.application.models.TrackerAccount
 import app.mangahappiness.application.models.TrackerCredentials
 import app.mangahappiness.application.stores.TrackerConnectionStore
 import app.mangahappiness.domain.models.tracker.TrackerConnection
 import app.mangahappiness.domain.models.tracker.TrackerConnectionState
+import app.mangahappiness.domain.models.tracker.TrackerLibrarySync
 import app.mangahappiness.domain.models.tracker.TrackerRuleViolation
 import app.mangahappiness.infrastructure.security.SecretCipher
 import app.mangahappiness.infrastructure.storage.exposed.BusinessDatabase
@@ -16,6 +18,7 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -130,6 +133,7 @@ internal class TrackerConnectionPersistenceAdapter(
         connectionId: String,
         sendOnRead: Boolean,
         syncOnOpen: Boolean,
+        librarySync: TrackerLibrarySync,
     ): TrackerConnection =
         db.write {
             val id = entity(userId, connectionId)[TrackerConnectionsTable.id]
@@ -137,10 +141,33 @@ internal class TrackerConnectionPersistenceAdapter(
             TrackerConnectionsTable.update({ TrackerConnectionsTable.id eq id }) {
                 it[TrackerConnectionsTable.sendOnRead] = sendOnRead.bit()
                 it[TrackerConnectionsTable.syncOnOpen] = syncOnOpen.bit()
+                it[librarySyncHours] = librarySync.hours
                 it[updatedAt] = time
             }
             connection(byId(id))
         }
+
+    override fun dueLibrarySyncs(now: Long): List<DueLibrarySync> =
+        db.read {
+            (TrackerConnectionsTable innerJoin UsersTable)
+                .selectAll()
+                .where {
+                    (TrackerConnectionsTable.librarySyncHours greater 0) and
+                        (TrackerConnectionsTable.state eq TrackerConnectionState.CONNECTED.wire) and (UsersTable.disabled eq 0)
+                }.orderBy(TrackerConnectionsTable.librarySyncedAt to SortOrder.ASC_NULLS_FIRST, TrackerConnectionsTable.id to SortOrder.ASC)
+                .filter { row ->
+                    val last = row[TrackerConnectionsTable.librarySyncedAt]
+                    last == null || last + TrackerLibrarySync.fromHours(row[TrackerConnectionsTable.librarySyncHours]).periodMillis <= now
+                }.map { DueLibrarySync(it[UsersTable.publicId], it[TrackerConnectionsTable.publicId]) }
+        }
+
+    override fun markLibrarySynced(
+        connectionId: String,
+        at: Long,
+    ) = db.write {
+        TrackerConnectionsTable.update({ TrackerConnectionsTable.publicId eq connectionId }) { it[librarySyncedAt] = at }
+        Unit
+    }
 
     override fun markState(
         connectionId: String,
@@ -220,6 +247,8 @@ internal class TrackerConnectionPersistenceAdapter(
             TrackerConnectionState.fromWire(row[TrackerConnectionsTable.state]),
             row[TrackerConnectionsTable.sendOnRead] == 1,
             row[TrackerConnectionsTable.syncOnOpen] == 1,
+            TrackerLibrarySync.fromHours(row[TrackerConnectionsTable.librarySyncHours]),
+            row[TrackerConnectionsTable.librarySyncedAt],
             row[TrackerConnectionsTable.createdAt],
             row[TrackerConnectionsTable.updatedAt],
         )

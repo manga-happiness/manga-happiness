@@ -17,5 +17,6 @@ class TrackerRuleViolation(
         const val LINK_NOT_FOUND = "TRACKER_LINK_NOT_FOUND"
         const val NOT_IN_LIBRARY = "TRACKER_WORK_NOT_IN_LIBRARY"
         const val INVALID_ENTRY = "INVALID_TRACKER_ENTRY"
+        const val INVALID_LIBRARY_SYNC = "INVALID_TRACKER_LIBRARY_SYNC"
     }
 }

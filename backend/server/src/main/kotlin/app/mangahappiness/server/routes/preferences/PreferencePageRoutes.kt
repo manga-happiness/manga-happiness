@@ -2,6 +2,7 @@ package app.mangahappiness.server.routes.preferences
 
 import app.mangahappiness.application.models.LanguagePreference
 import app.mangahappiness.domain.models.apikey.ReadingApiKeyScope
+import app.mangahappiness.domain.models.tracker.TrackerLibrarySync
 import app.mangahappiness.server.http.InvalidRequest
 import app.mangahappiness.server.http.blocking
 import app.mangahappiness.server.http.components
@@ -59,11 +60,14 @@ internal fun Route.preferencePageRoutes() {
             ) {
                 throw InvalidRequest()
             }
+            val periods = body.connections.associate { edit -> edit.id to edit.librarySync?.let(TrackerLibrarySync::fromWire) }
             val user = call.session().user.id
             call.respondFresh(
                 call.blocking {
                     persistence.writePageSettings {
-                        for (edit in body.connections) trackers.updateTriggers(user, edit.id, edit.sendOnRead, edit.syncOnOpen)
+                        for (edit in body.connections) {
+                            trackers.updateTriggers(user, edit.id, edit.sendOnRead, edit.syncOnOpen, periods.getValue(edit.id))
+                        }
                         TrackersResult(trackers.connections(user).map(TrackerConnectionView::of))
                     }
                 },
@@ -122,6 +126,8 @@ private data class ConnectionEdit(
     val id: String,
     val sendOnRead: Boolean,
     val syncOnOpen: Boolean,
+    /** Absent keeps the current period. */
+    val librarySync: String? = null,
 )
 
 @Serializable

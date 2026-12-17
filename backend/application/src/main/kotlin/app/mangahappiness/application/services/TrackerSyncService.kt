@@ -1,7 +1,9 @@
 package app.mangahappiness.application.services
 
 import app.mangahappiness.application.TrackerFailure
+import app.mangahappiness.application.WorkLog
 import app.mangahappiness.application.models.PendingTrackerOperation
+import app.mangahappiness.application.models.TrackerSyncReason
 import app.mangahappiness.application.models.TrackerSyncResult
 import app.mangahappiness.application.models.TrackerWork
 import app.mangahappiness.application.repositories.LibraryRepository
@@ -26,7 +28,8 @@ import java.util.concurrent.TimeUnit
  * manual actions (read and unread marks, an edited list entry) take priority and reach every linked
  * connection whatever its triggers. Opening a linked library work, or linking it, synchronizes each
  * connection with "synchronize on open" both ways. Automatic exchanges never lower a counter; only
- * manual actions do. Connections are isolated: one failing never stops another.
+ * manual actions do. Connections are isolated: one failing never stops another. Every change of a
+ * read counter, here or at the provider, is logged with the work, the chapters and the reason.
  */
 class TrackerSyncService(
     private val trackers: TrackerService,
@@ -39,6 +42,9 @@ class TrackerSyncService(
     private val retryBaseMillis: Long = 30_000,
     /** Chapters marked read locally: by a manual counter, or imported from a tracker (true). */
     private val markedRead: (String, List<ChapterIdentity>, Boolean) -> Unit = { _, _, _ -> },
+    private val log: WorkLog = WorkLog.NONE,
+    /** The username of a user's public id, so logs name whose progress changed. */
+    private val username: (String) -> String? = { null },
 ) {
     class LinkedWork(
         val link: TrackerLink,
@@ -200,10 +206,14 @@ class TrackerSyncService(
     ): TrackerEntry {
         val link = linked(userId, sourceId, mangaId, connectionId)
         links.dropOperation(link.id)
+        val stored = trackers.stored(userId, connectionId)
         val saved =
-            trackers.withCredentials(trackers.stored(userId, connectionId)) { provider, credentials ->
+            trackers.withCredentials(stored) { provider, credentials ->
                 provider.saveEntry(credentials, link.remoteId, entry).also { links.recordSync(link.id, it.chaptersRead, null) }
             }
+        if (saved.chaptersRead != link.remoteProgress) {
+            logSent(userId, stored.info.provider, link.work, link.remoteProgress, saved.chaptersRead, TrackerSyncReason.MANUAL_EDIT)
+        }
         val plan =
             TrackerSyncBusinessService.manual(
                 progress.chapters(MangaIdentity(sourceId, mangaId)),
@@ -213,6 +223,8 @@ class TrackerSyncService(
         val read = progressStore.markRead(userId, plan.markRead)
         if (read.isNotEmpty()) runCatching { markedRead(userId, read.map { it.chapter }, false) }
         val unread = progressStore.markUnread(userId, plan.markUnread)
+        logLocal(userId, stored.info.provider, link.work, read.map { it.chapter }, "read", TrackerSyncReason.MANUAL_EDIT)
+        logLocal(userId, stored.info.provider, link.work, unread.map { it.chapter }, "unread", TrackerSyncReason.MANUAL_EDIT)
         val others = links(userId, sourceId, mangaId).filter { it.account.id != connectionId }
         if (unread.isNotEmpty()) {
             others.forEach { links.enqueue(it.link.id, it.link.revision, saved.chaptersRead, now(), cap = true, manual = true) }
@@ -250,6 +262,26 @@ class TrackerSyncService(
         sourceId: String,
         mangaId: String,
         item: LinkedWork,
+    ): TrackerSyncResult =
+        try {
+            synchronizeLinked(userId, sourceId, mangaId, item, TrackerSyncReason.SYNC_ON_OPEN)
+        } catch (failure: TrackerFailure) {
+            TrackerSyncResult(item.account.id, TrackerSyncResult.FAILED, error = failure.code)
+        } catch (failure: TrackerRuleViolation) {
+            TrackerSyncResult(item.account.id, TrackerSyncResult.FAILED, error = failure.code)
+        }
+
+    /**
+     * Synchronizes one linked library work both ways, as opening it does: the side that is behind
+     * moves forward. A provider failure is recorded on the link and thrown, so a caller going through
+     * many works decides whether to go on. [reason] is what the logs of a change name.
+     */
+    fun synchronizeLinked(
+        userId: String,
+        sourceId: String,
+        mangaId: String,
+        item: LinkedWork,
+        reason: TrackerSyncReason,
     ): TrackerSyncResult {
         val connectionId = item.account.id
         return try {
@@ -267,12 +299,14 @@ class TrackerSyncService(
                     send != null -> {
                         val saved = provider.updateProgress(credentials, item.link.remoteId, send)
                         links.recordSync(item.link.id, saved.chaptersRead, null)
+                        logSent(userId, item.account.provider, item.link.work, remote, saved.chaptersRead, reason)
                         TrackerSyncResult(connectionId, TrackerSyncResult.SENT, saved.chaptersRead)
                     }
 
                     plan.markRead.isNotEmpty() -> {
                         val changed = progressStore.markRead(userId, plan.markRead)
                         if (changed.isNotEmpty()) runCatching { markedRead(userId, changed.map { it.chapter }, true) }
+                        logLocal(userId, item.account.provider, item.link.work, changed.map { it.chapter }, "read", reason, remote)
                         links.recordSync(item.link.id, remote, null)
                         TrackerSyncResult(connectionId, TrackerSyncResult.IMPORTED, remote, changed.size)
                     }
@@ -285,9 +319,7 @@ class TrackerSyncService(
             }
         } catch (failure: TrackerFailure) {
             runCatching { links.recordSync(item.link.id, item.link.remoteProgress, failure.code) }
-            TrackerSyncResult(connectionId, TrackerSyncResult.FAILED, error = failure.code)
-        } catch (failure: TrackerRuleViolation) {
-            TrackerSyncResult(connectionId, TrackerSyncResult.FAILED, error = failure.code)
+            throw failure
         }
     }
 
@@ -304,7 +336,10 @@ class TrackerSyncService(
                 val remote = provider.progress(credentials, operation.remoteId)?.chaptersRead ?: 0
                 val reached =
                     if (applies(operation, remote)) {
-                        provider.updateProgress(credentials, operation.remoteId, operation.targetChapters).chaptersRead
+                        provider.updateProgress(credentials, operation.remoteId, operation.targetChapters).chaptersRead.also {
+                            val reason = if (operation.manual) TrackerSyncReason.MANUAL_MARK else TrackerSyncReason.CHAPTER_READ
+                            logSent(operation.userId, stored.info.provider, operation.work, remote, it, reason)
+                        }
                     } else {
                         remote
                     }
@@ -344,6 +379,80 @@ class TrackerSyncService(
         remote,
     )
 
+    /** Logs a counter the provider now keeps for the work: its chapter, the one before and why. */
+    private fun logSent(
+        userId: String,
+        provider: String,
+        work: TrackerWorkKey,
+        previous: Int?,
+        chapter: Int,
+        reason: TrackerSyncReason,
+    ) = runCatching {
+        log.info(
+            "Tracker progress updated at the provider reason=${reason.wire} provider=$provider ${describe(work)} " +
+                "chapter=$chapter previous=${previous ?: "unknown"} ${who(userId)}",
+        )
+    }
+
+    /**
+     * Logs chapters whose read state changed here because of a tracker: which ones, by number, and
+     * why. [remote] is the provider's counter they followed, when one did.
+     */
+    private fun logLocal(
+        userId: String,
+        provider: String,
+        work: TrackerWorkKey,
+        chapters: List<ChapterIdentity>,
+        state: String,
+        reason: TrackerSyncReason,
+        remote: Int? = null,
+    ) = runCatching {
+        if (chapters.isEmpty()) return@runCatching
+        val first = chapters.first()
+        val numbers =
+            progress
+                .chapters(MangaIdentity(first.sourceId, first.mangaId))
+                .associate { ReadingProgressBusinessService.identity(it) to it }
+        val named =
+            chapters.map { identity ->
+                numbers[identity]?.let(ReadingProgressBusinessService::number)?.stripTrailingZeros()?.toPlainString() ?: identity.chapterId
+            }
+        val shown =
+            if (named.size >
+                MAX_LOGGED_CHAPTERS
+            ) {
+                named.take(MAX_LOGGED_CHAPTERS) + "+${named.size - MAX_LOGGED_CHAPTERS} more"
+            } else {
+                named
+            }
+        log.info(
+            "Tracker progress applied locally reason=${reason.wire} provider=$provider ${describe(work)} state=$state " +
+                "count=${chapters.size} chapters=${shown.joinToString(",")}" + (remote?.let { " remote=$it" } ?: "") + " ${who(userId)}",
+        )
+    }
+
+    /** The user as the logs name them: reading progress belongs to each user. */
+    fun who(userId: String): String = "user=${runCatching { username(userId) }.getOrNull() ?: "unknown"} userId=$userId"
+
+    /** The work as the logs name it: its library title and id, or its source and work ids. */
+    private fun describe(work: TrackerWorkKey): String =
+        when (work) {
+            is TrackerWorkKey.Library -> {
+                val title =
+                    library
+                        .entryById(work.libraryId)
+                        ?.snapshot
+                        ?.details
+                        ?.manga
+                        ?.title
+                "work=\"${title?.replace('"', '\'')?.take(MAX_LOGGED_TITLE) ?: "unknown"}\" library=${work.libraryId}"
+            }
+
+            is TrackerWorkKey.Source -> {
+                "source=${work.sourceId} manga=${work.mangaId}"
+            }
+        }
+
     /** The library entry bound to the work, or that once held it (detached or migrated), else the source key. */
     fun key(
         sourceId: String,
@@ -360,5 +469,7 @@ class TrackerSyncService(
         const val MAX_TITLE = 1024
         const val MAX_URL = 2048
         const val SYNC_TIMEOUT_SECONDS = 45L
+        const val MAX_LOGGED_CHAPTERS = 20
+        const val MAX_LOGGED_TITLE = 200
     }
 }

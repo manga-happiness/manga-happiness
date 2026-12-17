@@ -2,6 +2,7 @@ package app.mangahappiness.application.services
 
 import app.mangahappiness.application.TrackerFailure
 import app.mangahappiness.application.TrackerProvider
+import app.mangahappiness.application.models.DueLibrarySync
 import app.mangahappiness.application.models.StoredTrackerConnection
 import app.mangahappiness.application.models.TrackerAccount
 import app.mangahappiness.application.models.TrackerAuthKind
@@ -14,6 +15,7 @@ import app.mangahappiness.application.stores.TrackerAuthorizationStore
 import app.mangahappiness.application.stores.TrackerConnectionStore
 import app.mangahappiness.domain.models.tracker.TrackerConnection
 import app.mangahappiness.domain.models.tracker.TrackerConnectionState
+import app.mangahappiness.domain.models.tracker.TrackerLibrarySync
 import app.mangahappiness.domain.models.tracker.TrackerRuleViolation
 import java.net.URI
 import java.security.SecureRandom
@@ -140,15 +142,25 @@ class TrackerService(
         }
     }
 
+    /** Saves the connection's triggers; a null [librarySync] keeps the current period. */
     fun updateTriggers(
         userId: String,
         connectionId: String,
         sendOnRead: Boolean,
         syncOnOpen: Boolean,
+        librarySync: TrackerLibrarySync? = null,
     ): TrackerConnection {
-        stored(userId, connectionId)
-        return connections.updateTriggers(userId, connectionId, sendOnRead, syncOnOpen)
+        val current = stored(userId, connectionId).info
+        return connections.updateTriggers(userId, connectionId, sendOnRead, syncOnOpen, librarySync ?: current.librarySync)
     }
+
+    /** Connections whose periodic library synchronization is due at [at]. */
+    fun dueLibrarySyncs(at: Long): List<DueLibrarySync> = connections.dueLibrarySyncs(at)
+
+    fun markLibrarySynced(
+        connectionId: String,
+        at: Long,
+    ) = connections.markLibrarySynced(connectionId, at)
 
     /** Removes the local connection, its credential and what depends on it; the external account is untouched. */
     fun disconnect(

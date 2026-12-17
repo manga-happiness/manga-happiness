@@ -39,7 +39,12 @@ Angular addresses the server relative to `<base href>` (never `'/api/...'`).
 Every role keeps its own reading progress
 (state and position per chapter identity) and its own optional tracker connections
 (MyAnimeList, AniList, Kitsu) with manual work links; reading progress and
-tracker synchronization never change the library or manage sources. Tracker
+tracker synchronization never change the library or manage sources. Each tracker
+connection may also synchronize every linked work of its owner's personal library both ways
+every 12 or 24 hours (off by default, the higher counter wins, never lowering one or creating
+links), in its own thread, one work at a time, recorded when a run starts. Every read counter a
+tracker exchange changes, locally or remotely, is logged with the username, the work, the
+chapters and the reason, and each periodic run logs its start and end. Tracker
 synchronization never admits downloads. Reading progress can admit downloads only
 through the server's **Baixar enquanto lê** automation, when a curator or
 administrator triggers its atomic batch admission.

@@ -3,6 +3,9 @@
 
 export type TrackerAuth = 'oauth' | 'password';
 export type TrackerConnectionState = 'connected' | 'expired';
+/** How often a connection synchronizes every linked work of the personal library. */
+export type TrackerLibrarySync = 'off' | 'every-12-hours' | 'every-24-hours';
+export const TRACKER_LIBRARY_SYNCS: readonly TrackerLibrarySync[] = ['off', 'every-12-hours', 'every-24-hours'];
 
 export interface TrackerProvider {
   id: string;
@@ -19,6 +22,9 @@ export interface TrackerConnection {
   state: TrackerConnectionState;
   sendOnRead: boolean;
   syncOnOpen: boolean;
+  librarySync: TrackerLibrarySync;
+  /** When the last periodic library synchronization started, or null when none ran. */
+  librarySyncedAt: number | null;
   createdAt: number;
   updatedAt: number;
 }

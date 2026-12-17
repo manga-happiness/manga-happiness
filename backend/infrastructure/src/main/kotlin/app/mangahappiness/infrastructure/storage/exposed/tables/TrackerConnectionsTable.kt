@@ -14,6 +14,8 @@ internal object TrackerConnectionsTable : Table("tracker_connections") {
     val state = text("state")
     val sendOnRead = integer("send_on_read")
     val syncOnOpen = integer("sync_on_open")
+    val librarySyncHours = integer("library_sync_hours")
+    val librarySyncedAt = long("library_synced_at").nullable()
     val accessToken = text("access_token")
     val refreshToken = text("refresh_token").nullable()
     val expiresAt = long("expires_at").nullable()

@@ -4,13 +4,14 @@ import { errorMessage } from '../../../core/api/api-errors.js';
 import { TrackersApi } from '../../../core/api/trackers-api.js';
 import type { TrackerConnection, TrackerProvider, TrackerTest } from '../../../core/api/trackers.models.js';
 
-type Triggers = Pick<TrackerConnection, 'sendOnRead' | 'syncOnOpen'>;
+type Triggers = Pick<TrackerConnection, 'sendOnRead' | 'syncOnOpen' | 'librarySync'>;
 
 /**
  * The signed-in user's tracker connections on the Preferências screen. Connecting leaves for the
  * provider's authorization page, or signs a password provider in once; testing and removal act on
  * one connection at a time, and a late answer after leaving the screen is ignored. The triggers of
- * each connection are a draft until the page's "Salvar"; reloading the list keeps the draft of the
+ * each connection (sending after reading, synchronizing on open and the periodic synchronization of
+ * the whole library) are a draft until the page's "Salvar"; reloading the list keeps the draft of the
  * connections that still exist.
  */
 @Injectable()
@@ -106,7 +107,13 @@ export class TrackerSettings {
 
   /** The triggers shown for [connection]: its draft, or what the server keeps. */
   triggers(connection: TrackerConnection): Triggers {
-    return this.draftsState().get(connection.id) ?? { sendOnRead: connection.sendOnRead, syncOnOpen: connection.syncOnOpen };
+    return (
+      this.draftsState().get(connection.id) ?? {
+        sendOnRead: connection.sendOnRead,
+        syncOnOpen: connection.syncOnOpen,
+        librarySync: connection.librarySync,
+      }
+    );
   }
 
   editTriggers(connection: TrackerConnection, patch: Partial<Triggers>): void {

@@ -17,6 +17,7 @@ import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.core.plus
@@ -66,6 +67,19 @@ internal class TrackerLinkPersistenceAdapter(
                     }
                 }.orderBy(TrackerLinksTable.id to SortOrder.ASC).toList()
             found.map { link(it, owned.getValue(it[TrackerLinksTable.connectionId])) }
+        }
+
+    override fun libraryLinks(
+        userId: String,
+        connectionId: String,
+    ): List<TrackerLink> =
+        db.read {
+            val connection = connection(userId, connectionId)
+            TrackerLinksTable
+                .selectAll()
+                .where { (TrackerLinksTable.connectionId eq connection) and TrackerLinksTable.libraryId.isNotNull() }
+                .orderBy(TrackerLinksTable.id to SortOrder.ASC)
+                .map { link(it, connectionId) }
         }
 
     override fun save(

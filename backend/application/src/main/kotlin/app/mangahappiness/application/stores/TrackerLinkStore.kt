@@ -15,6 +15,12 @@ interface TrackerLinkStore {
         work: TrackerWorkKey,
     ): List<TrackerLink>
 
+    /** The links of the user's connection that join works of the server library, oldest first. */
+    fun libraryLinks(
+        userId: String,
+        connectionId: String,
+    ): List<TrackerLink>
+
     /** Creates or replaces the link of [work] through [connectionId]; a replacement drops its pending send. */
     fun save(
         userId: String,

@@ -28,6 +28,10 @@ object QueueLifecycle {
         loops.every("tracker-sync", settings.long("manga.tracker-sync-delay-ms", 2000)) {
             runCatching { components.trackers.sync.tick() }
         }
+        // Starts the periodic library synchronizations of tracker connections that are due; each run has its own thread.
+        loops.every("tracker-library-sync", settings.long("manga.tracker-library-sync-delay-ms", 60_000)) {
+            runCatching { components.trackers.librarySync.tick() }
+        }
         // Starts the scheduled chapter check when it is due; the run itself happens in its own threads.
         loops.every("chapter-checks", settings.long("manga.chapter-check-delay-ms", 60_000)) {
             runCatching { components.library.chapterChecks.tick() }

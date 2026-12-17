@@ -59,6 +59,24 @@
                     <span class="hint">{{ 'trackers.syncOnOpenHelp' | translate }}</span>
                   </label>
                 </div>
+                <div class="field mb-0 max-w-md">
+                  <label [for]="'library-sync-' + connection.id">{{ 'trackers.librarySync.label' | translate }}</label>
+                  <p-select
+                    [inputId]="'library-sync-' + connection.id"
+                    [options]="librarySyncs()"
+                    optionLabel="label"
+                    optionValue="value"
+                    [fluid]="true"
+                    [ngModel]="trackers.triggers(connection).librarySync"
+                    (ngModelChange)="trackers.editTriggers(connection, { librarySync: $event })"
+                  >
+                    <ng-template #dropdownicon><svg lucideChevronDown class="size-4" aria-hidden="true"></svg></ng-template>
+                  </p-select>
+                  <span class="hint block">{{ 'trackers.librarySync.help' | translate }}</span>
+                  @if (connection.librarySyncedAt; as syncedAt) {
+                    <span class="hint block">{{ 'trackers.librarySync.last' | translate: { date: (syncedAt | uiDate: 'dateTime') } }}</span>
+                  }
+                </div>
               </div>
               @if (test; as result) {
                 <p class="notice mt-4" [class.success]="result.result === 'valid'" [class.error]="result.result !== 'valid'" role="status">

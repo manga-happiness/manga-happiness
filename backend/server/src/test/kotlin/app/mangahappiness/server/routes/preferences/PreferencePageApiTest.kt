@@ -123,14 +123,27 @@ class PreferencePageApiTest {
             val connection = TestJson.readTree(app.call("/me/trackers", reader).body()).path("connections").path(0)
             val connectionId = connection.path("id").asString()
             val sendOnRead = connection.path("sendOnRead").asBoolean()
-            val edit = """{"connections":[{"id":"$connectionId","sendOnRead":${!sendOnRead},"syncOnOpen":true}]}"""
+            assertEquals("off", connection.path("librarySync").asString(), "the library synchronization starts off")
+            assertTrue(connection.path("librarySyncedAt").isNull)
+            val edit =
+                """{"connections":[{"id":"$connectionId","sendOnRead":${!sendOnRead},"syncOnOpen":true,"librarySync":"every-12-hours"}]}"""
 
             val saved = app.call("/me/preferences/pages/trackers", reader, edit)
             assertEquals(200, saved.statusCode(), saved.body())
             val stored = TestJson.readTree(app.call("/me/trackers", reader).body()).path("connections").path(0)
             assertEquals(!sendOnRead, stored.path("sendOnRead").asBoolean())
             assertTrue(stored.path("syncOnOpen").asBoolean())
+            assertEquals("every-12-hours", stored.path("librarySync").asString())
             assertFalse(saved.body().contains("good"))
+
+            // A period the server does not offer refuses the whole page, and leaving it out keeps it.
+            val invalid = """{"connections":[{"id":"$connectionId","sendOnRead":true,"syncOnOpen":false,"librarySync":"hourly"}]}"""
+            assertEquals(400, app.call("/me/preferences/pages/trackers", reader, invalid).statusCode())
+            val kept = """{"connections":[{"id":"$connectionId","sendOnRead":${!sendOnRead},"syncOnOpen":true}]}"""
+            assertEquals(200, app.call("/me/preferences/pages/trackers", reader, kept).statusCode())
+            val again = TestJson.readTree(app.call("/me/trackers", reader).body()).path("connections").path(0)
+            assertEquals("every-12-hours", again.path("librarySync").asString())
+            assertTrue(again.path("syncOnOpen").asBoolean())
 
             val before = app.call("/me/trackers", reader).body()
             assertEquals(404, app.call("/me/preferences/pages/trackers", admin, edit).statusCode())
