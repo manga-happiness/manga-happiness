@@ -73,7 +73,8 @@ class ReadingApiService(
 
     /**
      * One [page] of [owner]'s works in a stable order, matching [query] when given; with
-     * [downloadedOnly], only the works whose [chapters] would not be empty, before paginating.
+     * [downloadedOnly], only the works that own a downloaded chapter, decided from the records without
+     * opening outputs, before paginating.
      */
     fun catalog(
         owner: String,
@@ -87,10 +88,10 @@ class ReadingApiService(
         if (text != null && text.length > MAX_QUERY) throw ReadingApiFailure(ReadingApiFailure.INVALID_REQUEST)
         val needle = text?.let(::foldedLibraryTitle)
         val titled = personal.works(owner).filter { needle == null || foldedLibraryTitle(title(it)).contains(needle) }
-        val readable = if (downloadedOnly) chapters.withReadableChapters(titled) else null
+        val downloaded = if (downloadedOnly) chapters.withDownloadedChapters(titled) else null
         val matching =
             titled
-                .filter { readable == null || it.libraryId in readable }
+                .filter { downloaded == null || it.libraryId in downloaded }
                 .sortedWith(compareBy<LibraryEntry>({ foldedLibraryTitle(title(it)) }, ::title, { it.libraryId }))
         val from = (page - 1).toLong() * size
         val slice = if (from >= matching.size) emptyList() else matching.subList(from.toInt(), minOf(matching.size, from.toInt() + size))

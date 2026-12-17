@@ -1,6 +1,7 @@
 package app.mangahappiness.application.stores
 
 import app.mangahappiness.application.models.DownloadRegistration
+import app.mangahappiness.application.models.DownloadedWorks
 import app.mangahappiness.domain.models.download.DownloadedChapter
 import app.mangahappiness.domain.models.download.OutputFormat
 import app.mangahappiness.domain.models.library.LibraryChapter
@@ -25,6 +26,12 @@ interface DownloadedChapterStore {
         sourceId: String?,
         mangaId: String?,
     ): List<DownloadedChapter>
+
+    /**
+     * The works with downloaded chapters, read from the records in one transaction without touching
+     * their files: the distinct library links, and the distinct source works of unlinked records.
+     */
+    fun downloadedWorks(): DownloadedWorks
 
     /** Which of [ids] have a downloaded chapter. */
     fun present(ids: Collection<String>): Set<String>

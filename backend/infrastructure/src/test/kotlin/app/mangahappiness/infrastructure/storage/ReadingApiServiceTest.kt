@@ -2,6 +2,8 @@ package app.mangahappiness.infrastructure.storage
 
 import app.mangahappiness.application.ImageEngineFailure
 import app.mangahappiness.application.ReadingApiFailure
+import app.mangahappiness.application.models.OutputImage
+import app.mangahappiness.application.models.ReaderImageContent
 import app.mangahappiness.application.models.ReadingCatalog
 import app.mangahappiness.application.models.ReadingPages
 import app.mangahappiness.application.models.RealTimeConversionRuleEdit
@@ -12,6 +14,7 @@ import app.mangahappiness.application.repositories.LibraryRepository
 import app.mangahappiness.application.services.DownloadCandidateReconciliationService
 import app.mangahappiness.application.services.ReadingApiService
 import app.mangahappiness.application.services.RealTimeImageConversion
+import app.mangahappiness.application.stores.ChapterOutputReader
 import app.mangahappiness.application.stores.LibraryCoverStore
 import app.mangahappiness.application.stores.PersonalLibraryStore
 import app.mangahappiness.application.stores.RealTimeConversionStore
@@ -22,6 +25,7 @@ import app.mangahappiness.domain.models.catalog.Manga
 import app.mangahappiness.domain.models.catalog.MangaDetails
 import app.mangahappiness.domain.models.download.DownloadCandidate
 import app.mangahappiness.domain.models.download.DownloadJob
+import app.mangahappiness.domain.models.download.DownloadedChapter
 import app.mangahappiness.domain.models.download.JobStatus
 import app.mangahappiness.domain.models.download.OutputFormat
 import app.mangahappiness.domain.models.download.OutputOptions
@@ -262,7 +266,7 @@ class ReadingApiServiceTest {
     }
 
     @Test
-    fun `the downloaded filter lists only works with readable chapters, before searching pages`() {
+    fun `the downloaded filter lists only works that own a downloaded chapter, before searching pages`() {
         open()
         val alpha = library.add(snapshot("source", "alpha", "Alpha", listOf("a1" to "1")))
         val beta = library.add(snapshot("source", "beta", "Beta"))
@@ -270,7 +274,7 @@ class ReadingApiServiceTest {
         val delta = library.add(snapshot("source", "delta", "Delta", listOf("d1" to "1", "d2" to "2")))
         val epsilon = library.add(snapshot("source", "epsilon", "Epsilon", listOf("e1" to "1")))
         complete("job-a1", "source", "alpha", "a1")
-        // Gamma's only download lost its manifest: the chapter list would be empty.
+        // Gamma's only download lost its manifest outside the platform: its record still counts.
         complete("job-g1", "source", "gamma", "g1")
         Files.delete(path("job-g1").resolve("manifest.json"))
         // Delta has one invalid and one valid download.
@@ -285,32 +289,55 @@ class ReadingApiServiceTest {
 
         assertEquals(listOf("Alpha", "Beta", "Delta", "Epsilon", "Gamma"), titles(service.catalog(owner, null, 1, 20)))
         assertEquals(titles(service.catalog(owner, null, 1, 20)), titles(service.catalog(owner, null, 1, 20, downloadedOnly = false)))
-        val readable = service.catalog(owner, null, 1, 20, downloadedOnly = true)
-        assertEquals(listOf("Alpha", "Delta", "Epsilon"), titles(readable))
-        assertFalse(readable.hasNextPage)
-        // The filter agrees with the chapter list of every work.
-        for (entry in listOf(alpha, beta, gamma, delta, epsilon)) {
+        val downloaded = service.catalog(owner, null, 1, 20, downloadedOnly = true)
+        assertEquals(listOf("Alpha", "Delta", "Epsilon", "Gamma"), titles(downloaded))
+        assertFalse(downloaded.hasNextPage)
+        // The filter agrees with the chapter list of every work whose files are intact.
+        for (entry in listOf(alpha, beta, delta, epsilon)) {
             assertEquals(
-                entry.libraryId in readable.works.map { it.libraryId },
+                entry.libraryId in downloaded.works.map { it.libraryId },
                 service.chapters(owner, entry.libraryId).isNotEmpty(),
                 entry.snapshot.details.manga.title,
             )
         }
+        assertEquals(emptyList<Any>(), service.chapters(owner, gamma.libraryId))
 
-        // Pages and hasNextPage count only the readable works, in the catalog's order.
-        val first = service.catalog(owner, null, 1, 2, downloadedOnly = true)
-        assertEquals(listOf("Alpha", "Delta"), titles(first))
+        // Pages and hasNextPage count only the filtered works, in the catalog's order.
+        val first = service.catalog(owner, null, 1, 3, downloadedOnly = true)
+        assertEquals(listOf("Alpha", "Delta", "Epsilon"), titles(first))
         assertTrue(first.hasNextPage)
-        val second = service.catalog(owner, null, 2, 2, downloadedOnly = true)
-        assertEquals(listOf("Epsilon"), titles(second))
+        val second = service.catalog(owner, null, 2, 3, downloadedOnly = true)
+        assertEquals(listOf("Gamma"), titles(second))
         assertFalse(second.hasNextPage)
-        assertEquals(emptyList<Any>(), service.catalog(owner, null, 3, 2, downloadedOnly = true).works)
+        assertEquals(emptyList<Any>(), service.catalog(owner, null, 3, 3, downloadedOnly = true).works)
 
         // Combined with the title search.
         assertEquals(listOf("Beta", "Delta"), titles(service.catalog(owner, "TA", 1, 20)))
         assertEquals(listOf("Delta"), titles(service.catalog(owner, "TA", 1, 20, downloadedOnly = true)))
-        assertEquals(emptyList<Any>(), service.catalog(owner, "gamma", 1, 20, downloadedOnly = true).works)
+        assertEquals(emptyList<Any>(), service.catalog(owner, "beta", 1, 20, downloadedOnly = true).works)
         assertEquals(ReadingApiFailure.INVALID_REQUEST, failure { service.catalog(owner, null, 0, 20, downloadedOnly = true) })
+    }
+
+    @Test
+    fun `the downloaded filter never opens an output`() {
+        open()
+        library.add(snapshot("source", "alpha", "Alpha", listOf("a1" to "1")))
+        library.add(snapshot("source", "beta", "Beta"))
+        complete("job-a1", "source", "alpha", "a1")
+        val unreadable =
+            object : ChapterOutputReader {
+                override fun images(chapter: DownloadedChapter): List<OutputImage> = error("opened ${chapter.id}")
+
+                override fun open(
+                    chapter: DownloadedChapter,
+                    index: Int,
+                ): ReaderImageContent = error("opened ${chapter.id}")
+            }
+        val filtered = ReadingApiService(library, covers, queue, unreadable, fixture.bean(), null)
+        assertEquals(
+            listOf("Alpha"),
+            filtered.catalog(owner, null, 1, 20, downloadedOnly = true).works.map { it.entry.snapshot.details.manga.title },
+        )
     }
 
     @Test
@@ -429,6 +456,11 @@ class ReadingApiServiceTest {
         val rival = library.add(snapshot("a", "m", "Rival"))
         assertEquals(setOf("c1", "d1", "d2"), chapterIds(entry))
         assertEquals(setOf("c2"), chapterIds(rival))
+        // The downloaded filter follows the same ownership: the rival owns only an unlinked download.
+        assertEquals(
+            listOf("Rival", "Work B"),
+            service.catalog(owner, null, 1, 20, downloadedOnly = true).works.map { it.entry.snapshot.details.manga.title },
+        )
         val (ambiguous, _) = complete("job-a3", "a", "m", "c3")
         unlink(ambiguous.id)
         assertFalse("c3" in chapterIds(entry))

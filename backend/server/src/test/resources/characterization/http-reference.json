@@ -9956,7 +9956,7 @@
                 }
               },
               {
-                "description": "`true` lists only works with at least one chapter the chapter list serves (a verified local download); `false` or absent lists every work. Servers before this parameter ignore it.",
+                "description": "`true` lists only works with at least one downloaded chapter, decided from the server's records; the chapter list still serves only verified files, so a work whose files were removed outside the server lists none. `false` or absent lists every work. Servers before this parameter ignore it.",
                 "in": "query",
                 "name": "downloaded",
                 "schema": {

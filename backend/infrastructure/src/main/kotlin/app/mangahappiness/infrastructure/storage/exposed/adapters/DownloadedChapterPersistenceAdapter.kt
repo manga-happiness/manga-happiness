@@ -2,9 +2,11 @@ package app.mangahappiness.infrastructure.storage.exposed.adapters
 
 import app.mangahappiness.application.models.DownloadCandidateGroup
 import app.mangahappiness.application.models.DownloadRegistration
+import app.mangahappiness.application.models.DownloadedWorks
 import app.mangahappiness.application.stores.DownloadCandidateStore
 import app.mangahappiness.application.stores.DownloadedChapterStore
 import app.mangahappiness.application.stores.OutputRemovalStore
+import app.mangahappiness.domain.models.catalog.MangaIdentity
 import app.mangahappiness.domain.models.download.DownloadedChapter
 import app.mangahappiness.domain.models.download.OutputFormat
 import app.mangahappiness.domain.models.download.OutputRemoval
@@ -18,6 +20,7 @@ import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -70,6 +73,25 @@ internal class DownloadedChapterPersistenceAdapter(
                     listOfNotNull(linked, unlinked).reduce { a, b -> a or b }
                 }.orderBy(DownloadedChaptersTable.createdAt to SortOrder.DESC, DownloadedChaptersTable.downloadId to SortOrder.DESC)
                 .map(DownloadedChapterRecords::domain)
+        }
+
+    // Both read the `downloaded_chapters_library` index: the first without the table.
+    override fun downloadedWorks(): DownloadedWorks =
+        db.read {
+            val table = DownloadedChaptersTable
+            val linked =
+                table
+                    .select(table.libraryId)
+                    .where { table.libraryId.isNotNull() }
+                    .withDistinct()
+                    .mapNotNullTo(mutableSetOf()) { it[table.libraryId] }
+            val unlinked =
+                table
+                    .select(table.sourceId, table.mangaId)
+                    .where { table.libraryId.isNull() }
+                    .withDistinct()
+                    .mapTo(mutableSetOf()) { MangaIdentity(it[table.sourceId], it[table.mangaId]) }
+            DownloadedWorks(linked, unlinked)
         }
 
     override fun present(ids: Collection<String>): Set<String> =

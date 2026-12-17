@@ -109,19 +109,17 @@ class ReadableChapters(
     fun ordered(entry: LibraryEntry): List<ReadableChapter> = ordered(entry, downloaded(owned(entry), null))
 
     /**
-     * The ids of the [entries] whose [ordered] chapters would not be empty, reading the downloads and
-     * the library once. Reading order only hides a variant in favour of another one it keeps, so a
-     * work has readable chapters exactly when one of its downloads has a valid output; each work stops
-     * at the first one.
+     * The ids of the [entries] that own a downloaded chapter, by the same ownership as [ordered], decided
+     * from the records in one read and without opening any output. [ordered] also verifies the files,
+     * so a work whose only outputs were removed or damaged outside the platform is here but lists none.
      */
-    fun withReadableChapters(entries: Collection<LibraryEntry>): Set<String> {
+    fun withDownloadedChapters(entries: Collection<LibraryEntry>): Set<String> {
         if (entries.isEmpty()) return emptySet()
-        val candidates = entries.mapTo(mutableSetOf()) { it.libraryId }
+        val works = downloads.downloadedWorks()
         val ownership = Ownership()
-        val byWork = downloads.all().groupBy { ownership.owner(it, candidates) }
-        return candidates.filterTo(mutableSetOf()) { libraryId ->
-            byWork[libraryId].orEmpty().any { outputs.images(it)?.isNotEmpty() == true }
-        }
+        // A link always names a present work: the database refuses to delete a linked one.
+        val owners = works.linked + works.unlinked.mapNotNull(ownership::unlinkedOwner)
+        return entries.mapNotNullTo(mutableSetOf()) { entry -> entry.libraryId.takeIf { it in owners } }
     }
 
     private fun downloaded(
@@ -151,23 +149,11 @@ class ReadableChapters(
             val linked = download.libraryId
             if (linked == entry.libraryId) return true
             if (linked != null && linked in presentIds) return false
-            return unlinkedOwner(download) == entry.libraryId
+            return unlinkedOwner(MangaIdentity(download.sourceId, download.mangaId)) == entry.libraryId
         }
 
-        /** The work [download] belongs to, for [candidates] that are present works. */
-        fun owner(
-            download: DownloadedChapter,
-            candidates: Set<String>,
-        ): String? {
-            val linked = download.libraryId
-            if (linked != null && (linked in candidates || linked in presentIds)) return linked
-            return unlinkedOwner(download)
-        }
-
-        private fun unlinkedOwner(download: DownloadedChapter): String? {
-            val identity = MangaIdentity(download.sourceId, download.mangaId)
-            return unlinked.getOrPut(identity) { owner(identity) }
-        }
+        /** The single present work that owns the unlinked downloads of [identity], if any. */
+        fun unlinkedOwner(identity: MangaIdentity): String? = unlinked.getOrPut(identity) { owner(identity) }
 
         private fun owner(identity: MangaIdentity): String? {
             val aliased = library.resolve(identity.sourceId, identity.mangaId)?.libraryId?.takeIf { it != identity.mangaId }
