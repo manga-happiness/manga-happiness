@@ -66,6 +66,7 @@ import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
+import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonElement
@@ -139,8 +140,11 @@ fun Route.managementRoutes() {
         val sourceId = call.pathParameter("sourceId")
         val request = call.receiveJson<SearchRequest>()
         val filters = request.filters.plainValues()
+        // Interruptible: a search still waiting in the queue leaves it when its client goes away.
         val result =
-            call.blocking { management.search(sourceId, request.page, request.query, filters, request.forceRefresh, request.requestId) }
+            runInterruptible(call.components.blocking) {
+                management.search(sourceId, request.page, request.query, filters, request.forceRefresh, request.requestId)
+            }
         call.respondJson(SearchViewBody.of(result))
     }
     post("/api/catalog/searches/{requestId}/cancel") {

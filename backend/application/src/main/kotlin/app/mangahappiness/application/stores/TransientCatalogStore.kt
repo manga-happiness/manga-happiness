@@ -26,6 +26,9 @@ interface TransientCatalogStore {
         load: () -> MangaPage,
     ): MangaPage
 
+    /** The kept result of [key], without loading or sharing a pending one. */
+    fun cachedSearch(key: CatalogSearch): MangaPage?
+
     fun details(
         context: CatalogContext,
         identity: MangaIdentity,

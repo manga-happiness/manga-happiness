@@ -55,6 +55,7 @@ class SourceService(
     private val leases: RunnerLeases = RunnerLeases.NONE,
     private val checks: ChapterCheckStore? = null,
     private val zone: ZoneId = ZoneId.systemDefault(),
+    private val searches: SearchQueue = SearchQueue(),
 ) : SelectionService {
     private val policyLock = Any()
 
@@ -394,23 +395,29 @@ class SourceService(
         installedRevision(sourceId)
         val effective = runtime.filters(sourceId).associate { it.id to it.defaultValue } + filters
         val key = CatalogSearch(context(sourceId), query, page, effective)
-        return catalog.search(key, forceRefresh, settledSessions = { settledSessions(sourceId) }) {
-            applyPreferences(sourceId)
-            if (requestId == null) {
-                runtime.search(sourceId, page, query, effective)
-            } else {
-                runtime.search(sourceId, page, query, effective, requestId)
+        if (!forceRefresh) catalog.cachedSearch(key)?.let { return it }
+        // Searches that must reach their source wait for a slot in order instead of failing for lack of room.
+        return searches.holding(requestId) {
+            catalog.search(key, forceRefresh, settledSessions = { settledSessions(sourceId) }) {
+                applyPreferences(sourceId)
+                if (requestId == null) {
+                    runtime.search(sourceId, page, query, effective)
+                } else {
+                    runtime.search(sourceId, page, query, effective, requestId)
+                }
             }
         }
     }
 
     /**
-     * Cancels the runner operation of a catalog search; unknown or finished searches are ignored. A search waiting for
-     * a person already answered `INTERVENTION_REQUIRED`: its operation stays, since cancelling it would end the
-     * verification the person is about to solve.
+     * Cancels a catalog search: one still waiting for a slot leaves the queue without running, otherwise its runner
+     * operation is cancelled; unknown or finished searches are ignored. A search waiting for a person already answered
+     * `INTERVENTION_REQUIRED`: its operation stays, since cancelling it would end the verification the person is about
+     * to solve.
      */
     fun cancelSearch(requestId: String) {
         SearchQueries.requireRequestId(requestId)
+        if (searches.cancel(requestId)) return
         if (runCatching { runtime.work(requestId).state }.getOrNull() == SourceWorkState.WAITING) return
         runCatching { runtime.cancel(requestId) }
     }

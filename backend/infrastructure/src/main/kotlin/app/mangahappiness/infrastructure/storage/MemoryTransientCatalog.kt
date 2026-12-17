@@ -60,11 +60,17 @@ class MemoryTransientCatalog(
         load: () -> MangaPage,
     ): MangaPage =
         resolve(
-            Key("search", key.context.sourceId, context(key.context), canonical(listOf(key.query, key.page, key.filters))),
+            searchKey(key),
             forceRefresh,
             load,
             settled = { context(key.context.copy(sessions = settledSessions())) },
         ) as MangaPage
+
+    override fun cachedSearch(key: CatalogSearch): MangaPage? =
+        synchronized(lock) {
+            purge()
+            entries[searchKey(key)]?.value as MangaPage?
+        }
 
     override fun details(
         context: CatalogContext,
@@ -84,6 +90,9 @@ class MemoryTransientCatalog(
             settled = { context(context.copy(sessions = settledSessions())) },
         ) { publish(it as CatalogSnapshot) } as CatalogSnapshot
     }
+
+    private fun searchKey(key: CatalogSearch) =
+        Key("search", key.context.sourceId, context(key.context), canonical(listOf(key.query, key.page, key.filters)))
 
     override fun manga(
         context: CatalogContext,
