@@ -213,6 +213,20 @@ class ChapterCheckCoordinatorTest {
             return checkNotNull(store.latestFinished())
         }
 
+        /**
+         * Waits for [run] as [await] does, then for its last log record: the run is recorded as finished
+         * before that record is written, on the run's own thread.
+         */
+        fun awaitLogged(run: ChapterCheckRun): ChapterCheckRun {
+            val finished = await(run)
+            val deadline = System.currentTimeMillis() + 10_000
+            while (log.records.none { it.startsWith("INFO|check=${run.id}|") && "Chapter check run finished" in it }) {
+                check(System.currentTimeMillis() < deadline) { "check did not log its end" }
+                Thread.sleep(20)
+            }
+            return finished
+        }
+
         /** Runs [block] and waits for the run it starts, if any; answers it. */
         fun runOf(block: () -> Unit): ChapterCheckRun? {
             val before = store.latestFinished()?.id
@@ -586,7 +600,7 @@ class ChapterCheckCoordinatorTest {
         challenged += "a"
         time += day
 
-        val run = context.await(context.coordinator.startManual())
+        val run = context.awaitLogged(context.coordinator.startManual())
         val records = context.log.records.toList()
         val check = "check=${run.id}"
         assertEquals(
@@ -609,7 +623,7 @@ class ChapterCheckCoordinatorTest {
 
         challenged.clear()
         context.log.records.clear()
-        val single = context.await(context.coordinator.startManual(a))
+        val single = context.awaitLogged(context.coordinator.startManual(a))
         assertEquals(
             listOf(
                 "INFO|check=${single.id}|source=|Chapter check run started origin=MANUAL scope=work library=$a works=1",
