@@ -42,7 +42,7 @@
         "operationId": "listManga",
         "tags": ["library"],
         "summary": "Browse or search My Library",
-        "description": "Works of the library in a stable order: by title (case- and accent-insensitive), then by title as written, then by ID. Works without downloaded chapters are included. `q` filters by title, ignoring case and accents; blank text lists everything.",
+        "description": "Works of the library in a stable order: by title (case- and accent-insensitive), then by title as written, then by ID. Works without downloaded chapters are included unless `downloaded` is `true`. `q` filters by title, ignoring case and accents; blank text lists everything. Filters apply before pagination.",
         "parameters": [
           {
             "name": "q",
@@ -73,6 +73,15 @@
               "minimum": 1,
               "maximum": 100,
               "default": 20
+            }
+          },
+          {
+            "name": "downloaded",
+            "in": "query",
+            "description": "`true` lists only works with at least one chapter the chapter list serves (a verified local download); `false` or absent lists every work. Servers before this parameter ignore it.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ],

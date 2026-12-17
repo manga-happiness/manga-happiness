@@ -385,11 +385,29 @@ class ReadingApiTest {
             assertFalse(searched.path("hasNextPage").asBoolean())
             val summary = searched.path("items").items().single()
             assertEquals(work.libraryId, summary.path("id").asString())
-            for (invalid in listOf("page=0", "page=abc", "size=101", "size=-1")) {
+            val invalidQueries =
+                listOf("page=0", "page=abc", "size=101", "size=-1", "downloaded=yes", "downloaded=TRUE", "downloaded=1", "downloaded=")
+            for (invalid in invalidQueries) {
                 val refused = app.call("/api/reading/v1/manga?$invalid", key = key)
                 assertEquals(400, refused.statusCode(), invalid)
                 assertEquals("INVALID_REQUEST", refused.code())
             }
+
+            // downloaded=true keeps only works with readable chapters, before the pages and with the search.
+            fun titles(query: String): Pair<List<String>, Boolean> {
+                val response = app.call("/api/reading/v1/manga?$query", key = key)
+                assertEquals(200, response.statusCode(), query)
+                assertTrue(response.header("Cache-Control").contains("no-store"), query)
+                val tree = response.tree()
+                return tree.path("items").items().map { it.path("title").asString() } to tree.path("hasNextPage").asBoolean()
+            }
+            assertEquals(listOf("Empty", "Work") to false, titles("size=20"))
+            assertEquals(listOf("Empty", "Work") to false, titles("downloaded=false&size=20"))
+            assertEquals(listOf("Work") to false, titles("downloaded=true"))
+            assertEquals(listOf("Work") to false, titles("downloaded=true&size=1"))
+            assertEquals(emptyList<String>() to false, titles("downloaded=true&size=1&page=2"))
+            assertEquals(listOf("Work") to false, titles("downloaded=true&q=wor"))
+            assertEquals(emptyList<String>() to false, titles("downloaded=true&q=emp"))
 
             // Links are relative to the API base, so they keep the configured server and prefix.
             val details = app.call(apiBase.resolve(summary.path("url").asString()).toString(), key = key)

@@ -101,12 +101,28 @@ class ReadableChapters(
 
     /** The downloaded chapters that belong to [entry]. */
     private fun owned(entry: LibraryEntry): List<DownloadedChapter> {
-        val ownership = Ownership(entry)
-        return downloads.all().filter(ownership::owns)
+        val ownership = Ownership()
+        return downloads.all().filter { ownership.owns(entry, it) }
     }
 
     /** The readable chapters of [entry] in reading order. */
     fun ordered(entry: LibraryEntry): List<ReadableChapter> = ordered(entry, downloaded(owned(entry), null))
+
+    /**
+     * The ids of the [entries] whose [ordered] chapters would not be empty, reading the downloads and
+     * the library once. Reading order only hides a variant in favour of another one it keeps, so a
+     * work has readable chapters exactly when one of its downloads has a valid output; each work stops
+     * at the first one.
+     */
+    fun withReadableChapters(entries: Collection<LibraryEntry>): Set<String> {
+        if (entries.isEmpty()) return emptySet()
+        val candidates = entries.mapTo(mutableSetOf()) { it.libraryId }
+        val ownership = Ownership()
+        val byWork = downloads.all().groupBy { ownership.owner(it, candidates) }
+        return candidates.filterTo(mutableSetOf()) { libraryId ->
+            byWork[libraryId].orEmpty().any { outputs.images(it)?.isNotEmpty() == true }
+        }
+    }
 
     private fun downloaded(
         owned: List<DownloadedChapter>,
@@ -119,23 +135,38 @@ class ReadableChapters(
             }.associateBy { it.group }
 
     /**
-     * Whether a completed download belongs to [entry]: by its recorded link, or, without a link to a
-     * present work, when [entry] is the single present work bound to, listing or aliased by the
-     * download's upstream work. The library is read only when such a download exists.
+     * Which work a completed download belongs to: the one its link records, or, without a link to a
+     * present work, the single present work bound to, listing or aliased by the download's upstream
+     * work. The library is read only when such a download exists, once per instance.
      */
-    private inner class Ownership(
-        private val entry: LibraryEntry,
-    ) {
+    private inner class Ownership {
         private val present by lazy { library.library() }
         private val presentIds by lazy { present.mapTo(mutableSetOf()) { it.libraryId } }
         private val unlinked = mutableMapOf<MangaIdentity, String?>()
 
-        fun owns(download: DownloadedChapter): Boolean {
+        fun owns(
+            entry: LibraryEntry,
+            download: DownloadedChapter,
+        ): Boolean {
             val linked = download.libraryId
             if (linked == entry.libraryId) return true
             if (linked != null && linked in presentIds) return false
+            return unlinkedOwner(download) == entry.libraryId
+        }
+
+        /** The work [download] belongs to, for [candidates] that are present works. */
+        fun owner(
+            download: DownloadedChapter,
+            candidates: Set<String>,
+        ): String? {
+            val linked = download.libraryId
+            if (linked != null && (linked in candidates || linked in presentIds)) return linked
+            return unlinkedOwner(download)
+        }
+
+        private fun unlinkedOwner(download: DownloadedChapter): String? {
             val identity = MangaIdentity(download.sourceId, download.mangaId)
-            return unlinked.getOrPut(identity) { owner(identity) } == entry.libraryId
+            return unlinked.getOrPut(identity) { owner(identity) }
         }
 
         private fun owner(identity: MangaIdentity): String? {

@@ -2,6 +2,7 @@ package app.mangahappiness.infrastructure.storage
 
 import app.mangahappiness.application.ImageEngineFailure
 import app.mangahappiness.application.ReadingApiFailure
+import app.mangahappiness.application.models.ReadingCatalog
 import app.mangahappiness.application.models.ReadingPages
 import app.mangahappiness.application.models.RealTimeConversionRuleEdit
 import app.mangahappiness.application.models.RealTimeConversionRuleEntry
@@ -258,6 +259,58 @@ class ReadingApiServiceTest {
                 .single()
                 .cover,
         )
+    }
+
+    @Test
+    fun `the downloaded filter lists only works with readable chapters, before searching pages`() {
+        open()
+        val alpha = library.add(snapshot("source", "alpha", "Alpha", listOf("a1" to "1")))
+        val beta = library.add(snapshot("source", "beta", "Beta"))
+        val gamma = library.add(snapshot("source", "gamma", "Gamma", listOf("g1" to "1")))
+        val delta = library.add(snapshot("source", "delta", "Delta", listOf("d1" to "1", "d2" to "2")))
+        val epsilon = library.add(snapshot("source", "epsilon", "Epsilon", listOf("e1" to "1")))
+        complete("job-a1", "source", "alpha", "a1")
+        // Gamma's only download lost its manifest: the chapter list would be empty.
+        complete("job-g1", "source", "gamma", "g1")
+        Files.delete(path("job-g1").resolve("manifest.json"))
+        // Delta has one invalid and one valid download.
+        complete("job-d1", "source", "delta", "d1")
+        Files.delete(path("job-d1").resolve("manifest.json"))
+        complete("job-d2", "source", "delta", "d2", cbz = true)
+        // Epsilon's download predates the links: it belongs to the work by its upstream identity.
+        val (unlinked, _) = complete("job-e1", "source", "epsilon", "e1")
+        unlink(unlinked.id)
+
+        fun titles(catalog: ReadingCatalog) = catalog.works.map { it.entry.snapshot.details.manga.title }
+
+        assertEquals(listOf("Alpha", "Beta", "Delta", "Epsilon", "Gamma"), titles(service.catalog(owner, null, 1, 20)))
+        assertEquals(titles(service.catalog(owner, null, 1, 20)), titles(service.catalog(owner, null, 1, 20, downloadedOnly = false)))
+        val readable = service.catalog(owner, null, 1, 20, downloadedOnly = true)
+        assertEquals(listOf("Alpha", "Delta", "Epsilon"), titles(readable))
+        assertFalse(readable.hasNextPage)
+        // The filter agrees with the chapter list of every work.
+        for (entry in listOf(alpha, beta, gamma, delta, epsilon)) {
+            assertEquals(
+                entry.libraryId in readable.works.map { it.libraryId },
+                service.chapters(owner, entry.libraryId).isNotEmpty(),
+                entry.snapshot.details.manga.title,
+            )
+        }
+
+        // Pages and hasNextPage count only the readable works, in the catalog's order.
+        val first = service.catalog(owner, null, 1, 2, downloadedOnly = true)
+        assertEquals(listOf("Alpha", "Delta"), titles(first))
+        assertTrue(first.hasNextPage)
+        val second = service.catalog(owner, null, 2, 2, downloadedOnly = true)
+        assertEquals(listOf("Epsilon"), titles(second))
+        assertFalse(second.hasNextPage)
+        assertEquals(emptyList<Any>(), service.catalog(owner, null, 3, 2, downloadedOnly = true).works)
+
+        // Combined with the title search.
+        assertEquals(listOf("Beta", "Delta"), titles(service.catalog(owner, "TA", 1, 20)))
+        assertEquals(listOf("Delta"), titles(service.catalog(owner, "TA", 1, 20, downloadedOnly = true)))
+        assertEquals(emptyList<Any>(), service.catalog(owner, "gamma", 1, 20, downloadedOnly = true).works)
+        assertEquals(ReadingApiFailure.INVALID_REQUEST, failure { service.catalog(owner, null, 0, 20, downloadedOnly = true) })
     }
 
     @Test

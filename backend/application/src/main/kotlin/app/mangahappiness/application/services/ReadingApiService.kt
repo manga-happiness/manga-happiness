@@ -71,20 +71,26 @@ class ReadingApiService(
 ) {
     private val chapters = ReadableChapters(library, downloads, outputs, personal, conversion)
 
+    /**
+     * One [page] of [owner]'s works in a stable order, matching [query] when given; with
+     * [downloadedOnly], only the works whose [chapters] would not be empty, before paginating.
+     */
     fun catalog(
         owner: String,
         query: String?,
         page: Int,
         size: Int,
+        downloadedOnly: Boolean = false,
     ): ReadingCatalog {
         if (page !in 1..MAX_PAGE || size !in 1..MAX_SIZE) throw ReadingApiFailure(ReadingApiFailure.INVALID_REQUEST)
         val text = query?.trim()?.takeIf { it.isNotEmpty() }
         if (text != null && text.length > MAX_QUERY) throw ReadingApiFailure(ReadingApiFailure.INVALID_REQUEST)
         val needle = text?.let(::foldedLibraryTitle)
+        val titled = personal.works(owner).filter { needle == null || foldedLibraryTitle(title(it)).contains(needle) }
+        val readable = if (downloadedOnly) chapters.withReadableChapters(titled) else null
         val matching =
-            personal
-                .works(owner)
-                .filter { needle == null || foldedLibraryTitle(title(it)).contains(needle) }
+            titled
+                .filter { readable == null || it.libraryId in readable }
                 .sortedWith(compareBy<LibraryEntry>({ foldedLibraryTitle(title(it)) }, ::title, { it.libraryId }))
         val from = (page - 1).toLong() * size
         val slice = if (from >= matching.size) emptyList() else matching.subList(from.toInt(), minOf(matching.size, from.toInt() + size))

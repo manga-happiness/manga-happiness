@@ -39,7 +39,8 @@ fun Route.readingApiRoutes() {
             val page = number(call.query("page"), 1)
             val size = number(call.query("size"), DEFAULT_SIZE)
             val q = call.query("q")
-            val catalog = call.blocking { reading.catalog(owner, q, page, size) }
+            val downloaded = flag(call.query("downloaded"))
+            val catalog = call.blocking { reading.catalog(owner, q, page, size, downloaded) }
             call.respondFresh(ReadingCatalogView(catalog.works.map(::summary), catalog.page, catalog.size, catalog.hasNextPage))
         }
         get("/manga/{libraryId}") {
@@ -145,6 +146,14 @@ private fun number(
     return value.takeIf { it.length <= 9 && it.all(Char::isDigit) }?.toIntOrNull()
         ?: throw ReadingApiFailure(ReadingApiFailure.INVALID_REQUEST)
 }
+
+/** An optional boolean query parameter: absent is false, and only `true` and `false` are accepted. */
+private fun flag(value: String?): Boolean =
+    when (value) {
+        null, "false" -> false
+        "true" -> true
+        else -> throw ReadingApiFailure(ReadingApiFailure.INVALID_REQUEST)
+    }
 
 private const val DEFAULT_SIZE = 20
 
