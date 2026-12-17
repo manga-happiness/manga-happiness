@@ -971,6 +971,7 @@ try {
     assert.ok(await page.getByRole('checkbox', { name: catalog.migration.useSourceTitle, exact: true }).isChecked());
     await page.getByRole('heading', { name: catalog.migration.from, exact: true }).waitFor();
     await page.getByRole('heading', { name: catalog.migration.to, exact: true }).waitFor();
+
     // Each cover keeps its small frame instead of filling the dialog.
     for (const cover of await page.locator('.migration-cover').all()) {
       assert.ok((await cover.boundingBox()).width < 120);
