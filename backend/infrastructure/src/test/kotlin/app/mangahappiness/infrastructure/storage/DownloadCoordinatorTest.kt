@@ -15,6 +15,7 @@ import app.mangahappiness.application.services.DownloadCoordinator
 import app.mangahappiness.application.services.DownloadService
 import app.mangahappiness.application.services.ProcessingCoordinator
 import app.mangahappiness.application.services.SourceService
+import app.mangahappiness.application.stores.QueueStore
 import app.mangahappiness.application.stores.SourceInstallationStore
 import app.mangahappiness.domain.models.catalog.Chapter
 import app.mangahappiness.domain.models.catalog.Manga
@@ -89,8 +90,9 @@ class DownloadCoordinatorTest {
     private fun coordinator(
         installations: SourceInstallationStore? = null,
         log: WorkLog = WorkLog.NONE,
+        queue: QueueStore = repository,
     ) = DownloadCoordinator(
-        repository,
+        queue,
         repository,
         runtime,
         SourceService(
@@ -226,6 +228,33 @@ class DownloadCoordinatorTest {
         runtime.lostSources += "a"
         coordinator().use { coordinator ->
             pump(coordinator) { repository.job(job.id)!!.status == JobStatus.PROCESSING }
+        }
+    }
+
+    @Test
+    fun `a cancelled job releases its waiting work once and passes never read the job history`() {
+        val job = submit()
+        runtime.waitSources += "a"
+        // Each pass must stay proportional to the active queue, however long the history grows.
+        val queue =
+            object : QueueStore by repository {
+                override fun jobs(): List<DownloadJob> = fail("A queue pass read the whole job history")
+            }
+        coordinator(queue = queue).use { coordinator ->
+            pump(coordinator) { repository.job(job.id)!!.status == JobStatus.WAITING_FOR_HUMAN }
+            val waiting = repository.pages(job.id).single()
+            assertEquals(PageStatus.WAITING_FOR_HUMAN, waiting.status)
+            assertEquals(emptyList<DownloadJob>(), repository.settledHoldingWork())
+            service.cancel(job.id)
+            assertEquals(listOf(job.id), repository.settledHoldingWork().map { it.id })
+            coordinator.tick()
+            assertTrue(waiting.operationId in runtime.cancelled)
+            assertEquals(PageStatus.PENDING, repository.pages(job.id).single().status)
+            assertNull(repository.pages(job.id).single().operationId)
+            assertEquals(emptyList<DownloadJob>(), repository.settledHoldingWork())
+            val cancellations = runtime.cancelled.size
+            repeat(3) { coordinator.tick() }
+            assertEquals(cancellations, runtime.cancelled.size)
         }
     }
 

@@ -72,6 +72,24 @@ interface QueueStore {
     fun unfinished(): List<DownloadJob>
 
     /**
+     * The paused and finished jobs that still hold a source operation or a page in flight, oldest
+     * admission first: the ones whose work the coordinator still has to release.
+     */
+    fun settledHoldingWork(): List<DownloadJob>
+
+    /**
+     * Returns the pages in flight of job [jobId] to pending, without operation or lease, when the
+     * job is paused or finished; the pages of a job still in the queue stay as they are.
+     */
+    fun releaseInFlightPages(jobId: String)
+
+    /** Whether a failed job of [sourceId] ended with [errorCode]. */
+    fun hasFailure(
+        sourceId: String,
+        errorCode: String,
+    ): Boolean
+
+    /**
      * Page [page] (from 1) of [size] jobs, with [orderUnfinished] applied to the unfiltered queue.
      * Terminals follow in completion order. [filter] must preserve the order of its input.
      */

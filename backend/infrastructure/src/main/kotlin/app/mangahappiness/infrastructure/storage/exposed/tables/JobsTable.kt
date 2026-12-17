@@ -2,6 +2,7 @@ package app.mangahappiness.infrastructure.storage.exposed.tables
 
 import org.jetbrains.exposed.v1.core.ReferenceOption
 import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.notInList
 
 /** The `jobs` table of the business schema. */
@@ -48,6 +49,8 @@ internal object JobsTable : Table("jobs") {
         uniqueIndex(externalId)
         index("jobs_chapter_key", false, libraryId, chapterKey)
         index("jobs_chapter_number", false, sourceId, mangaId, chapterNumber)
+        index("jobs_status", false, status)
+        index("jobs_with_operation", false, operationId, filterCondition = { operationId.isNotNull() })
         index("unique_active_chapter", true, sourceId, mangaId, chapterId, filterCondition = {
             status notInList
                 listOf("COMPLETED", "COMPLETED_WITH_WARNING", "FAILED", "CANCELLED")

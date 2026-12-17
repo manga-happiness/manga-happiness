@@ -48,6 +48,7 @@ import org.jetbrains.exposed.v1.core.exists
 import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.intLiteral
+import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.minus
 import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.core.notInList
@@ -372,12 +373,60 @@ internal class QueuePersistenceAdapter(
 
     override fun unfinished(): List<DownloadJob> = db.read { unfinishedJobs() }
 
+    // Selected by the unfinished statuses (never "not terminal"), so `jobs_status` reads only the active queue.
     private fun unfinishedJobs(): List<DownloadJob> =
         JobsTable
             .selectAll()
-            .where { JobsTable.status notInList terminal.map { it.name } }
+            .where { JobsTable.status inList unfinishedStatuses }
             .orderBy(JobsTable.createdAt to SortOrder.ASC, JobsTable.externalId to SortOrder.ASC)
             .map(::downloadJob)
+
+    override fun settledHoldingWork(): List<DownloadJob> =
+        db.read {
+            val holding =
+                JobsTable.select(JobsTable.externalId).where { JobsTable.operationId.isNotNull() }.map { it[JobsTable.externalId] } +
+                    PagesTable
+                        .select(PagesTable.jobId)
+                        .where { PagesTable.status inList inFlightPages }
+                        .withDistinct()
+                        .map { it[PagesTable.jobId] }
+            if (holding.isEmpty()) return@read emptyList()
+            JobsTable
+                .selectAll()
+                .where { (JobsTable.externalId inList holding.distinct()) and (JobsTable.status inList blockedResults.map { it.name }) }
+                .orderBy(JobsTable.createdAt to SortOrder.ASC, JobsTable.externalId to SortOrder.ASC)
+                .map(::downloadJob)
+        }
+
+    override fun releaseInFlightPages(jobId: String) =
+        db.write {
+            val settled =
+                JobsTable.select(JobsTable.id).where {
+                    (JobsTable.externalId eq jobId) and (JobsTable.status inList blockedResults.map { it.name })
+                }
+            val released =
+                PagesTable.update({ (PagesTable.jobId eq jobId) and (PagesTable.status inList inFlightPages) and exists(settled) }) {
+                    it[status] = PageStatus.PENDING.name
+                    it[operationId] = null
+                    it[leaseOwner] = null
+                    it[leaseExpiresAt] = null
+                }
+            if (released > 0) events.append("page", jobId)
+        }
+
+    override fun hasFailure(
+        sourceId: String,
+        errorCode: String,
+    ): Boolean =
+        db.read {
+            JobsTable
+                .select(JobsTable.id)
+                .where {
+                    (JobsTable.status eq JobStatus.FAILED.name) and (JobsTable.sourceId eq sourceId) and
+                        (JobsTable.errorCode eq errorCode)
+                }.limit(1)
+                .any()
+        }
 
     override fun history(
         page: Int,
@@ -664,7 +713,9 @@ internal class QueuePersistenceAdapter(
 
     private companion object {
         val terminal = JobStatus.entries.filter { it.terminal }
+        val unfinishedStatuses = JobStatus.entries.filterNot { it.terminal }.map { it.name }
         val blockedResults = terminal + JobStatus.PAUSED
+        val inFlightPages = listOf(PageStatus.ADMITTED, PageStatus.DOWNLOADING, PageStatus.WAITING_FOR_HUMAN).map { it.name }
         val completed = setOf(JobStatus.COMPLETED, JobStatus.COMPLETED_WITH_WARNING)
     }
 }

@@ -16,7 +16,7 @@ class RunnerScheduledNeedService(
 ) : RunnerScheduledNeeds {
     override fun nextNeedAt(): Long? {
         val time = now()
-        val jobs = queue.jobs().filter { !it.status.terminal && it.status != JobStatus.PAUSED }
+        val jobs = queue.unfinished().filter { it.status != JobStatus.PAUSED }
         val retries =
             jobs.map { it.nextAttemptAt } +
                 jobs.flatMap { job ->

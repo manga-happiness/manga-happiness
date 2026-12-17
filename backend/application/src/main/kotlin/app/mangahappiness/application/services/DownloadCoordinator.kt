@@ -112,14 +112,14 @@ class DownloadCoordinator(
             } catch (_: SourceFailure) {
                 return
             }
-        val pending = queue.jobs().filter { !it.status.terminal && it.status != JobStatus.PAUSED }
+        val pending = queue.unfinished().filter { it.status != JobStatus.PAUSED }
         val unavailable =
             try {
                 sources.unavailableSources(pending)
             } catch (_: SourceFailure) {
                 return
             }
-        for (job in queue.jobs()) {
+        for (job in queue.unfinished()) {
             if (job.sourceId !in unavailable && job.status in setOf(JobStatus.FETCHING_PAGES, JobStatus.WAITING_FOR_HUMAN) &&
                 job.operationId != null &&
                 job.nextAttemptAt <= now()
@@ -131,7 +131,7 @@ class DownloadCoordinator(
                 }
             }
         }
-        for (job in queue.jobs().filter { !it.status.terminal && it.status != JobStatus.PAUSED }) {
+        for (job in queue.unfinished().filter { it.status != JobStatus.PAUSED }) {
             for (page in if (job.sourceId in unavailable) emptyList() else queue.pages(job.id)) {
                 val operation = page.operationId ?: continue
                 if (operation in transfers || page.nextAttemptAt > now()) continue
@@ -159,19 +159,13 @@ class DownloadCoordinator(
         // A lost browser blocks its source while a job failed with it: Retry on that job resets the
         // session. A session restored as lost by a runner restart, with no such job, has nothing to
         // retry, so it must not hold queued work forever; a new challenge opens a new intervention.
-        val lostWithRetry =
-            queue
-                .jobs()
-                .filter { it.status == JobStatus.FAILED && it.errorCode == "BROWSER_LOST" }
-                .map { it.sourceId }
-                .toSet()
         val blocked =
             state.sessions
                 .filter {
                     it.status in setOf("AUTO_SOLVING", "WAITING_FOR_BROWSER", "WAITING_FOR_HUMAN", "VALIDATING") ||
-                        (it.status == "BROWSER_LOST" && it.sourceId in lostWithRetry)
+                        (it.status == "BROWSER_LOST" && queue.hasFailure(it.sourceId, "BROWSER_LOST"))
                 }.map { it.sourceId }
-                .toSet() + queue.jobs().filter { it.status == JobStatus.WAITING_FOR_HUMAN }.map { it.sourceId } + unavailable
+                .toSet() + queue.unfinished().filter { it.status == JobStatus.WAITING_FOR_HUMAN }.map { it.sourceId } + unavailable
         blockedSources = blocked
         val batch = admission.admit(blocked)
         for (job in batch.chapters.filter { it.status == JobStatus.FETCHING_PAGES }) {
@@ -214,13 +208,13 @@ class DownloadCoordinator(
     private fun holdRunner() {
         val running =
             transfers.isNotEmpty() ||
-                queue.jobs().any { it.status in setOf(JobStatus.FETCHING_PAGES, JobStatus.DOWNLOADING) }
+                queue.unfinished().any { it.status in setOf(JobStatus.FETCHING_PAGES, JobStatus.DOWNLOADING) }
         if (running) leases.hold(RunnerLeaseKind.DOWNLOAD, QUEUE_LEASE) else leases.release(RunnerLeaseKind.DOWNLOAD, QUEUE_LEASE)
     }
 
     /** Previous-process leases are abandoned; complete pages are trusted only after checking their bytes. */
     private fun recover() {
-        for (job in queue.jobs().filter { !it.status.terminal }) {
+        for (job in queue.unfinished()) {
             files.discardPartials(job.id)
             var complete = true
             for (page in queue.pages(job.id)) {
@@ -258,19 +252,22 @@ class DownloadCoordinator(
                 cancel(operation)
             }
         }
-        for (job in queue.jobs().filter { it.status == JobStatus.PAUSED || it.status.terminal }) {
+        // Only the paused and finished jobs that still hold work, each released once: never the
+        // whole history on every pass.
+        for (job in queue.settledHoldingWork()) {
             job.operationId?.let(::cancel)
             if (job.operationId != null) queue.updateJob(job.copy(operationId = null))
-            for (page in queue.pages(job.id).filter {
-                it.status in
-                    setOf(PageStatus.ADMITTED, PageStatus.DOWNLOADING, PageStatus.WAITING_FOR_HUMAN)
-            }) {
+            val inFlight =
+                queue.pages(job.id).filter {
+                    it.status in setOf(PageStatus.ADMITTED, PageStatus.DOWNLOADING, PageStatus.WAITING_FOR_HUMAN)
+                }
+            for (page in inFlight) {
                 page.operationId?.let { operation ->
                     stopTransfer(operation)
                     cancel(operation)
                 }
-                queue.updatePage(page.copy(status = PageStatus.PENDING, operationId = null, leaseOwner = null, leaseExpiresAt = null))
             }
+            if (inFlight.isNotEmpty()) queue.releaseInFlightPages(job.id)
         }
     }
 

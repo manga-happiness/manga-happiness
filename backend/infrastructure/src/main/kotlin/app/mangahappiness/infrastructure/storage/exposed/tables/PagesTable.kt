@@ -27,5 +27,6 @@ internal object PagesTable : Table("pages") {
     init {
         uniqueIndex(jobId, sourceIndex)
         uniqueIndex(jobId, externalId)
+        index("pages_status", false, status, jobId)
     }
 }

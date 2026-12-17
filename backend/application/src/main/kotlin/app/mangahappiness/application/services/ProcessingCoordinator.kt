@@ -92,7 +92,7 @@ class ProcessingCoordinator(
             }
         }
         if (active == null) {
-            val job = queue.jobs().firstOrNull { it.status == JobStatus.PROCESSING } ?: return
+            val job = queue.unfinished().firstOrNull { it.status == JobStatus.PROCESSING } ?: return
             val cancelled = AtomicBoolean(false)
             val pages = queue.pages(job.id)
             val settlement = AtomicInteger(0)
