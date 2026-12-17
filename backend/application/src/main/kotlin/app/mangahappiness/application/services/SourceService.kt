@@ -361,16 +361,6 @@ class SourceService(
 
     fun invalidateSource(sourceId: String) = catalog.invalidateSource(sourceId)
 
-    fun searchMigration(
-        sourceId: String,
-        page: Int,
-        query: String,
-        operationId: String,
-    ): MangaPage {
-        applyPreferences(sourceId)
-        return runtime.search(sourceId, page, query, emptyMap(), operationId)
-    }
-
     fun cancelDiscovery(operationId: String) = runtime.cancel(operationId)
 
     fun migrationDetails(reference: SourceReference): CatalogSnapshot {

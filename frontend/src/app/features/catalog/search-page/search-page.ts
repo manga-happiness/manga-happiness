@@ -1,7 +1,7 @@
 import { LucideArrowLeft, LucideArrowRight, LucideLoaderCircle, LucideSearchX } from '@lucide/angular';
 import { DOCUMENT, Location } from '@angular/common';
-import { Component, Injector, afterNextRender, computed, effect, inject, untracked } from '@angular/core';
-import type { AfterRenderRef } from '@angular/core';
+import { Component, DestroyRef, Injector, afterNextRender, computed, effect, inject, input, output, untracked } from '@angular/core';
+import type { AfterRenderRef, OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -22,13 +22,17 @@ import { RefreshButton } from '../../../shared/ui/refresh-button/refresh-button.
 import { SourceResultRow } from '../source-result-row/source-result-row.js';
 import { CatalogSearch } from '../data-access/catalog-search.js';
 import { catalogMangaRoute } from '../catalog-route.js';
-import { ALL_SOURCES, RESTORE_SEARCH_STATE, SearchContext, navigationToken, readSearchUrl } from '../search-context.js';
+import { ALL_SOURCES, RESTORE_SEARCH_STATE, SearchContext, navigationToken, readSearchUrl, searchable } from '../search-context.js';
 
 /**
  * Search screen. An executed search keeps its criteria in the URL, so a reload, browser history
  * or the return from the details page shows it again. The contextual return from the details
  * flow (a one-time in-memory token) also restores the loaded results and scroll position.
  * Menu entries without criteria start clean.
+ *
+ * With {@link pickerSources} the screen is a picker embedded in a dialog: it searches every one of
+ * those sources for {@link pickerQuery} at once, leaves the URL alone and emits the chosen work
+ * instead of opening it.
  */
 @Component({
   selector: 'app-search-page',
@@ -54,7 +58,13 @@ import { ALL_SOURCES, RESTORE_SEARCH_STATE, SearchContext, navigationToken, read
   templateUrl: './search-page.html',
   styleUrl: './search-page.scss',
 })
-export class SearchPage {
+export class SearchPage implements OnInit {
+  /** Sources a picker searches; the screen is the routed search page without it. */
+  readonly pickerSources = input<readonly string[]>();
+  /** Text a picker searches for as soon as it opens. */
+  readonly pickerQuery = input('');
+  /** The work chosen in a picker. */
+  readonly picked = output<Manga>();
   protected readonly catalog = inject(CatalogSearch);
   protected readonly statusResults = inject(ChapterStatusResults).follow(
     computed(() => this.catalog.results().map((item) => ({ item, lookup: { sourceId: item.sourceId, mangaId: item.id } }))),
@@ -68,6 +78,8 @@ export class SearchPage {
   protected readonly availability = inject(SourceAvailability);
   protected readonly allSources = ALL_SOURCES;
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly location = inject(Location);
   private readonly context = inject(SearchContext);
   private readonly injector = inject(Injector);
@@ -85,20 +97,34 @@ export class SearchPage {
 
     event.preventDefault();
 
-    if (!this.catalog.busy()) {
+    if (this.catalog.picker()) {
+      this.picked.emit(manga);
+    } else if (!this.catalog.busy()) {
       void this.catalog.open(manga);
     }
   }
 
   constructor() {
-    inject(ActivatedRoute)
-      .queryParamMap.pipe(takeUntilDestroyed())
-      .subscribe((params) => this.enter(params));
     effect(() => {
       const source = this.catalog.source();
 
       untracked(() => this.catalog.sourceChanged(source));
     });
+  }
+
+  ngOnInit() {
+    const sources = this.pickerSources();
+
+    if (sources) {
+      const query = this.pickerQuery();
+
+      this.catalog.usePicker(sources);
+      this.catalog.startVisit({ url: searchable(query) ? { source: ALL_SOURCES, query, page: 1, filters: {} } : undefined });
+
+      return;
+    }
+
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => this.enter(params));
   }
 
   private enter(params: ParamMap) {

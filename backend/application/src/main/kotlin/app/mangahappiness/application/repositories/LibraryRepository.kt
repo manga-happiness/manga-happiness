@@ -27,11 +27,16 @@ interface LibraryRepository {
 
     fun removeById(libraryId: String)
 
+    /**
+     * Binds [libraryId] to the work of [snapshot]. With [keptTitle] the work keeps that title instead
+     * of the source's, in this snapshot and every later one, until a migration without it.
+     */
     fun migrate(
         libraryId: String,
         expectedBindingRevision: Long,
         snapshot: CatalogSnapshot,
         targetInstallationRevision: String,
+        keptTitle: String? = null,
     ): LibraryEntry
 
     /** Idempotent insert: an existing membership and its revision are preserved. */

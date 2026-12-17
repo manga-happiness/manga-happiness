@@ -9,7 +9,7 @@
           (ngModelChange)="catalog.selectSource($event)"
         >
           <option [value]="allSources">{{ 'search.allSources' | translate }}</option>
-          @for (source of availability.listedSources(); track source.id) {
+          @for (source of catalog.listedSources(); track source.id) {
             <option [value]="source.id" [disabled]="!source.available">
               {{ source.available ? source.name : ('search.sourceUnavailable' | translate: { name: source.name }) }}
             </option>
@@ -124,7 +124,7 @@
   <p class="muted">{{ 'chapterStatus.localPage' | translate }}</p>
 }
 @if (catalog.global()) {
-  @if (availability.sources().length === 0) {
+  @if (catalog.sources().length === 0) {
     <section class="panel empty-state search-empty">
       <h2>{{ 'search.global.noSources' | translate }}</h2>
       <a class="button subtle" routerLink="/sources/installed">{{ 'search.global.manageSources' | translate }}</a>

@@ -243,35 +243,23 @@ fun Route.sourceManagementRoutes() {
             },
         )
     }
-    post("/api/library/entries/{id}/migration/search") {
-        val id = call.pathParameter("id")
-        val request = call.receiveJson<MigrationSearchRequest>()
-        val view =
-            call.blocking {
-                val result =
-                    migration.search(id, request.expectedBindingRevision, request.sourceId, request.query, request.page, request.requestId)
-                MigrationSearchView(
-                    result.page,
-                    result.hasNextPage,
-                    result.choices.map {
-                        MigrationChoiceView(it.id, it.sourceId, it.sourceRevision, SourceMangaView.of(management.migrationManga(it.manga)))
-                    },
-                )
-            }
-        call.respondJson(view)
-    }
-    post("/api/library/migration/searches/{requestId}/cancel") {
-        val requestId = call.pathParameter("requestId")
-        call.blocking { migration.cancelSearch(requestId) }
-        call.respondNoContent()
-    }
     post("/api/library/entries/{id}/migration/confirm") {
         val id = call.pathParameter("id")
         val request = call.receiveJson<MigrationConfirmation>()
         call.respondJson(
             SourceDetailsView.of(
                 call.blocking {
-                    management.libraryEntryById(migration.confirm(id, request.expectedBindingRevision, request.selectionId).libraryId)
+                    management.libraryEntryById(
+                        migration
+                            .confirm(
+                                id,
+                                request.expectedBindingRevision,
+                                request.sourceId,
+                                request.mangaId,
+                                request.keepDownloads,
+                                request.useSourceTitle,
+                            ).libraryId,
+                    )
                 },
             ),
         )
@@ -443,18 +431,12 @@ private data class LibraryRefreshRequest(
 )
 
 @Serializable
-private data class MigrationSearchRequest(
-    val expectedBindingRevision: Long,
-    val sourceId: String,
-    val query: String,
-    val page: Int,
-    val requestId: String,
-)
-
-@Serializable
 private data class MigrationConfirmation(
     val expectedBindingRevision: Long,
-    val selectionId: String,
+    val sourceId: String,
+    val mangaId: String,
+    val keepDownloads: Boolean = true,
+    val useSourceTitle: Boolean = true,
 )
 
 @Serializable
@@ -666,19 +648,4 @@ private data class SourceDetailsView(
 @Serializable
 private data class CoverUrlView(
     val coverUrl: String,
-)
-
-@Serializable
-private data class MigrationChoiceView(
-    val id: String,
-    val sourceId: String,
-    val sourceRevision: String,
-    val manga: SourceMangaView,
-)
-
-@Serializable
-private data class MigrationSearchView(
-    val page: Int,
-    val hasNextPage: Boolean,
-    val choices: List<MigrationChoiceView>,
 )

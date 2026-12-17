@@ -101,7 +101,7 @@ export class MangaPage {
 
     if (this.curator()) {
       actions.push(
-        { label: this.migrateLabel(), disabled: this.entry.busy(), command: () => this.migrationOpen.update((open) => !open) },
+        { label: this.migrateLabel(), disabled: this.entry.busy(), command: () => this.migrationOpen.set(true) },
         {
           label: this.removeServerLabel(),
           disabled: this.entry.busy() || this.downloads.submitting() || this.removing() || this.personalBusy(),

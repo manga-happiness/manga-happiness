@@ -64,6 +64,9 @@ class LibraryModule(
                 sources.service,
                 covers = sources.libraryCovers,
                 migrated = reading.readingProgress::carryOver,
+                downloads = stores.downloaded,
+                deleteDownloaded = { downloads.storage.deleteDownloaded(it) },
+                log = MdcWorkLog(),
             ),
         )
     val serverWorkRemoval =

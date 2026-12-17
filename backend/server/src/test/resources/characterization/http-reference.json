@@ -2805,38 +2805,6 @@
     }
   },
   {
-    "call": "anonymous POST /api/library/entries/{id}/migration/search unknown",
-    "status": 401,
-    "headers": {
-      "content-type": "application/json;charset=ISO-8859-1",
-      "cache-control": "no-store"
-    },
-    "body": {
-      "code": "UNAUTHENTICATED",
-      "httpStatus": null,
-      "message": null,
-      "operationId": null,
-      "pausedUntil": null,
-      "retryAfterSeconds": null
-    }
-  },
-  {
-    "call": "anonymous POST /api/library/migration/searches/{requestId}/cancel unknown",
-    "status": 401,
-    "headers": {
-      "content-type": "application/json;charset=ISO-8859-1",
-      "cache-control": "no-store"
-    },
-    "body": {
-      "code": "UNAUTHENTICATED",
-      "httpStatus": null,
-      "message": null,
-      "operationId": null,
-      "pausedUntil": null,
-      "retryAfterSeconds": null
-    }
-  },
-  {
     "call": "anonymous POST /api/library/{sourceId}/{mangaId}/details unknown",
     "status": 401,
     "headers": {
@@ -6550,38 +6518,6 @@
   },
   {
     "call": "reader POST /api/library/entries/{id}/migration/confirm unknown",
-    "status": 403,
-    "headers": {
-      "content-type": "application/json;charset=ISO-8859-1",
-      "cache-control": "no-store"
-    },
-    "body": {
-      "code": "FORBIDDEN",
-      "httpStatus": null,
-      "message": null,
-      "operationId": null,
-      "pausedUntil": null,
-      "retryAfterSeconds": null
-    }
-  },
-  {
-    "call": "reader POST /api/library/entries/{id}/migration/search unknown",
-    "status": 403,
-    "headers": {
-      "content-type": "application/json;charset=ISO-8859-1",
-      "cache-control": "no-store"
-    },
-    "body": {
-      "code": "FORBIDDEN",
-      "httpStatus": null,
-      "message": null,
-      "operationId": null,
-      "pausedUntil": null,
-      "retryAfterSeconds": null
-    }
-  },
-  {
-    "call": "reader POST /api/library/migration/searches/{requestId}/cancel unknown",
     "status": 403,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -11923,28 +11859,6 @@
       "pausedUntil": null,
       "retryAfterSeconds": null
     }
-  },
-  {
-    "call": "admin POST /api/library/entries/{id}/migration/search unknown",
-    "status": 400,
-    "headers": {
-      "content-type": "application/json",
-      "cache-control": "no-store"
-    },
-    "body": {
-      "code": "INVALID_REQUEST",
-      "httpStatus": null,
-      "message": null,
-      "operationId": null,
-      "pausedUntil": null,
-      "retryAfterSeconds": null
-    }
-  },
-  {
-    "call": "admin POST /api/library/migration/searches/{requestId}/cancel unknown",
-    "status": 204,
-    "headers": {},
-    "body": null
   },
   {
     "call": "admin POST /api/library/{sourceId}/{mangaId}/details unknown",

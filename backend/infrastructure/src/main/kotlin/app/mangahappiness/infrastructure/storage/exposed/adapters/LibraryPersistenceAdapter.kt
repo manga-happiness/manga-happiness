@@ -8,6 +8,7 @@ import app.mangahappiness.application.stores.CatalogCacheSettingsStore
 import app.mangahappiness.application.stores.WorkClassificationStore
 import app.mangahappiness.domain.models.catalog.CatalogCacheSettings
 import app.mangahappiness.domain.models.catalog.CatalogSnapshot
+import app.mangahappiness.domain.models.catalog.MangaDetails
 import app.mangahappiness.domain.models.catalog.MangaIdentity
 import app.mangahappiness.domain.models.library.CheckIntervalMode
 import app.mangahappiness.domain.models.library.DiscoveryOrigin
@@ -177,6 +178,7 @@ internal class LibraryPersistenceAdapter(
                 it[predictedReleaseDate] = null
                 it[removalPending] = false
                 it[nsfw] = classification.stored
+                it[keptTitle] = null
             }
             applyServerDefaults(id)
             val baseline = chapters?.baseline(id, snapshot.details, snapshot.chaptersObtainedAt ?: snapshot.obtainedAt).orEmpty()
@@ -284,7 +286,7 @@ internal class LibraryPersistenceAdapter(
                     (ServerLibraryEntriesTable.libraryId eq libraryId) and
                         (ServerLibraryEntriesTable.membershipRevision eq membershipRevision)
                 }) {
-                    it[snapshotJson] = CatalogJson.encodeDetails(snapshot.details)
+                    it[snapshotJson] = CatalogJson.encodeDetails(snapshot.details.titled(current[ServerLibraryEntriesTable.keptTitle]))
                     it[obtainedAt] = snapshot.obtainedAt
                     it[chaptersObtainedAt] = snapshot.chaptersObtainedAt
                     it[sourceRevision] = snapshot.details.sourceRevision
@@ -300,6 +302,7 @@ internal class LibraryPersistenceAdapter(
         expectedBindingRevision: Long,
         snapshot: CatalogSnapshot,
         targetInstallationRevision: String,
+        keptTitle: String?,
     ): LibraryEntry =
         db.write {
             val identity = snapshot.validatedIdentity()
@@ -330,7 +333,8 @@ internal class LibraryPersistenceAdapter(
                     it[mangaId] = identity.mangaId
                     it[bindingRevision] = bindingRevision + 1L
                     it[sourceRevision] = targetInstallationRevision
-                    it[snapshotJson] = CatalogJson.encodeDetails(snapshot.details)
+                    it[ServerLibraryEntriesTable.keptTitle] = keptTitle
+                    it[snapshotJson] = CatalogJson.encodeDetails(snapshot.details.titled(keptTitle))
                     it[obtainedAt] = snapshot.obtainedAt
                     it[chaptersObtainedAt] = snapshot.chaptersObtainedAt
                     it[membershipRevision] = membership
@@ -465,6 +469,9 @@ private fun CatalogSnapshot.validatedIdentity(): MangaIdentity {
     require(details.chapters.distinctBy { it.reference.id }.size == details.chapters.size)
     return MangaIdentity(reference.sourceId, reference.id)
 }
+
+/** These details under [title] when a migration kept one, otherwise as the source gave them. */
+private fun MangaDetails.titled(title: String?): MangaDetails = if (title == null) this else copy(manga = manga.copy(title = title))
 
 /**
  * The entry of a `server_library_entries` row with its durable chapter list. The snapshot lists

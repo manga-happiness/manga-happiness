@@ -944,28 +944,37 @@ try {
 
   assert.equal(detached.manga.librarySourceId, 'unknown');
   assert.equal((await api('/downloads/' + completed.id)).status, 'COMPLETED');
-  const searchDestination = async (catalog) => {
-    const destination = page.locator('.migration-source[data-source-id="second.source"]');
-    const response = () =>
-      page.waitForResponse((result) => {
-        const request = result.request();
+  // The migration dialog runs the global search of the eligible sources for the work's title.
+  const destinationRow = (sourceId) => page.locator(`.source-row[aria-labelledby="row-${sourceId}"]`);
+  const destinationSearch = () =>
+    page.waitForResponse((result) => result.request().method() === 'POST' && result.url().endsWith('/catalog/second.source/search'));
+  const openMigration = async (catalog) => {
+    const pending = destinationSearch();
 
-        return (
-          request.method() === 'POST' && result.url().endsWith('/migration/search') && request.postDataJSON().sourceId === 'second.source'
-        );
-      });
-    let pending = response();
-
-    await page.getByRole('button', { name: catalog.migration.search, exact: true }).click();
+    await page.getByRole('button', { name: catalog['library.workActions'], exact: true }).click();
+    await page.getByRole('menuitem', { name: catalog.migration.title, exact: true }).click();
     let result = await pending;
 
     if (result.status() === 503 && (await result.json()).code === 'RUNTIME_UNAVAILABLE') {
-      pending = response();
-      await destination.getByRole('button', { name: catalog['library.retry'], exact: true }).click();
-      result = await pending;
+      const retried = destinationSearch();
+
+      await destinationRow('second.source').getByRole('button', { name: catalog.search.global.retry, exact: true }).click();
+      result = await retried;
     }
 
     assert.equal(result.status(), 200, await result.text());
+  };
+  const chooseDestination = async (catalog) => {
+    await destinationRow('second.source').getByRole('link').filter({ hasText: 'Packaged 1.0.0' }).first().click();
+    await page.getByText(catalog.migration.confirmHelp, { exact: true }).waitFor();
+    assert.ok(await page.getByRole('checkbox', { name: catalog.migration.keepDownloads, exact: true }).isChecked());
+    assert.ok(await page.getByRole('checkbox', { name: catalog.migration.useSourceTitle, exact: true }).isChecked());
+    await page.getByRole('heading', { name: catalog.migration.from, exact: true }).waitFor();
+    await page.getByRole('heading', { name: catalog.migration.to, exact: true }).waitFor();
+    // Each cover keeps its small frame instead of filling the dialog.
+    for (const cover of await page.locator('.migration-cover').all()) {
+      assert.ok((await cover.boundingBox()).width < 120);
+    }
   };
 
   for (const [locale, catalog] of [
@@ -981,24 +990,17 @@ try {
       await page.goto(base + canonical);
       await page.waitForURL(base + '/manga/unknown/' + id);
       await page.reload();
-      await page.getByRole('button', { name: catalog['library.workActions'], exact: true }).click();
-      await page.getByRole('menuitem', { name: catalog.migration.title, exact: true }).click();
-      await page.getByLabel(catalog.migration.query, { exact: true }).fill('Editorial query');
-      await searchDestination(catalog);
-      await page
-        .getByRole('button', {
-          name: catalog.migration.selectTitle.replace('{{title}}', 'Packaged 1.0.0'),
-          exact: true,
-        })
-        .first()
-        .click();
-      await page.getByText(catalog.migration.confirmHelp, { exact: true }).waitFor();
+      await openMigration(catalog);
+      await chooseDestination(catalog);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
       await page.screenshot({
         path: path.join(artifacts, `${locale}-${size}-migration.png`),
         fullPage: true,
       });
+      await page.getByRole('button', { name: catalog.migration.back, exact: true }).click();
+      await destinationRow('second.source').waitFor();
       await page.getByRole('button', { name: catalog.migration.abandon, exact: true }).click();
+      await page.getByRole('dialog').waitFor({ state: 'detached' });
       assert.equal((await api('/library/entries/' + id)).manga.librarySourceId, 'unknown');
     }
   }
@@ -1023,41 +1025,21 @@ try {
   await api('/catalog/second.source/search', 'POST', { query: 'Conflict title' });
   const conflictEntry = await api('/library/second.source/18446744073709551615', 'PUT');
 
-  await page.route('**/migration/search', (route) =>
-    route.request().postDataJSON().sourceId === 'test.package'
-      ? route.fulfill({
-          status: 502,
-          contentType: 'application/json',
-          body: '{"code":"RUNTIME_UNAVAILABLE"}',
-        })
-      : route.continue(),
+  await page.route('**/catalog/test.package/search', (route) =>
+    route.fulfill({
+      status: 502,
+      contentType: 'application/json',
+      body: '{"code":"RUNTIME_UNAVAILABLE"}',
+    }),
   );
-  await page.getByRole('button', { name: en['library.workActions'], exact: true }).click();
-  await page.getByRole('menuitem', { name: en.migration.title, exact: true }).click();
-  await searchDestination(en);
-  await page
-    .locator('.migration-source[data-source-id="second.source"]')
-    .getByRole('button', {
-      name: en.migration.selectTitle.replace('{{title}}', 'Packaged 1.0.0'),
-      exact: true,
-    })
-    .first()
-    .click();
-  await page.locator('.migration-source[data-source-id="test.package"]').getByRole('alert').waitFor();
+  await openMigration(en);
+  await destinationRow('test.package').getByRole('alert').waitFor();
+  await chooseDestination(en);
   await page.getByRole('button', { name: en.migration.confirm, exact: true }).click();
   await page.getByRole('alert').filter({ hasText: en.lifecycleErrors.LIBRARY_BINDING_CONFLICT }).waitFor();
   assert.equal((await api('/library/entries/' + id)).manga.librarySourceId, 'unknown');
   await api('/library/entries/' + conflictEntry.manga.libraryId, 'DELETE', undefined, 204);
-  await page.unroute('**/migration/search');
-  await searchDestination(en);
-  await page
-    .locator('.migration-source[data-source-id="second.source"]')
-    .getByRole('button', {
-      name: en.migration.selectTitle.replace('{{title}}', 'Packaged 1.0.0'),
-      exact: true,
-    })
-    .first()
-    .click();
+  await page.unroute('**/catalog/test.package/search');
   await page.getByRole('button', { name: en.migration.confirm, exact: true }).click();
   await page.waitForURL(/\/manga\/(?:test\.package|second\.source)\/mh-/);
   await page.reload();

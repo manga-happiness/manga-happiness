@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { Details, Manga, RefreshPart, Source } from './catalog.models.js';
-import type { LibraryPageResult, MigrationResult } from './library.models.js';
+import type { LibraryPageResult } from './library.models.js';
 import { request, segment } from './http-request.js';
 
 /** Durable library membership, canonical identity resolution and explicit migration. */
@@ -87,27 +87,24 @@ export class LibraryApi {
     return request(this.http.get<Source[]>(`api/library/entries/${segment(libraryId)}/migration/targets`));
   }
 
-  migrationSearch(libraryId: string, expectedBindingRevision: number, sourceId: string, query: string, page: number, requestId: string) {
-    return request(
-      this.http.post<MigrationResult>(`api/library/entries/${segment(libraryId)}/migration/search`, {
-        expectedBindingRevision,
-        sourceId,
-        query,
-        page,
-        requestId,
-      }),
-    );
-  }
-
-  cancelMigrationSearch(requestId: string) {
-    return request(this.http.post<void>(`api/library/migration/searches/${segment(requestId)}/cancel`, {}));
-  }
-
-  confirmMigration(libraryId: string, expectedBindingRevision: number, selectionId: string) {
+  /**
+   * Binds the work to [mangaId] of [sourceId], a result of the catalog search. Without
+   * [keepDownloads] its downloaded chapters are deleted once the migration commits; without
+   * [useSourceTitle] the work keeps its current title.
+   */
+  confirmMigration(
+    libraryId: string,
+    expectedBindingRevision: number,
+    sourceId: string,
+    mangaId: string,
+    options: { keepDownloads: boolean; useSourceTitle: boolean },
+  ) {
     return request(
       this.http.post<Details>(`api/library/entries/${segment(libraryId)}/migration/confirm`, {
         expectedBindingRevision,
-        selectionId,
+        sourceId,
+        mangaId,
+        ...options,
       }),
     );
   }

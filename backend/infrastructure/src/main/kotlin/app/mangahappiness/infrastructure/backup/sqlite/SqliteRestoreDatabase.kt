@@ -561,15 +561,19 @@ internal class SqliteRestoreDatabase(
         val mangaId = details.manga.reference.id
         connection
             .prepareStatement(
-                "UPDATE server_library_entries SET source_id = ?, manga_id = ?, snapshot_json = ?, " +
+                // A title a migration kept stays the work's title with its new source.
+                "UPDATE server_library_entries SET source_id = ?, manga_id = ?, " +
+                    "snapshot_json = CASE WHEN kept_title IS NULL THEN ? ELSE json_set(?, '$.manga.title', kept_title) END, " +
                     "binding_revision = binding_revision + 1, " +
                     "source_revision = NULL, chapters_obtained_at = ? WHERE library_id = ?",
             ).use {
                 it.setString(1, sourceId)
                 it.setString(2, mangaId)
-                it.setString(3, CatalogJson.encodeDetails(details))
-                it.setLong(4, now())
-                it.setString(5, libraryId)
+                val snapshot = CatalogJson.encodeDetails(details)
+                it.setString(3, snapshot)
+                it.setString(4, snapshot)
+                it.setLong(5, now())
+                it.setString(6, libraryId)
                 it.executeUpdate()
             }
         connection.prepareStatement("DELETE FROM server_library_chapters WHERE library_id = ?").use {

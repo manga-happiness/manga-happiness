@@ -1,126 +1,129 @@
-<section class="panel repository-management" aria-labelledby="migration-heading">
-  <h2 id="migration-heading">{{ 'migration.title' | translate }}</h2>
-  <p>{{ 'migration.help' | translate }}</p>
+<p-dialog
+  [visible]="true"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [closable]="!confirming()"
+  [closeOnEscape]="!confirming()"
+  [closeAriaLabel]="'migration.abandon' | translate"
+  [header]="'migration.title' | translate"
+  [style]="{ width: 'min(72rem, 96vw)', height: 'min(56rem, 92dvh)' }"
+  [contentStyle]="{ display: 'flex', flexDirection: 'column', minHeight: '0' }"
+  (visibleChange)="$event || close()"
+>
   @if (error()) {
-    <p role="alert" class="notice error">{{ error() | translate }}</p>
+    <p role="alert" class="notice error mb-4">{{ error() | translate }}</p>
   }
-  <form class="repository-form" (ngSubmit)="searchAll()">
-    <div class="field">
-      <label for="migration-query">{{ 'migration.query' | translate }}</label><input
-        id="migration-query"
-        name="migrationQuery"
-        [ngModel]="query()"
-        (ngModelChange)="query.set($event)"
-        maxlength="4096"
-        [attr.aria-invalid]="!canSearch()"
-        aria-describedby="migration-query-hint"
-      />
-      @if (!canSearch()) {
-        <p id="migration-query-hint" class="mt-2 text-xs text-muted" role="status">
-          {{ 'search.queryRequired' | translate }}
-        </p>
-      }
-    </div>
-    <button type="submit" class="button primary" [disabled]="!canSearch() || confirming() || loadingTargets() || targets().length === 0">
-      {{ 'migration.search' | translate }}
-    </button>
-    @if (searching()) {
-      <button type="button" class="button subtle" (click)="cancelSearches()">
-        {{ 'migration.cancelSearch' | translate }}
-      </button>
+  <!-- The search stays mounted behind the confirmation so going back keeps its results. -->
+  <div class="migration-search min-h-0 flex-1" [hidden]="!!selected()">
+    <p class="mb-4 text-sm text-muted">{{ 'migration.help' | translate }}</p>
+    @if (!searchReady()) {
+      <p role="status" class="inline-flex items-center gap-2">
+        <svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg> {{ 'migration.loadingTargets' | translate }}
+      </p>
+    } @else if (targetIds().length === 0) {
+      <p class="notice">{{ 'migration.noTargets' | translate }}</p>
+    } @else {
+      <app-search-page [pickerSources]="targetIds()" [pickerQuery]="data().manga.title" (picked)="choose($event)" />
     }
-  </form>
-  @if (loadingTargets()) {
-    <p role="status">{{ 'migration.loadingTargets' | translate }}</p>
-  }
-  <app-chapter-status-filter [(selected)]="statuses.selected" [feedback]="statuses" />
-  <app-nsfw-toggle [labelled]="false" class="mt-2" [hide]="nsfw()" (hideChange)="nsfw.set($event)" />
-  @for (source of targets(); track source.id) {
-    <section class="migration-source" [attr.data-source-id]="source.id">
-      <h3>{{ source.name }}</h3>
-      <small>{{ source.id }}</small>
-      @if (results()[source.id]; as result) {
-        @if (result.loading) {
-          <p role="status">{{ 'migration.searching' | translate }}</p>
-        }
-        @if (result.error) {
-          <p class="notice error" role="alert">
-            {{ result.error | translate }}
-            <button
-              type="button"
-              class="text-button"
-              (click)="searchSource(source, result.page)"
-              [disabled]="result.loading || confirming()"
-            >
-              {{ 'library.retry' | translate }}
-            </button>
-          </p>
-          <a routerLink="/interventions">{{ 'migration.recover' | translate }}</a>
-        }
-        @for (choice of visibleChoices(result.items); track choice.id) {
-          <div class="repository-row">
-            <strong>{{ choice.manga.title }}</strong><button
-              type="button"
-              class="button subtle"
-              [disabled]="confirming()"
-              [attr.aria-label]="'migration.selectTitle' | translate: { title: choice.manga.title }"
-              (click)="selected.set(choice)"
-            >
-              {{ 'migration.select' | translate }}
-            </button>
-          </div>
-        } @empty {
-          @if (!result.loading && !result.error) {
-            <p>{{ 'migration.empty' | translate }}</p>
-          }
-        }
-        @if (!result.error && !result.loading) {
-          <div class="toolbar-actions">
-            <button
-              type="button"
-              class="inline-flex items-center gap-1 button subtle"
-              [disabled]="result.page <= 1 || confirming()"
-              (click)="searchSource(source, result.page - 1)"
-            >
-              <svg lucideArrowLeft class="size-4 shrink-0"></svg>
-              {{ 'search.text21' | translate }}</button
-            ><span>{{ 'search.text22' | translate: { p0: result.page | uiNumber } }}</span
-            ><button
-              type="button"
-              class="inline-flex items-center gap-1 button subtle"
-              [disabled]="!result.hasNext || confirming()"
-              (click)="searchSource(source, result.page + 1)"
-            >
-              {{ 'search.text23' | translate }} <svg lucideArrowRight class="size-4 shrink-0"></svg>
-            </button>
-          </div>
-        }
-      }
-    </section>
-  } @empty {
-    @if (!loadingTargets()) {
-      <p>{{ 'migration.noTargets' | translate }}</p>
-    }
-  }
-  @if (selected(); as choice) {
-    <section class="migration-preview" aria-labelledby="migration-confirm-heading">
+  </div>
+  @if (selected(); as manga) {
+    <section class="migration-confirm grid gap-4" aria-labelledby="migration-confirm-heading">
       <h3 id="migration-confirm-heading">{{ 'migration.confirmTitle' | translate }}</h3>
-      <p>{{ choice.manga.title }} · {{ sourceName(choice.sourceId) }}</p>
-      <p>{{ 'migration.confirmHelp' | translate }}</p>
-      <div class="toolbar-actions">
-        <button type="button" class="button subtle" [disabled]="confirming()" (click)="selected.set(null)">
-          {{ 'migration.chooseAnother' | translate }}</button><button
-          type="button"
-          class="button primary"
+      <div class="migration-comparison">
+        <section class="migration-side panel" aria-labelledby="migration-from-heading">
+          <h4 id="migration-from-heading" class="migration-side-label">{{ 'migration.from' | translate }}</h4>
+          <div class="flex items-start gap-3">
+            <div class="migration-cover" aria-hidden="true">
+              <app-manga-cover [url]="current().manga.coverUrl" [title]="current().manga.title" />
+            </div>
+            <dl class="grid min-w-0 flex-1 gap-2">
+              <div>
+                <dt class="text-xs text-muted">{{ 'migration.work' | translate }}</dt>
+                <dd class="font-semibold break-words">{{ current().manga.title }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-muted">{{ 'migration.source' | translate }}</dt>
+                <dd>{{ current().unknownSource ? ('migration.unknownSource' | translate) : sourceName(current().manga.sourceId) }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-muted">{{ 'migration.chapters' | translate }}</dt>
+                <dd>{{ current().chapters | uiNumber }}</dd>
+              </div>
+            </dl>
+          </div>
+        </section>
+        <svg lucideArrowRight class="migration-arrow size-6 shrink-0 text-muted" aria-hidden="true"></svg>
+        <section class="migration-side panel" aria-labelledby="migration-to-heading">
+          <h4 id="migration-to-heading" class="migration-side-label">{{ 'migration.to' | translate }}</h4>
+          <div class="flex items-start gap-3">
+            <div class="migration-cover" aria-hidden="true">
+              <app-manga-cover [url]="manga.coverUrl" [title]="manga.title" />
+            </div>
+            <dl class="grid min-w-0 flex-1 gap-2">
+              <div>
+                <dt class="text-xs text-muted">{{ 'migration.work' | translate }}</dt>
+                <dd class="font-semibold break-words">{{ manga.title }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-muted">{{ 'migration.source' | translate }}</dt>
+                <dd>{{ sourceName(manga.sourceId) }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-muted">{{ 'migration.chapters' | translate }}</dt>
+                <dd>
+                  @if (chaptersError(); as reason) {
+                    <span role="alert" class="text-sm">{{ reason | translate }}</span>
+                    <button type="button" class="text-button ml-2" (click)="retryChapters()">{{ 'library.retry' | translate }}</button>
+                  } @else if (chapters() === null) {
+                    <span role="status" class="inline-flex items-center gap-2 text-sm text-muted">
+                      <svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg> {{ 'migration.loadingChapters' | translate }}
+                    </span>
+                  } @else {
+                    {{ chapters() | uiNumber }}
+                  }
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </section>
+      </div>
+      <div>
+        <label class="flex items-center gap-2">
+          <input type="checkbox" [checked]="useSourceTitle()" [disabled]="confirming()" (change)="setUseSourceTitle($event)" />
+          <span>{{ 'migration.useSourceTitle' | translate }}</span>
+        </label>
+        <p class="mt-1 text-sm text-muted">
+          {{
+            (useSourceTitle() ? 'migration.useSourceTitleOn' : 'migration.useSourceTitleOff')
+              | translate: { title: useSourceTitle() ? manga.title : current().manga.title }
+          }}
+        </p>
+      </div>
+      <div>
+        <label class="flex items-center gap-2">
+          <input type="checkbox" [checked]="keepDownloads()" [disabled]="confirming()" (change)="setKeepDownloads($event)" />
+          <span>{{ 'migration.keepDownloads' | translate }}</span>
+        </label>
+        <p class="mt-1 text-sm text-muted">
+          {{ (keepDownloads() ? 'migration.keepDownloadsOn' : 'migration.keepDownloadsOff') | translate }}
+        </p>
+      </div>
+      <p class="text-sm">{{ 'migration.confirmHelp' | translate }}</p>
+      <div class="flex flex-wrap justify-end gap-2">
+        <p-button
+          [label]="'migration.back' | translate"
+          severity="secondary"
+          [outlined]="true"
           [disabled]="confirming()"
-          (click)="confirm()"
+          (onClick)="back()"
         >
-          {{ 'migration.confirm' | translate }}
-        </button>
+          <ng-template #icon><svg lucideArrowLeft class="size-4"></svg></ng-template>
+        </p-button>
+        <p-button [label]="'migration.confirm' | translate" [loading]="confirming()" [disabled]="confirming()" (onClick)="confirm()">
+          <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+        </p-button>
       </div>
     </section>
   }
-  <button type="button" class="text-button" [disabled]="confirming()" (click)="close()">
-    {{ 'migration.abandon' | translate }}
-  </button>
-</section>
+</p-dialog>

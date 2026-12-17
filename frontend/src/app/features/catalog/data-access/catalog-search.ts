@@ -117,9 +117,28 @@ export class CatalogSearch {
   readonly searchPending = this.searchPendingState.asReadonly();
   readonly error = this.errorState.asReadonly();
   readonly updated = this.updatedState.asReadonly();
+  /**
+   * Sources a picker may search (null outside a picker). A picker is the search embedded in a
+   * dialog: it never publishes its criteria in the URL and searches only these sources.
+   */
+  private readonly pickerSources = signal<ReadonlySet<string> | null>(null);
+  /** Whether this search is embedded in a dialog to pick a work instead of opening it. */
+  readonly picker = computed(() => this.pickerSources() !== null);
+  /** Available sources this search may query: every one, or only the picker's. */
+  readonly sources = computed(() => {
+    const allowed = this.pickerSources();
+
+    return allowed ? this.availability.sources().filter((source) => allowed.has(source.id)) : this.availability.sources();
+  });
+  /** Listed sources (available or waiting) this search offers in its source choice. */
+  readonly listedSources = computed(() => {
+    const allowed = this.pickerSources();
+
+    return allowed ? this.availability.listedSources().filter((source) => allowed.has(source.id)) : this.availability.listedSources();
+  });
   /** Global rows ordered by source name, then by identifier, whatever order they answered in. */
   readonly groups = computed<SearchGroup[]>(() => {
-    const names = new Map(this.availability.sources().map((source) => [source.id, source.name]));
+    const names = new Map(this.sources().map((source) => [source.id, source.name]));
 
     return Object.values(this.groupState())
       .map((group) => ({ ...group, name: names.get(group.sourceId) ?? group.sourceId }))
@@ -157,6 +176,14 @@ export class CatalogSearch {
     const nsfw: NsfwChoice | undefined = this.hideNsfwState() ? undefined : 'show';
 
     return { source, query, page, filters: this.filterValuesState(), ...(nsfw ? { nsfw } : {}) };
+  }
+
+  /**
+   * Turns this search into a picker limited to [sources]: the URL is left as it is and every later
+   * search queries only those sources.
+   */
+  usePicker(sources: readonly string[]) {
+    this.pickerSources.set(new Set(sources));
   }
 
   /** True when the URL describes the search this visit already shows. */
@@ -415,7 +442,7 @@ export class CatalogSearch {
   private searchAll(query: string, forceRefresh: boolean) {
     this.invalidate();
     this.globalQuery = query;
-    const sources = this.availability.sources();
+    const sources = this.sources();
 
     this.groupState.set(
       Object.fromEntries(
@@ -554,7 +581,7 @@ export class CatalogSearch {
   private publishUrl(url: SearchUrl) {
     const key = searchUrlKey(url);
 
-    if (key === this.appliedUrl) {
+    if (key === this.appliedUrl || this.picker()) {
       return;
     }
 

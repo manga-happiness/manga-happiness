@@ -19,10 +19,12 @@ All notable changes to Manga Happiness are documented here. The format follows [
 - Library transfer buttons use an upload icon for import and a download icon for export.
 - Mihon imports group migrated and merged works by backup identities and combine their progress. Manual work selection shows covers and links to the source site when available.
 - Mihon review selects an exact title match from the original source's search results when the backup identity cannot be resolved. Pending entries can be analyzed again before confirmation, and the manual picker opens with the original source when it can identify it.
+- Searching many sources at once no longer fails with "Too many migration searches are pending" or a catalog capacity error. Searches wait their turn and every source answers as soon as it can; closing the search cancels the ones still waiting.
 - Personal Mihon imports review only favorites, carrying over progress from older entries linked by a migration or merge. If the backup identity cannot be resolved, an exact title from the original source can match an existing server library work even if its stored title has changed. The manual picker starts with the original source when known and can search across all sources in the server library.
 
 ### Changed
 
+- **Migrate source** opens a dialog with the global search of the other installed sources for the work's title. Choosing a result compares the current work with it (title, source and chapter count) and offers **Keep downloads** and **Use the new source's name**, both on by default. Without the first, the work's downloaded chapters are deleted after the migration; without the second, the work keeps its current title, also when the new source is updated.
 - Each library chapter keeps its release date and each work a predicted release date: its latest release plus the median gap between its 5 latest chapters, at least one day and with no maximum. The forecast moves with every new chapter, however it was found.
 - Scheduled chapter checks become **Automatic updates** on a cron expression, every 12 hours by default and at most once a minute. They check only works whose predicted date has arrived, filtered by categories and by options that skip works with unread chapters, works nobody started reading, and completed, cancelled or on-hiatus works. Existing intervals are converted to the matching expression.
 - Automatic updates no longer lose a run when the server restarts: missed times make one run and an interrupted run resumes with the works it had not checked.

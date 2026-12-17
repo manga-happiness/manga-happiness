@@ -145,8 +145,6 @@ class ManagementService(
         ifChaptersStale: Boolean = false,
     ): DetailsView = libraryView(sources.refreshLibraryEntry(id, expectedRevision, part, ifChaptersStale))
 
-    fun migrationManga(value: Manga): MangaView = manga(value)
-
     /** The works of a chapter check report with what their rows show while they are still in the library. */
     fun checkWorks(items: List<ChapterCheckItem>): List<ChapterCheckWork> {
         val entries = sources.libraryEntries(items.map { it.libraryId }.distinct())

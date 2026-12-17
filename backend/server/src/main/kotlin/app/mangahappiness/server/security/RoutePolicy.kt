@@ -269,8 +269,6 @@ object RoutePolicy {
             "/api/library/{sourceId}/{mangaId}/details",
             "/api/library/entries/{id}/details",
             "/api/library/entries/{id}/cover/refresh",
-            "/api/library/entries/{id}/migration/search",
-            "/api/library/migration/searches/{requestId}/cancel",
             "/api/library/entries/{id}/migration/confirm",
             "/api/downloads",
             "/api/downloads/{id}/{action}",

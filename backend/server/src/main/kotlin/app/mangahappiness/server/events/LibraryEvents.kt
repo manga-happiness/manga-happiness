@@ -31,7 +31,7 @@ class LibraryEvents {
                     val path = call.applicationPath()
                     val status = call.response.status()?.value ?: return@on
                     if (call.request.httpMethod.value !in READS && path.startsWith("/api/library/") &&
-                        "/migration/search" !in path && status in 200..299
+                        status in 200..299
                     ) {
                         events.changed()
                     }

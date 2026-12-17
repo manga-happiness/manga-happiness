@@ -2,23 +2,25 @@ package app.mangahappiness.infrastructure.storage
 
 import app.mangahappiness.application.SourceFailure
 import app.mangahappiness.application.SourceRuntime
+import app.mangahappiness.application.models.RuntimeState
 import app.mangahappiness.application.models.SourceImage
+import app.mangahappiness.application.repositories.LibraryRepository
 import app.mangahappiness.application.services.LibraryCoverService
 import app.mangahappiness.application.services.LibraryMigrationService
 import app.mangahappiness.application.services.SourceService
+import app.mangahappiness.application.stores.DownloadedChapterStore
 import app.mangahappiness.application.stores.LibraryCoverStore
 import app.mangahappiness.domain.models.catalog.CatalogSnapshot
 import app.mangahappiness.domain.models.catalog.Manga
 import app.mangahappiness.domain.models.catalog.MangaDetails
 import app.mangahappiness.domain.models.catalog.MangaPage
+import app.mangahappiness.domain.models.download.DownloadOrigin
+import app.mangahappiness.domain.models.download.DownloadedChapter
+import app.mangahappiness.domain.models.download.OutputFormat
+import app.mangahappiness.domain.models.library.LibraryEntry
 import app.mangahappiness.domain.models.source.SourceDescriptor
 import app.mangahappiness.domain.models.source.SourceReference
-import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryEntriesTable
-import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.core.plus
-import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -28,17 +30,11 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayInputStream
 import java.lang.reflect.Proxy
 import java.nio.file.Path
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 @Timeout(20)
 @WithPersistence
 class LibraryMigrationServiceTest {
     @TempDir lateinit var directory: Path
-    private var clock = 100L
-    private val entered = CountDownLatch(1)
-    private val release = CountDownLatch(1)
     private var destinationCover: String? = null
     private var coverFails = false
     private val runtime =
@@ -52,12 +48,6 @@ class LibraryMigrationServiceTest {
                     val source = args!![0] as String
                     val page = args[1] as Int
                     val query = args[2] as String
-                    if (query == "failure") throw SourceFailure("HTTP_ERROR", true)
-                    if (query == "intervention") throw SourceFailure("INTERVENTION_REQUIRED")
-                    if (query == "blocked") {
-                        entered.countDown()
-                        check(release.await(5, TimeUnit.SECONDS))
-                    }
                     MangaPage(
                         listOf(
                             Manga(
@@ -81,9 +71,12 @@ class LibraryMigrationServiceTest {
                     SourceImage("image/png", bytes.size.toLong(), ByteArrayInputStream(bytes))
                 }
 
-                "cancel" -> {
-                    release.countDown()
-                    Unit
+                "filters" -> {
+                    emptyList<Any>()
+                }
+
+                "state" -> {
+                    RuntimeState(emptyList(), emptyList())
                 }
 
                 else -> {
@@ -92,187 +85,196 @@ class LibraryMigrationServiceTest {
             }
         } as SourceRuntime
 
+    private fun sources(
+        database: PersistenceFixture,
+        library: LibraryRepository,
+    ): SourceService {
+        val queue = BusinessRepositories(database)
+        return SourceService(
+            runtime,
+            queue,
+            MemoryTransientCatalog(),
+            queue,
+            library = library,
+            cacheSettings = queue,
+            installations = SourceRepositories(database),
+        )
+    }
+
+    private fun original(
+        library: LibraryRepository,
+        cover: String? = null,
+    ): LibraryEntry =
+        library.add(
+            CatalogSnapshot(
+                MangaDetails(Manga(SourceReference("a", "origin", "{}"), "Original editorial title", cover), emptyList(), "fixture-a"),
+                10,
+            ),
+        )
+
+    private fun failure(block: () -> Unit): String = assertThrows(SourceFailure::class.java) { block() }.code
+
     @Test
-    fun `known candidates require explicit current confirmation while pagination partial failure and expiry preserve the entry`() {
+    fun `a catalog search result is confirmed explicitly while conflicts stale bindings and missing results preserve the entry`() {
         val database = PersistenceFixture(directory.resolve("migration.sqlite"))
         for (source in listOf("a", "b", "c")) database.installFixtureSource(source)
-        val queue = BusinessRepositories(database)
         val storage = SourceRepositories(database)
         val library = libraryRepository(database, { 42 })
-        val original =
-            library.add(
-                CatalogSnapshot(
-                    MangaDetails(Manga(SourceReference("a", "origin", "{}"), "Original editorial title"), emptyList(), "fixture-a"),
-                    10,
-                ),
-            )
-        val sourceService =
-            SourceService(
-                runtime,
-                queue,
-                MemoryTransientCatalog(),
-                queue,
-                library = library,
-                cacheSettings = queue,
-                installations = storage,
-            )
-        val service = LibraryMigrationService(library, storage, sourceService, { clock }, ttlMillis = 1000)
+        val original = original(library)
+        val sources = sources(database, library)
+        val service = LibraryMigrationService(library, storage, sources)
         assertEquals(listOf("b", "c"), service.targets(original.libraryId).map { it.sourceId })
-        for (blank in listOf("", "   ")) {
-            assertEquals(
-                "QUERY_REQUIRED",
-                assertThrows(SourceFailure::class.java) {
-                    service.search(original.libraryId, original.bindingRevision, "b", blank, 1, "blank")
-                }.code,
-            )
-        }
-        val page1 = service.search(original.libraryId, original.bindingRevision, "b", "Edited title", 1, "first")
-        val page2 = service.search(original.libraryId, original.bindingRevision, "b", "Edited title", 2, "second")
+        // Only works the catalog search returned can be chosen.
+        assertEquals(
+            "MIGRATION_SELECTION_EXPIRED",
+            failure { service.confirm(original.libraryId, original.bindingRevision, "b", "18446744073709551615-1") },
+        )
+        val page1 = sources.search("b", 1, "Edited title", emptyMap(), requestId = "first")
+        val page2 = sources.search("b", 2, "Edited title", emptyMap(), requestId = "second")
         assertTrue(page1.hasNextPage)
-        assertFalse(page2.hasNextPage)
-        assertNotEquals(page1.choices.single().id, page2.choices.single().id)
         assertEquals(original, library.entryById(original.libraryId))
         assertEquals(
-            "HTTP_ERROR",
-            assertThrows(SourceFailure::class.java) {
-                service.search(original.libraryId, original.bindingRevision, "c", "failure", 1, "failed-source")
-            }.code,
+            "MIGRATION_TARGET_UNAVAILABLE",
+            failure { service.confirm(original.libraryId, original.bindingRevision, "a", "origin") },
         )
-        assertEquals(
-            "INTERVENTION_REQUIRED",
-            assertThrows(SourceFailure::class.java) {
-                service.search(original.libraryId, original.bindingRevision, "c", "intervention", 1, "human-source")
-            }.code,
-        )
-        val destination = page1.choices.single().manga
+        val destination = page1.items.single()
         val conflict = library.add(CatalogSnapshot(MangaDetails(destination, emptyList(), "fixture-a"), 1))
         assertEquals(
             "LIBRARY_BINDING_CONFLICT",
-            assertThrows(SourceFailure::class.java) {
-                service.confirm(original.libraryId, original.bindingRevision, page1.choices.single().id)
-            }.code,
+            failure { service.confirm(original.libraryId, original.bindingRevision, "b", destination.reference.id) },
         )
         library.removeById(conflict.libraryId)
-        val migrated = service.confirm(original.libraryId, original.bindingRevision, page1.choices.single().id)
+        val migrated = service.confirm(original.libraryId, original.bindingRevision, "b", destination.reference.id)
         assertEquals(original.libraryId, migrated.libraryId)
         assertEquals(original.addedAt, migrated.addedAt)
         assertEquals("Validated destination", migrated.snapshot.details.manga.title)
         assertEquals("b", migrated.canonicalSourceId)
         assertEquals(
             "STALE_LIBRARY_BINDING",
-            assertThrows(SourceFailure::class.java) {
-                service.confirm(original.libraryId, original.bindingRevision, page2.choices.single().id)
-            }.code,
+            failure {
+                service.confirm(
+                    original.libraryId,
+                    original.bindingRevision,
+                    "c",
+                    page2.items
+                        .single()
+                        .reference.id,
+                )
+            },
         )
-        val stale = service.search(migrated.libraryId, migrated.bindingRevision, "c", "Current", 1, "expire")
-        clock += 1000
-        assertEquals(
-            "MIGRATION_SELECTION_EXPIRED",
-            assertThrows(SourceFailure::class.java) {
-                service.confirm(migrated.libraryId, migrated.bindingRevision, stale.choices.single().id)
-            }.code,
-        )
-        val removed = service.search(migrated.libraryId, migrated.bindingRevision, "c", "Current", 1, "removed-target")
+        val removed = sources.search("c", 1, "Current", emptyMap(), requestId = "removed-target").items.single()
         storage.removeInstallation("c", "fixture-a")
         assertEquals(
             "MIGRATION_TARGET_UNAVAILABLE",
-            assertThrows(SourceFailure::class.java) {
-                service.confirm(migrated.libraryId, migrated.bindingRevision, removed.choices.single().id)
-            }.code,
+            failure { service.confirm(migrated.libraryId, migrated.bindingRevision, "c", removed.reference.id) },
         )
         assertEquals(migrated, library.entryById(migrated.libraryId))
+    }
+
+    @Test
+    fun `without keeping downloads only the chapters downloaded before the migration are deleted after it commits`() {
+        val database = PersistenceFixture(directory.resolve("downloads.sqlite"))
+        for (source in listOf("a", "b", "c")) database.installFixtureSource(source)
+        val storage = SourceRepositories(database)
+        val library = libraryRepository(database)
+        val downloads = database.bean<DownloadedChapterStore>()
+        val original = original(library)
+        val chapter =
+            downloads
+                .register(
+                    DownloadedChapter(
+                        id = "kept-or-deleted",
+                        libraryId = original.libraryId,
+                        chapterKey = null,
+                        sourceId = "a",
+                        mangaId = "origin",
+                        chapterId = "c1",
+                        chapterNumber = "1",
+                        mangaTitle = "Original editorial title",
+                        chapterName = "Chapter 1",
+                        relativePath = "library/original/chapter-1",
+                        format = OutputFormat.FOLDER,
+                        fileCount = 1,
+                        bytes = 0,
+                        origin = DownloadOrigin.DOWNLOADED,
+                        createdAt = 1,
+                    ),
+                ).chapter
+        val sources = sources(database, library)
+        val deleted = mutableListOf<String>()
+        val service =
+            LibraryMigrationService(
+                library,
+                storage,
+                sources,
+                downloads = downloads,
+                deleteDownloaded = { current ->
+                    deleted += current.id
+                    downloads.delete(current.id, current.relativePath)
+                },
+            )
+        val kept = sources.search("b", 1, "Title", emptyMap(), requestId = "kept").items.first()
+        val first = service.confirm(original.libraryId, original.bindingRevision, "b", kept.reference.id, keepDownloads = true)
+        assertTrue(deleted.isEmpty())
+        assertEquals(chapter, downloads.downloaded(chapter.id))
+        val next = sources.search("c", 1, "Title", emptyMap(), requestId = "deleted").items.first()
+        service.confirm(first.libraryId, first.bindingRevision, "c", next.reference.id, keepDownloads = false)
+        assertEquals(listOf(chapter.id), deleted)
+        assertEquals(null, downloads.downloaded(chapter.id))
+    }
+
+    @Test
+    fun `without the source title the work keeps its title through the migration and later refreshes`() {
+        val database = PersistenceFixture(directory.resolve("title.sqlite"))
+        for (source in listOf("a", "b", "c")) database.installFixtureSource(source)
+        val storage = SourceRepositories(database)
+        val library = libraryRepository(database)
+        val original = original(library)
+        val sources = sources(database, library)
+        val service = LibraryMigrationService(library, storage, sources)
+        val kept = sources.search("b", 1, "Title", emptyMap(), requestId = "kept-title").items.first()
+        val migrated = service.confirm(original.libraryId, original.bindingRevision, "b", kept.reference.id, useSourceTitle = false)
+        assertEquals("Original editorial title", migrated.snapshot.details.manga.title)
+        assertEquals("b", migrated.canonicalSourceId)
+        val refreshed =
+            CatalogSnapshot(
+                MangaDetails(Manga(migrated.snapshot.details.manga.reference, "Refreshed source title"), emptyList(), "fixture-a"),
+                20,
+            )
+        assertTrue(library.updateSnapshot(migrated.binding!!, migrated.membershipRevision, refreshed))
+        assertEquals(
+            "Original editorial title",
+            library
+                .entryById(original.libraryId)!!
+                .snapshot.details.manga.title,
+        )
+        val next = sources.search("c", 1, "Title", emptyMap(), requestId = "source-title").items.first()
+        val renamed = service.confirm(migrated.libraryId, library.entryById(original.libraryId)!!.bindingRevision, "c", next.reference.id)
+        assertEquals("Validated destination", renamed.snapshot.details.manga.title)
     }
 
     @Test
     fun `a confirmed migration replaces the stored cover only when the destination cover is obtained`() {
         val database = PersistenceFixture(directory.resolve("covers.sqlite"))
         for (source in listOf("a", "b", "c")) database.installFixtureSource(source)
-        val queue = BusinessRepositories(database)
         val storage = SourceRepositories(database)
         val library = libraryRepository(database)
         val covers = LibraryCoverService(runtime, library, database.bean<LibraryCoverStore>())
-        val original =
-            library.add(
-                CatalogSnapshot(
-                    MangaDetails(Manga(SourceReference("a", "origin", "{}"), "Original", "https://a.test/c.png"), emptyList(), "fixture-a"),
-                    10,
-                ),
-            )
+        val original = original(library, "https://a.test/c.png")
         val first = covers.refresh(original.libraryId)
-        val sources =
-            SourceService(
-                runtime,
-                queue,
-                MemoryTransientCatalog(),
-                queue,
-                library = library,
-                cacheSettings = queue,
-                installations = storage,
-            )
+        val sources = sources(database, library)
         val service = LibraryMigrationService(library, storage, sources, covers = covers)
         destinationCover = "https://b.test/c.png"
         coverFails = true
-        val failed = service.search(original.libraryId, original.bindingRevision, "b", "Title", 1, "failed-cover")
-        val kept = service.confirm(original.libraryId, original.bindingRevision, failed.choices.single().id)
+        val failed = sources.search("b", 1, "Title", emptyMap(), requestId = "failed-cover").items.single()
+        val kept = service.confirm(original.libraryId, original.bindingRevision, "b", failed.reference.id)
         assertEquals("b", kept.canonicalSourceId)
         assertEquals(first, covers.stored(original.libraryId))
         coverFails = false
-        val next = service.search(kept.libraryId, kept.bindingRevision, "c", "Title", 1, "new-cover")
-        service.confirm(kept.libraryId, kept.bindingRevision, next.choices.single().id)
+        val next = sources.search("c", 1, "Title", emptyMap(), requestId = "new-cover").items.single()
+        service.confirm(kept.libraryId, kept.bindingRevision, "c", next.reference.id)
         val replaced = covers.stored(original.libraryId)!!
         assertNotEquals(first.sha256, replaced.sha256)
         assertEquals("c", covers.serve(original.libraryId).open().use { String(it.readAllBytes()) })
-    }
-
-    @Test
-    fun `unknown entries search all installed sources and cancelled search never publishes a binding`() {
-        val database = PersistenceFixture(directory.resolve("cancel.sqlite"))
-        database.installFixtureSource("b")
-        val queue = BusinessRepositories(database)
-        val storage = SourceRepositories(database)
-        val library = libraryRepository(database)
-        val original =
-            library.add(
-                CatalogSnapshot(MangaDetails(Manga(SourceReference("removed", "origin", "{}"), "Saved title"), emptyList()), 1),
-            )
-        database.write {
-            val detached =
-                ServerLibraryEntriesTable.update({ ServerLibraryEntriesTable.libraryId eq original.libraryId }) {
-                    it[sourceId] = null
-                    it[mangaId] = null
-                    it[bindingRevision] = bindingRevision + 1L
-                }
-            assertEquals(1, detached)
-        }
-        val detached = library.entryById(original.libraryId)!!
-        val sources =
-            SourceService(
-                runtime,
-                queue,
-                MemoryTransientCatalog(),
-                queue,
-                library = library,
-                cacheSettings = queue,
-                installations = storage,
-            )
-        val service = LibraryMigrationService(library, storage, sources)
-        assertEquals(listOf("b"), service.targets(detached.libraryId).map { it.sourceId })
-        Executors.newSingleThreadExecutor().use { executor ->
-            val search =
-                executor.submit<String> {
-                    try {
-                        service.search(detached.libraryId, detached.bindingRevision, "b", "blocked", 1, "cancel-me")
-                        "UNEXPECTED_SUCCESS"
-                    } catch (
-                        failure: SourceFailure,
-                    ) {
-                        failure.code
-                    }
-                }
-            assertTrue(entered.await(5, TimeUnit.SECONDS))
-            service.cancelSearch("cancel-me")
-            assertEquals("CANCELLED", search.get(5, TimeUnit.SECONDS))
-        }
-        assertEquals(detached, library.entryById(detached.libraryId))
     }
 }

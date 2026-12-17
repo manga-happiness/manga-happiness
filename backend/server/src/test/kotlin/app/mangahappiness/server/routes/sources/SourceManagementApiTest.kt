@@ -423,11 +423,9 @@ class SourceManagementApiTest {
                         val bindingRevision = detached.path("manga").path("bindingRevision").asLong()
                         val migration =
                             call(
-                                "/library/entries/$libraryId/migration/search",
+                                "/catalog/second.source/search",
                                 "POST",
                                 mapOf(
-                                    "expectedBindingRevision" to bindingRevision,
-                                    "sourceId" to "second.source",
                                     "query" to "Editable title",
                                     "page" to 1,
                                     "requestId" to "migration",
@@ -440,9 +438,10 @@ class SourceManagementApiTest {
                                 "POST",
                                 mapOf(
                                     "expectedBindingRevision" to bindingRevision,
-                                    "selectionId" to
+                                    "sourceId" to "second.source",
+                                    "mangaId" to
                                         migration
-                                            .path("choices")
+                                            .path("items")
                                             .path(0)
                                             .path("id")
                                             .asString(),

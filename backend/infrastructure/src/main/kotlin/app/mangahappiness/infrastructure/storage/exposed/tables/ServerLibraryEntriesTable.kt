@@ -22,6 +22,9 @@ internal object ServerLibraryEntriesTable : Table("server_library_entries") {
     val predictedReleaseDate = text("predicted_release_date").nullable()
     val removalPending = bool("removal_pending")
 
+    /** The title a migration kept from the previous source, which every later snapshot keeps; `null` uses the source's. */
+    val keptTitle = text("kept_title").nullable()
+
     /** `true` Yes, `false` No, `null` inherits from the installed source. */
     val nsfw = bool("nsfw").nullable()
 
