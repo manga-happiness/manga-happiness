@@ -1,6 +1,8 @@
 package app.mangahappiness.infrastructure.storage
 
 import app.mangahappiness.application.FileFailure
+import app.mangahappiness.application.models.ChapterVerification
+import app.mangahappiness.application.models.ChapterVerificationStatus
 import app.mangahappiness.application.models.SourceImage
 import app.mangahappiness.domain.models.download.DownloadJob
 import app.mangahappiness.domain.models.download.DownloadPage
@@ -12,9 +14,11 @@ import app.mangahappiness.domain.models.source.SourceReference
 import app.mangahappiness.infrastructure.json.JsonValues
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayInputStream
@@ -204,7 +208,7 @@ class LocalChapterOutputReaderTest {
     }
 
     @Test
-    fun `only declared intact ComicInfo is accepted and it never becomes a page`() {
+    fun `only the declared ComicInfo is accepted, by its size, and it never becomes a page`() {
         val reader = LocalChapterOutputReader(downloads)
         val storage = LocalChapterOutputStore(downloads)
         val xml = "<ComicInfo/>".toByteArray()
@@ -217,14 +221,27 @@ class LocalChapterOutputReaderTest {
             assertEquals(formats.size, reader.images(chapter)?.size)
             assertNull(reader.open(chapter, formats.size))
             if (!cbz) {
-                // In-place edits can leave the manifest and folder timestamps unchanged.
-                Files.write(valid.resolve("ComicInfo.xml"), altered)
+                // A folder's signature does not cover ComicInfo.xml: an in-place edit is seen by its size...
+                Files.write(valid.resolve("ComicInfo.xml"), altered + altered)
                 assertNull(reader.images(chapter))
                 assertNull(reader.open(chapter, 0))
+                // ...and one that keeps the size only by the explicit check.
+                Files.write(valid.resolve("ComicInfo.xml"), altered)
+                assertEquals(formats.size, reader.images(chapter)?.size)
+                assertEquals(
+                    ChapterVerification(ChapterVerificationStatus.MISMATCH, formats.size, emptyList(), true),
+                    reader.verify(chapter),
+                )
             }
+            // Reading compares sizes, never SHA-256: altered content of the declared size is read, the check reports it.
+            val alteredId = "altered-$cbz"
+            val alteredChapter = job(alteredId, output(alteredId, cbz, formats, comicInfo = altered, metadata = listOf(entry)), cbz)
+            assertEquals(formats.size, reader.images(alteredChapter)?.size)
+            assertEquals(ChapterVerificationStatus.MISMATCH, reader.verify(alteredChapter).status)
+            assertTrue(reader.verify(alteredChapter).metadataMismatch)
+            assertThrows(FileFailure::class.java) { storage.removeOutput(alteredChapter.relativePath, alteredId) }
             val invalid =
                 listOf(
-                    Triple("altered", altered, listOf(entry)),
                     Triple("missing", null, listOf(entry)),
                     Triple("undeclared", xml, null),
                     Triple("unknown", xml, listOf(entry + ("name" to "Other.xml"))),
@@ -236,9 +253,46 @@ class LocalChapterOutputReaderTest {
                 val invalidChapter = job(id, path, cbz)
                 assertNull(reader.images(invalidChapter), id)
                 assertNull(reader.open(invalidChapter, 0), id)
+                assertEquals(ChapterVerificationStatus.UNREADABLE, reader.verify(invalidChapter).status, id)
                 assertThrows(FileFailure::class.java) { storage.removeOutput(invalidChapter.relativePath, id) }
             }
         }
+    }
+
+    @Test
+    fun `reading never hashes a page and only the explicit check compares every SHA-256`() {
+        val reader = LocalChapterOutputReader(downloads)
+        for (cbz in listOf(false, true)) {
+            val id = "checked-$cbz"
+            val path = output(id, cbz, formats)
+            val chapter = job(id, path, cbz)
+            assertEquals(ChapterVerification(ChapterVerificationStatus.VERIFIED, formats.size), reader.verify(chapter))
+            // One byte of the second page changes and its size stays.
+            val original = formats[1].third.second
+            if (cbz) {
+                val bytes = Files.readAllBytes(path)
+                val at = (0..bytes.size - original.size).single { start -> original.indices.all { bytes[start + it] == original[it] } }
+                bytes[at + original.size - 1] = (bytes[at + original.size - 1] + 1).toByte()
+                Files.write(path, bytes)
+            } else {
+                val page = path.resolve(formats[1].third.first)
+                Files.write(page, original.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() })
+            }
+            assertEquals(formats.size, reader.images(chapter)?.size)
+            val served = checkNotNull(reader.open(chapter, 1)).use { it.input.readAllBytes() }
+            assertEquals(original.size, served.size)
+            assertFalse(original.contentEquals(served))
+            assertEquals(ChapterVerification(ChapterVerificationStatus.MISMATCH, formats.size, listOf(2)), reader.verify(chapter))
+            // A page whose size changed is not served, and the output is not read until it matches again.
+            if (!cbz) {
+                Files.write(path.resolve(formats[1].third.first), original + byteArrayOf(0))
+                assertNull(reader.open(chapter, 1))
+                assertNull(reader.images(chapter))
+                assertEquals(ChapterVerificationStatus.UNREADABLE, reader.verify(chapter).status)
+            }
+        }
+        val missing = job("missing-output", null, true)
+        assertEquals(ChapterVerification(ChapterVerificationStatus.UNREADABLE), reader.verify(missing))
     }
 
     @Test

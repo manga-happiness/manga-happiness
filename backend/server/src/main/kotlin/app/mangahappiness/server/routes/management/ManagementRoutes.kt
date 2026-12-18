@@ -1,6 +1,7 @@
 package app.mangahappiness.server.routes.management
 
 import app.mangahappiness.application.models.BrowserAccess
+import app.mangahappiness.application.models.ChapterVerification
 import app.mangahappiness.application.models.ChapterView
 import app.mangahappiness.application.models.DetailsView
 import app.mangahappiness.application.models.DownloadedChapterView
@@ -277,6 +278,12 @@ fun Route.managementRoutes() {
         val mangaId = call.query("mangaId")?.takeIf(String::isNotBlank) ?: throw InvalidRequest()
         val libraryOnly = call.session().user.role == UserRole.READER
         call.respondFresh(call.blocking { management.downloadedChapters(sourceId, mangaId, libraryOnly) }.map(DownloadedChapterBody::of))
+    }
+    // Compares every file of a downloaded chapter with its manifest's SHA-256: outputs are hashed when
+    // promoted and then only here, on request.
+    post("/api/downloaded-chapters/{downloadId}/verify") {
+        val downloadId = call.pathParameter("downloadId")
+        call.respondFresh(ChapterVerificationBody.of(call.blocking { components.downloads.chapterVerification.verify(downloadId) }))
     }
     get("/api/downloads/{id}") {
         val id = call.pathParameter("id")
@@ -621,5 +628,18 @@ private data class BrowserAccessBody(
 
     companion object {
         fun of(value: BrowserAccess) = BrowserAccessBody(value.url, value.expiresAt)
+    }
+}
+
+@Serializable
+private data class ChapterVerificationBody(
+    val status: String,
+    val pageCount: Int,
+    val mismatchedPages: List<Int>,
+    val metadataMismatch: Boolean,
+) {
+    companion object {
+        fun of(value: ChapterVerification) =
+            ChapterVerificationBody(value.status.name, value.pageCount, value.mismatchedPages, value.metadataMismatch)
     }
 }

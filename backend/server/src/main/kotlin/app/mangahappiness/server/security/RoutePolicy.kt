@@ -273,6 +273,8 @@ object RoutePolicy {
             "/api/downloads",
             "/api/downloads/{id}/{action}",
             "/api/downloads/actions",
+            // Reads every file of a downloaded chapter from the disk to compare its SHA-256.
+            "/api/downloaded-chapters/{downloadId}/verify",
             "/api/interventions/{id}/access",
             "/api/interventions/{id}/cancel",
             "/api/categories",

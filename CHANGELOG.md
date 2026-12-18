@@ -6,6 +6,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Fixed
 
+- The reading API, the OPDS catalog and the web reader answer faster, so apps such as Komikku no longer time out while listing a work's chapters, for example when confirming a migration. Downloaded chapters are checked against the SHA-256 of their manifest when a download or an import finishes, and reading then checks only their files' names and sizes instead of hashing every page again. Chapter lists, page lists and images also no longer read the whole library and every downloaded chapter of the server.
 - The library no longer cancels and reloads its page, or blanks it, every time a download is queued or finishes. A change made while the page is loading reads it once more afterwards, keeping the works on screen meanwhile.
 - Pages stay responsive while many chapters download at once. The download queue sent to open tabs every second read each job's whole library work, with every chapter, and listed every page of every job; it now reads each work once and sends only the page counts. Listing source operations no longer reads the whole download history for each one, and listing installed sources reads them and their offers once instead of once per source.
 - The server no longer keeps a processor core busy while idle once the download history grows. The download queue re-read every finished job twice a second; it now reads only the active queue, and a cancelled or failed download releases its pages once instead of on every pass.
@@ -44,6 +45,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Added
 
+- **Check SHA-256** in the menu of a downloaded chapter (curators and administrators) compares every file with the SHA-256 of its manifest. A mismatch lists the pages that differ and offers to download the chapter again; the current files stay readable until the new download replaces them.
 - Each tracker connection in **Preferences > Trackers** can **Synchronize the whole library** every 12 or 24 hours (off by default). Every work of My Library linked to that account is compared and the higher chapter count wins: chapters are marked read here when the service is ahead, and the service is updated when it is behind. Counters are never lowered and no links are created.
 - Server logs record every read counter that tracker synchronization changes, here or at the service, with the user, the work, the chapters and the reason (chapter read, automatic synchronization, synchronization on open, manual mark or edit), and when each periodic library synchronization starts and ends.
 - The reading API catalog (`GET /api/reading/v1/manga`) accepts `downloaded=true` to list only works with at least one downloaded chapter, so read-only clients can hide works that would open to an empty chapter list. The filter reads only the server's download records, so it answers about as fast as the unfiltered catalog.

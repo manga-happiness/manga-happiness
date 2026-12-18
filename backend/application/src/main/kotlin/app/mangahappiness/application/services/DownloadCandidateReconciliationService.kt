@@ -1,6 +1,7 @@
 package app.mangahappiness.application.services
 
 import app.mangahappiness.application.WorkLog
+import app.mangahappiness.application.models.ChapterVerificationStatus
 import app.mangahappiness.application.stores.ChapterOutputReader
 import app.mangahappiness.application.stores.DownloadCandidateStore
 import app.mangahappiness.domain.models.download.DownloadedChapter
@@ -15,7 +16,8 @@ import app.mangahappiness.domain.services.DownloadedChapterBusinessService
  * Each candidate's relative path comes from its place in the output layout, never from the text of
  * the recorded path; a candidate outside the layout is dropped with a warning and its files kept. A
  * chapter with one candidate is registered without reading files. Otherwise the outputs are
- * validated newest first, outside any transaction: the first valid one is registered and only the
+ * checked newest first against every SHA-256 of their manifests, as at promotion, outside any
+ * transaction: the first one that matches is registered and only the
  * older ones are recorded for removal; newer ones that do not validate stay on disk without a
  * record. Without a valid one the newest is registered and nothing is removed. Each chapter is
  * settled in its own transaction, so an interrupted run resumes where it stopped.
@@ -58,7 +60,7 @@ class DownloadCandidateReconciliationService(
                 if (placed.size == 1) {
                     0
                 } else {
-                    placed.indexOfFirst { (_, chapter) -> outputs.images(chapter)?.isNotEmpty() == true }
+                    placed.indexOfFirst { (_, chapter) -> outputs.verify(chapter).status == ChapterVerificationStatus.VERIFIED }
                 }
             val chosen: DownloadedChapter
             val removed: List<DownloadedChapter>

@@ -4,6 +4,7 @@ import app.mangahappiness.application.SourceFailure
 import app.mangahappiness.application.ports.ChapterArchives
 import app.mangahappiness.application.ports.DownloadedChapterGuard
 import app.mangahappiness.application.ports.ImageEngine
+import app.mangahappiness.application.services.ChapterVerificationService
 import app.mangahappiness.application.services.DownloadCandidateReconciliationService
 import app.mangahappiness.application.services.DownloadCoordinator
 import app.mangahappiness.application.services.DownloadService
@@ -89,6 +90,9 @@ class DownloadModule(
 
     /** Whole downloaded chapters as CBZ files for delivery, read from the same verified outputs. */
     val archives: ChapterArchives = localOutputs
+
+    /** The explicit SHA-256 check of a downloaded chapter, the only one after its promotion. */
+    val chapterVerification = ChapterVerificationService(stores.downloaded, outputReader)
     val chapterOutputs = registry.add(LocalChapterOutputStore(downloadDirectory))
     val storage = registry.add(StorageService(stores.covers, chapterOutputs, stores.downloaded, chapterGuard))
 

@@ -539,6 +539,13 @@ Files and outputs:
   `vips`, `vipsheader` and `manga-vips-split` (prefixed by the development-only `MANGA_VIPS_COMMAND`, which runs
   them in the `vips` container of `docker-compose-dev.yml`) and refuses to start when it
   cannot read JPEG, PNG, GIF, WebP and AVIF, write JPEG, WebP and PNG or verify a split.
+- An output's files are checked against every SHA-256 of its manifest only when the platform
+  promotes or adopts it (a download, an import, a rewrite, the choice among candidate copies)
+  and by the explicit **Checar SHA-256** of a downloaded chapter (curator or above). The reader,
+  the reading API and OPDS check only its structure (the manifest names the downloaded chapter,
+  the files have its names, order and sizes, nothing is a link) and never hash a page. A failed
+  check is reported with the mismatching pages and offers to download the chapter again; it
+  never hides or deletes the chapter.
 - Delete outputs only of downloaded chapters, at their relative path under
   `library/`, without links and when the manifest names the downloaded chapter
   (`downloadId`); delete the file before the record,

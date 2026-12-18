@@ -2,6 +2,8 @@ package app.mangahappiness.infrastructure.storage
 
 import app.mangahappiness.application.FileFailure
 import app.mangahappiness.application.models.ArchiveImage
+import app.mangahappiness.application.models.ChapterVerification
+import app.mangahappiness.application.models.ChapterVerificationStatus
 import app.mangahappiness.application.models.OutputImage
 import app.mangahappiness.application.models.ReaderImageContent
 import app.mangahappiness.application.models.StoredChapterArchive
@@ -26,10 +28,11 @@ import java.util.zip.ZipFile
  * Reads the final outputs `LocalChapterProcessor` promotes under `{download-directory}/library` for
  * the reader. An output is read only at the relative path its downloaded chapter records, which must
  * be a place of the processor's layout for that id, only when its manifest names the downloaded
- * chapter (`downloadId`) and every file matches the
- * manifest's order, size and SHA-256, and never through links or junctions. Each served image is
- * checked against its hash again first. Whole chapters for delivery are the verified CBZ as it is, or
- * a CBZ the single CBZ writer streams from the images the caller gives and the output's metadata.
+ * chapter (`downloadId`) and its files have the manifest's names, order and sizes, and never through
+ * links or junctions. Their SHA-256 checksums were checked when the output was promoted: reading
+ * never hashes them again, and only [verify] compares every file with its checksum, when asked. Whole
+ * chapters for delivery are the CBZ as it is, or a CBZ the single CBZ writer streams from the images
+ * the caller gives and the output's metadata.
  */
 class LocalChapterOutputReader(
     path: Path,
@@ -73,18 +76,42 @@ class LocalChapterOutputReader(
         val current = validate(chapter) ?: return null
         val entry = current.entries.getOrNull(index) ?: return null
         val output = output(chapter) ?: return null
-        val digest =
-            try {
-                read(output, chapter.cbz, entry.name) { digest(it, entry.bytes) }
-            } catch (_: IOException) {
-                null
-            }
-        if (digest != entry.image.checksum) {
+        val input = stream(output, chapter.cbz, entry.name, entry.bytes)
+        if (input == null) {
             synchronized(validated) { validated.remove(cacheKey(chapter)) }
             return null
         }
-        val input = stream(output, chapter.cbz, entry.name) ?: return null
         return ReaderImageContent(entry.image.contentType, entry.bytes, entry.image.checksum, input)
+    }
+
+    override fun verify(chapter: DownloadedChapter): ChapterVerification {
+        val current = validate(chapter) ?: return ChapterVerification(ChapterVerificationStatus.UNREADABLE)
+        val output = output(chapter) ?: return ChapterVerification(ChapterVerificationStatus.UNREADABLE)
+        return try {
+            val checksums =
+                if (chapter.cbz) {
+                    ZipFile(output.toFile()).use { zip ->
+                        current.entries.map { entry ->
+                            zip.getEntry(entry.name)?.let { file -> zip.getInputStream(file).use { digest(it, entry.bytes) } }
+                        }
+                    }
+                } else {
+                    current.entries.map { entry -> read(output, false, entry.name) { digest(it, entry.bytes) } }
+                }
+            val mismatched =
+                current.entries.indices
+                    .filter { checksums[it] != current.entries[it].image.checksum }
+                    .map { it + 1 }
+            val metadata = current.metadata != null && !ComicInfoEntry.verify(output, chapter.cbz, current.metadata)
+            ChapterVerification(
+                if (mismatched.isEmpty() && !metadata) ChapterVerificationStatus.VERIFIED else ChapterVerificationStatus.MISMATCH,
+                current.entries.size,
+                mismatched,
+                metadata,
+            )
+        } catch (_: IOException) {
+            ChapterVerification(ChapterVerificationStatus.UNREADABLE)
+        }
     }
 
     override fun stored(chapter: DownloadedChapter): StoredChapterArchive? {
@@ -112,7 +139,8 @@ class LocalChapterOutputReader(
         val place = output(chapter) ?: throw FileFailure("STALE_OUTPUT")
         val metadata =
             current.metadata?.let {
-                read(place, chapter.cbz, ComicInfoWriter.NAME) { input -> input.readAllBytes() } ?: throw FileFailure("STALE_OUTPUT")
+                read(place, chapter.cbz, ComicInfoWriter.NAME, it.bytes) { input -> input.readAllBytes() }
+                    ?: throw FileFailure("STALE_OUTPUT")
             }
         archives.stream(output, current.metadata, cancelled) {
             images.forEach { copy(it.name, it.open) }
@@ -120,6 +148,12 @@ class LocalChapterOutputReader(
         }
     }
 
+    /**
+     * The structure of [chapter]'s output (its manifest, the names, order and sizes of its files and
+     * their image headers), from the cache while its signature is unchanged. A cached folder checks
+     * that its `ComicInfo.xml` still has the declared size, since a folder's signature does not cover
+     * it; a CBZ's signature is the whole archive's. No file is hashed.
+     */
     private fun validate(chapter: DownloadedChapter): Validated? {
         val output = output(chapter) ?: return null
         val cbz = chapter.cbz
@@ -128,7 +162,7 @@ class LocalChapterOutputReader(
         val cached = synchronized(validated) { validated[key]?.takeIf { it.signature == signature } }
         return try {
             if (cached != null) {
-                return cached.takeIf { ComicInfoEntry.verify(output, cbz, it.metadata) }
+                return cached.takeIf { cbz || ComicInfoEntry.present(output, it.metadata) }
             }
             val result = if (cbz) archive(output, chapter, signature) else folder(output, chapter, signature)
             result?.also { synchronized(validated) { validated[key] = it } }
@@ -209,7 +243,7 @@ class LocalChapterOutputReader(
                     .map { it.name }
                     .toList()
             if (names != ComicInfoEntry.expectedNames(listed.map { it.first }, metadata) ||
-                !ComicInfoEntry.verify(zip, metadata)
+                !ComicInfoEntry.present(zip, metadata)
             ) {
                 return null
             }
@@ -217,7 +251,6 @@ class LocalChapterOutputReader(
                 listed.map { (name, page, part) ->
                     val file = zip.getEntry(name) ?: return null
                     if (file.isDirectory || file.size != part.second) return null
-                    if (zip.getInputStream(file).use { digest(it, part.second) } != part.third) return null
                     entry(name, page, part) { zip.getInputStream(file) } ?: return null
                 }
             Validated(signature, entries, metadata)
@@ -234,7 +267,7 @@ class LocalChapterOutputReader(
             manifest(Files.newInputStream(manifestFile, NOFOLLOW_LINKS).use { it.readNBytes(MANIFEST_LIMIT + 1) }, chapter) ?: return null
         val names = Files.list(output).use { files -> files.map { it.fileName.toString() }.toList().toSet() }
         if (names != ComicInfoEntry.expectedNames(listed.map { it.first }, metadata).toSet() ||
-            !ComicInfoEntry.verify(output, metadata)
+            !ComicInfoEntry.present(output, metadata)
         ) {
             return null
         }
@@ -243,7 +276,6 @@ class LocalChapterOutputReader(
                 val file = output.resolve(name)
                 val attributes = Files.readAttributes(file, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
                 if (!attributes.isRegularFile || attributes.size() != part.second) return null
-                if (Files.newInputStream(file, NOFOLLOW_LINKS).use { digest(it, part.second) } != part.third) return null
                 entry(name, page, part) { Files.newInputStream(file, NOFOLLOW_LINKS) } ?: return null
             }
         return Validated(signature, entries, metadata)
@@ -305,19 +337,22 @@ class LocalChapterOutputReader(
         output: Path,
         cbz: Boolean,
         name: String,
+        bytes: Long? = null,
         block: (InputStream) -> T,
-    ): T? = stream(output, cbz, name)?.use(block)
+    ): T? = stream(output, cbz, name, bytes)?.use(block)
 
+    /** The file [name] of the output, when it exists and, with [bytes], still has that size. */
     private fun stream(
         output: Path,
         cbz: Boolean,
         name: String,
+        bytes: Long? = null,
     ): InputStream? =
         try {
             if (cbz) {
                 val zip = ZipFile(output.toFile())
                 val entry = zip.getEntry(name)
-                if (entry == null) {
+                if (entry == null || entry.isDirectory || (bytes != null && entry.size != bytes)) {
                     zip.close()
                     null
                 } else {
@@ -333,7 +368,14 @@ class LocalChapterOutputReader(
                 }
             } else {
                 val file = output.resolve(name)
-                if (!Files.isRegularFile(file, NOFOLLOW_LINKS)) null else Files.newInputStream(file, NOFOLLOW_LINKS)
+                val attributes = Files.readAttributes(file, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                if (!attributes.isRegularFile ||
+                    (bytes != null && attributes.size() != bytes)
+                ) {
+                    null
+                } else {
+                    Files.newInputStream(file, NOFOLLOW_LINKS)
+                }
             }
         } catch (_: IOException) {
             null

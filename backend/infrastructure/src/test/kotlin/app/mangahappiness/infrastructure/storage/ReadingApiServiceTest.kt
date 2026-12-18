@@ -2,6 +2,7 @@ package app.mangahappiness.infrastructure.storage
 
 import app.mangahappiness.application.ImageEngineFailure
 import app.mangahappiness.application.ReadingApiFailure
+import app.mangahappiness.application.models.ChapterVerification
 import app.mangahappiness.application.models.OutputImage
 import app.mangahappiness.application.models.ReaderImageContent
 import app.mangahappiness.application.models.ReadingCatalog
@@ -333,6 +334,8 @@ class ReadingApiServiceTest {
                     chapter: DownloadedChapter,
                     index: Int,
                 ): ReaderImageContent = error("opened ${chapter.id}")
+
+                override fun verify(chapter: DownloadedChapter): ChapterVerification = error("opened ${chapter.id}")
             }
         val filtered = ReadingApiService(library, covers, queue, unreadable, fixture.bean(), null)
         assertEquals(

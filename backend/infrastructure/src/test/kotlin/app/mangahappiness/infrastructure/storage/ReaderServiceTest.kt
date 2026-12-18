@@ -3,6 +3,7 @@ package app.mangahappiness.infrastructure.storage
 import app.mangahappiness.application.ReaderFailure
 import app.mangahappiness.application.SourceFailure
 import app.mangahappiness.application.SourceRuntime
+import app.mangahappiness.application.models.ChapterVerification
 import app.mangahappiness.application.models.OutputImage
 import app.mangahappiness.application.models.ReaderImageContent
 import app.mangahappiness.application.models.ReaderOrigin
@@ -217,6 +218,8 @@ class ReaderServiceTest {
                 }
             return ReaderImageContent(type, bytes.size.toLong(), checksum, input)
         }
+
+        override fun verify(chapter: DownloadedChapter): ChapterVerification = error("not checked")
     }
 
     /** The saved real-time conversion rules, read by [conversion] until it is invalidated. */

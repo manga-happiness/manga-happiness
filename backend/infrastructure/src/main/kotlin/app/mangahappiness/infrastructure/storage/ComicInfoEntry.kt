@@ -55,6 +55,25 @@ internal data class ComicInfoEntry(
             metadata: ComicInfoEntry?,
         ): List<String> = pages + listOfNotNull(ComicInfoWriter.NAME.takeIf { metadata != null }, MANIFEST)
 
+        /** Whether [zip] holds the declared `ComicInfo.xml` (or none when [expected] is null), by its size only. */
+        fun present(
+            zip: ZipFile,
+            expected: ComicInfoEntry?,
+        ): Boolean {
+            val entry = zip.getEntry(ComicInfoWriter.NAME) ?: return expected == null
+            return expected != null && !entry.isDirectory && entry.size == expected.bytes
+        }
+
+        /** Whether [folder] holds the declared `ComicInfo.xml` (or none when [expected] is null), by its size only. */
+        fun present(
+            folder: Path,
+            expected: ComicInfoEntry?,
+        ): Boolean {
+            val path = folder.resolve(ComicInfoWriter.NAME)
+            if (expected == null) return Files.notExists(path, NOFOLLOW_LINKS)
+            return Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) == expected.bytes
+        }
+
         fun verify(
             zip: ZipFile,
             expected: ComicInfoEntry?,

@@ -1,5 +1,6 @@
 package app.mangahappiness.infrastructure.storage
 
+import app.mangahappiness.application.models.ChapterVerification
 import app.mangahappiness.application.models.OutputImage
 import app.mangahappiness.application.models.ReaderImageContent
 import app.mangahappiness.application.services.DownloadCandidateReconciliationService
@@ -122,16 +123,18 @@ class DownloadCandidateReconciliationTest {
         var calls = 0
         val failing =
             object : ChapterOutputReader {
-                override fun images(chapter: DownloadedChapter): List<OutputImage>? {
-                    if (chapter.chapterId == "chapter-b") error("stopped")
-                    calls++
-                    return real.images(chapter)
-                }
+                override fun images(chapter: DownloadedChapter): List<OutputImage>? = real.images(chapter)
 
                 override fun open(
                     chapter: DownloadedChapter,
                     index: Int,
                 ): ReaderImageContent? = null
+
+                override fun verify(chapter: DownloadedChapter): ChapterVerification {
+                    if (chapter.chapterId == "chapter-b") error("stopped")
+                    calls++
+                    return real.verify(chapter)
+                }
             }
         assertThrows<IllegalStateException> { reconciliation(failing).run() }
         assertTrue(calls > 0)
