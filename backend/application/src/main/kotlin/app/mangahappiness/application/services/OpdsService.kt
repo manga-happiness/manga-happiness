@@ -348,7 +348,8 @@ class OpdsService(
             lastRead,
             saved?.updatedAt?.takeIf { lastRead != null },
             ReadableChapters.version(selected.download, selected.images, served),
-            served.first().contentType.takeIf { it in STREAM_TYPES } ?: STREAM_FALLBACK,
+            // A chapter whose output no longer matches its manifest is listed without pages to stream.
+            served.firstOrNull()?.contentType?.takeIf { it in STREAM_TYPES } ?: STREAM_FALLBACK,
         )
     }
 

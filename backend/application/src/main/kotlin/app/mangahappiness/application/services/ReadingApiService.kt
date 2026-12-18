@@ -118,7 +118,7 @@ class ReadingApiService(
         return CoverContent(stored.contentType, stored.bytes, stored.sha256) { input }
     }
 
-    /** The readable chapters of a work in reading order; empty when none has verified files. */
+    /** The downloaded chapters of a work in reading order, from the records: no output is opened. */
     fun chapters(
         owner: String,
         libraryId: String,

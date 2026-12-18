@@ -294,15 +294,17 @@ class ReadingApiServiceTest {
         val downloaded = service.catalog(owner, null, 1, 20, downloadedOnly = true)
         assertEquals(listOf("Alpha", "Delta", "Epsilon", "Gamma"), titles(downloaded))
         assertFalse(downloaded.hasNextPage)
-        // The filter agrees with the chapter list of every work whose files are intact.
-        for (entry in listOf(alpha, beta, delta, epsilon)) {
+        // The filter and the chapter list both come from the records, so they agree for every work...
+        for (entry in listOf(alpha, beta, gamma, delta, epsilon)) {
             assertEquals(
                 entry.libraryId in downloaded.works.map { it.libraryId },
                 service.chapters(owner, entry.libraryId).isNotEmpty(),
                 entry.snapshot.details.manga.title,
             )
         }
-        assertEquals(emptyList<Any>(), service.chapters(owner, gamma.libraryId))
+        // ...and a chapter whose output lost its manifest is listed, with no pages to read.
+        val lost = service.chapters(owner, gamma.libraryId).single()
+        assertEquals(ReadingApiFailure.CHAPTER_NOT_FOUND, failure { service.pages(owner, lost.id) })
 
         // Pages and hasNextPage count only the filtered works, in the catalog's order.
         val first = service.catalog(owner, null, 1, 3, downloadedOnly = true)
@@ -378,13 +380,15 @@ class ReadingApiServiceTest {
         complete("job-other", "source", "other", "ch1")
         val jobs = queue.jobs().size
 
-        // The invalid manifest hides ch3; reading order goes up by number.
-        assertEquals(listOf("Chapter ch1", "Chapter ch2"), names(entry))
+        // The list comes from the records, in reading order by number: ch3 is listed although its
+        // manifest is invalid, and its pages are refused when read.
+        assertEquals(listOf("Chapter ch1", "Chapter ch2", "Chapter ch3"), names(entry))
         assertEquals(listOf("Chapter ch1"), names(other))
         val chapters = service.chapters(owner, entry.libraryId)
-        assertEquals(listOf("1", "2"), chapters.map { it.number })
+        assertEquals(listOf("1", "2", "3"), chapters.map { it.number })
         assertEquals("2026-01-01", chapters.first().uploadedAt)
-        assertEquals(listOf(2, 2), chapters.map { it.pageCount })
+        assertEquals(listOf(2, 2, 2), chapters.map { it.pageCount })
+        assertEquals(ReadingApiFailure.CHAPTER_NOT_FOUND, failure { service.pages(owner, chapters[2].id) })
         assertNotEquals(chapters.first().id, service.chapters(owner, other.libraryId).single().id)
         val ch1 = chapters[0].id
         val ch2 = chapters[1].id
@@ -422,12 +426,12 @@ class ReadingApiServiceTest {
         // and the reconciliation of the migration is the only place that falls back to an older copy.
         assertNull(queue.downloaded(folderJob.id))
         Files.delete(path("job-replacement").resolve("manifest.json"))
-        assertEquals(listOf("Chapter ch2"), names(entry))
+        assertEquals(listOf("Chapter ch1", "Chapter ch2", "Chapter ch3"), names(entry))
         assertEquals(ReadingApiFailure.CHAPTER_NOT_FOUND, failure { service.pages(owner, ch1) })
 
-        // A chapter whose files were deleted disappears.
+        // A chapter whose files were deleted stays listed by its record and has no pages to read.
         Files.delete(path("job-cbz"))
-        assertEquals(emptyList<Any>(), service.chapters(owner, entry.libraryId))
+        assertEquals(listOf("Chapter ch1", "Chapter ch2", "Chapter ch3"), names(entry))
         assertEquals(ReadingApiFailure.CHAPTER_NOT_FOUND, failure { service.pages(owner, ch2) })
 
         // Leaving the library refuses saved links even though files remain.

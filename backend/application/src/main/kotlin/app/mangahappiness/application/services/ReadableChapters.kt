@@ -38,7 +38,9 @@ import java.util.HexFormat
  * to none. Titles and displayed numbers never decide it.
  *
  * A chapter of the work is listed once per chapter key, with its downloaded chapter (of any version
- * of it) while its output validates against its manifest; its public id derives from the key, so it
+ * of it), from the records alone: listing never opens an output. Its output's structure is checked
+ * when its pages are read, and a chapter whose output no longer matches it has no pages to read
+ * (it is reported then, never hidden from the list). Its public id derives from the key, so it
  * survives the source changing the chapter's ID. A downloaded chapter without a key in the work is
  * listed by its source identity, as before the keys. Ids issued before the keys (`c…`) resolve to the
  * chapter of the same key. The content version derives from the downloaded chapter's id and its
@@ -105,13 +107,18 @@ class ReadableChapters(
         return downloads.linkedOrUnlinked(entry.libraryId).filter { ownership.owns(entry, it) }
     }
 
-    /** The readable chapters of [entry] in reading order. */
-    fun ordered(entry: LibraryEntry): List<ReadableChapter> = ordered(entry, downloaded(owned(entry), null))
+    /** The chapters of [entry] in reading order, from the records; each reads its output only when its images are used. */
+    fun ordered(entry: LibraryEntry): List<ReadableChapter> =
+        ordered(
+            entry,
+            owned(entry).associate { download ->
+                download.group to ReadableChapter(download.group, download) { outputs.images(download).orEmpty() }
+            },
+        )
 
     /**
      * The ids of the [entries] that own a downloaded chapter, by the same ownership as [ordered], decided
-     * from the records in one read and without opening any output. [ordered] also verifies the files,
-     * so a work whose only outputs were removed or damaged outside the platform is here but lists none.
+     * from the records in one read and without opening any output, as [ordered] lists them.
      */
     fun withDownloadedChapters(entries: Collection<LibraryEntry>): Set<String> {
         if (entries.isEmpty()) return emptySet()
@@ -220,7 +227,7 @@ class ReadableChapters(
             listed?.number ?: download.chapterNumber,
             listed?.uploadedAt,
             download.createdAt,
-            selected.images.size,
+            download.fileCount,
         )
     }
 
