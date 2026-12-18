@@ -9,7 +9,6 @@ import app.mangahappiness.application.models.JobView
 import app.mangahappiness.application.models.LibraryPage
 import app.mangahappiness.application.models.ManagementSnapshot
 import app.mangahappiness.application.models.MangaView
-import app.mangahappiness.application.models.PageView
 import app.mangahappiness.application.models.ReplacedChapterView
 import app.mangahappiness.application.models.SearchView
 import app.mangahappiness.application.models.SessionView

@@ -316,7 +316,7 @@ private fun operationView(
             0
         } else {
             try {
-                lifecycle.runtimeBlockers(value.id).sumOf { it.activeLeases }
+                lifecycle.runtimeBlockers(value).sumOf { it.activeLeases }
             } catch (failure: SourceFailure) {
                 runtimeError = failure.code
                 null
@@ -334,11 +334,11 @@ private fun operationView(
             ?.version,
         value.errorCode,
         value.cancelRequested,
-        lifecycle.blockers(value.id).map { DownloadBlockerView(it.id, it.mangaTitle, it.chapterName, it.status.name) },
-        lifecycle.writerBlockers(value.id),
+        lifecycle.blockers(value).map { DownloadBlockerView(it.id, it.mangaTitle, it.chapterName, it.status.name) },
+        lifecycle.writerBlockers(value),
         leases,
         runtimeError,
-        lifecycle.cleanupJobs(value.id).count { !it.complete },
+        lifecycle.cleanupJobs(value).count { !it.complete },
     )
 }
 

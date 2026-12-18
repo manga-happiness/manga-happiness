@@ -25,7 +25,6 @@ data class JobView(
     val revision: Long,
     val createdAt: Long,
     val updatedAt: Long,
-    val pages: List<PageView>,
     val mangaUrl: String? = null,
     val chapterUrl: String? = null,
     val coverUrl: String? = null,

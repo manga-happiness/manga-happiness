@@ -14,7 +14,6 @@ import app.mangahappiness.application.models.LibraryCandidate
 import app.mangahappiness.application.models.LibraryPage
 import app.mangahappiness.application.models.ManagementSnapshot
 import app.mangahappiness.application.models.MangaView
-import app.mangahappiness.application.models.PageView
 import app.mangahappiness.application.models.ReplacedChapterView
 import app.mangahappiness.application.models.SearchView
 import app.mangahappiness.application.models.SessionView
@@ -277,11 +276,11 @@ class ManagementService(
     ): List<JobView> {
         if (libraryId == null) {
             require(expectedBindingRevision == null)
-            return downloads.submit(sourceId, mangaId, chapterIds).map(::job)
+            return jobs(downloads.submit(sourceId, mangaId, chapterIds))
         }
         val entry = sources.libraryEntryById(libraryId)
         if (entry.binding?.sourceId != sourceId || entry.binding?.mangaId != mangaId) throw QueueFailure("STALE_LIBRARY_BINDING")
-        return downloads.submitLibrary(libraryId, requireNotNull(expectedBindingRevision), chapterIds).map(::job)
+        return jobs(downloads.submitLibrary(libraryId, requireNotNull(expectedBindingRevision), chapterIds))
     }
 
     fun job(id: String): JobView = job(downloads.job(id))
@@ -328,16 +327,15 @@ class ManagementService(
                 null
             }
         val history = queue.history(page, size, origin, orderUnfinished, filter)
-        val stored = covers?.stored().orEmpty()
+        val lookups = JobLookups(history.jobs, covers?.stored().orEmpty())
         val kept = downloaded.present(history.jobs.map { it.id })
-        // Finished jobs keep their pages too, so the history shows how many were downloaded.
-        val pages = history.jobs.associate { it.id to queue.pages(it.id) }
         return JobHistoryView(
             history.jobs.map { job ->
                 job(
                     job,
-                    pages[job.id].orEmpty().map { PageView(it.index, it.status.name, it.attempts) },
-                    stored,
+                    // Finished jobs keep their pages too, so the history shows how many were downloaded.
+                    queue.pages(job.id).count { it.status == PageStatus.COMPLETE },
+                    lookups,
                     if (job.id in kept) downloaded.downloaded(job.id) else null,
                 )
             },
@@ -398,18 +396,11 @@ class ManagementService(
     /** The public queue: only unfinished jobs, in the same order as the history listing. */
     fun snapshot(): ManagementSnapshot {
         val snapshot = queue.snapshot()
-        val stored = covers?.stored().orEmpty()
+        val jobs = orderUnfinished(snapshot)
+        val lookups = JobLookups(jobs, covers?.stored().orEmpty())
         return ManagementSnapshot(
             snapshot.cursor,
-            orderUnfinished(snapshot).map {
-                job(
-                    it,
-                    snapshot.pages[it.id].orEmpty().map { page ->
-                        PageView(page.index, page.status.name, page.attempts)
-                    },
-                    stored,
-                )
-            },
+            jobs.map { job(it, snapshot.pages[it.id].orEmpty().count { page -> page.status == PageStatus.COMPLETE }, lookups) },
             queue.sessions().map(::SessionView),
             queue.interventions(includeDismissed = false).map(::intervention),
         )
@@ -430,32 +421,32 @@ class ManagementService(
 
     /** Whether the work of each job is NSFW: its library work's effective value, otherwise its installed source's. */
     private fun jobNsfw(jobs: List<DownloadJob>): Map<String, Boolean> {
-        val works = sources.libraryEntries(jobs.mapNotNull { it.libraryId }.toSet())
-        val installed = mutableMapOf<String, Boolean?>()
-        return jobs.associate { job ->
-            job.id to
-                (
-                    works[job.libraryId]?.let(WorkNsfwBusinessService::effective)
-                        ?: (installed.getOrPut(job.sourceId) { sources.sourceNsfw(job.sourceId) } == true)
-                )
+        val lookups = JobLookups(jobs)
+        return jobs.associate { job -> job.id to lookups.nsfw(job) }
+    }
+
+    private fun job(value: DownloadJob): JobView = jobs(listOf(value)).single()
+
+    private fun jobs(values: List<DownloadJob>): List<JobView> {
+        val lookups = JobLookups(values)
+        return values.map { value ->
+            job(
+                value,
+                queue.pages(value.id).count { it.status == PageStatus.COMPLETE },
+                lookups,
+                if (value.status in COMPLETED) downloaded.downloaded(value.id) else null,
+            )
         }
     }
 
-    private fun job(value: DownloadJob): JobView =
-        job(
-            value,
-            queue.pages(value.id).map { PageView(it.index, it.status.name, it.attempts) },
-            downloaded = if (value.status in COMPLETED) downloaded.downloaded(value.id) else null,
-        )
-
     private fun job(
         value: DownloadJob,
-        pages: List<PageView>,
-        stored: Map<String, StoredCover>? = null,
+        completedPages: Int,
+        lookups: JobLookups,
         downloaded: DownloadedChapter? = null,
     ): JobView {
         val manga = value.mangaSnapshot
-        val saved = value.libraryId?.let(sources::libraryMembershipById)
+        val saved = lookups.work(value)
         val removed = value.status in COMPLETED && downloaded == null
         return JobView(
             value.id,
@@ -465,7 +456,7 @@ class ManagementService(
             value.mangaTitle,
             value.chapterName,
             value.status.name,
-            pages.count { it.status == PageStatus.COMPLETE.name },
+            completedPages,
             value.sourcePageCount,
             downloaded?.fileCount ?: if (removed) 0 else value.outputFileCount,
             value.errorCode,
@@ -478,17 +469,34 @@ class ManagementService(
             value.revision,
             value.createdAt,
             value.updatedAt,
-            pages,
             mangaUrl = safeLink(manga?.reference?.url),
             chapterUrl = safeLink(value.chapterReference.url),
-            coverUrl = jobCoverUrl(value, saved, stored),
+            coverUrl = jobCoverUrl(value, saved, lookups.covers),
             inLibrary = saved != null,
             libraryId = saved?.libraryId,
             librarySourceId = saved?.canonicalSourceId,
             outputRemoved = removed,
             origin = value.origin.name,
-            nsfw = saved?.let(WorkNsfwBusinessService::effective) ?: (sources.sourceNsfw(value.sourceId) == true),
+            nsfw = lookups.nsfw(value),
         )
+    }
+
+    /**
+     * What the job views of one listing share, read once for all its jobs instead of once per job:
+     * their library works, the `nsfw` of their sources and, for a listing, the stored covers.
+     */
+    private inner class JobLookups(
+        jobs: List<DownloadJob>,
+        val covers: Map<String, StoredCover>? = null,
+    ) {
+        private val works = sources.libraryEntries(jobs.mapNotNull { it.libraryId }.toSet())
+        private val installed = mutableMapOf<String, Boolean?>()
+
+        fun work(job: DownloadJob): LibraryEntry? = job.libraryId?.let(works::get)
+
+        fun nsfw(job: DownloadJob): Boolean =
+            work(job)?.let(WorkNsfwBusinessService::effective)
+                ?: (installed.computeIfAbsent(job.sourceId) { sources.sourceNsfw(it) } == true)
     }
 
     private fun jobCoverUrl(

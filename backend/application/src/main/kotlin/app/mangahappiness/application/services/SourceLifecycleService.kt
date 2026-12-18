@@ -229,16 +229,16 @@ class SourceLifecycleService(
         return requested
     }
 
-    fun cleanupJobs(id: String) = storage.cleanupJobs(operation(id).id)
+    fun cleanupJobs(operation: SourceLifecycleOperation) = storage.cleanupJobs(operation.id)
 
-    fun blockers(id: String): List<DownloadJob> {
-        val operation = operation(id)
+    fun blockers(operation: SourceLifecycleOperation): List<DownloadJob> {
         if (operation.phase.terminal) return emptyList()
-        return queue.jobs().filter { it.sourceId == operation.sourceId && !it.status.terminal }
+        return queue.unfinished().filter { it.sourceId == operation.sourceId }
     }
 
-    fun runtimeBlockers(id: String): List<SourceRevisionUsage> {
-        val operation = operation(id)
+    fun runtimeBlockers(id: String): List<SourceRevisionUsage> = runtimeBlockers(operation(id))
+
+    fun runtimeBlockers(operation: SourceLifecycleOperation): List<SourceRevisionUsage> {
         if (!operation.kind.replacesInstallation || operation.phase != SourceOperationPhase.WAITING_FOR_DOWNLOADS) {
             return emptyList()
         }
@@ -249,10 +249,8 @@ class SourceLifecycleService(
         }
     }
 
-    fun writerBlockers(id: String): List<String> {
-        val operation = operation(id)
-        return if (operation.phase.terminal) emptyList() else writers(operation.sourceId)
-    }
+    fun writerBlockers(operation: SourceLifecycleOperation): List<String> =
+        if (operation.phase.terminal) emptyList() else writers(operation.sourceId)
 
     fun cancel(
         id: String,
@@ -492,7 +490,7 @@ class SourceLifecycleService(
 
     private fun runtimeInstallationWhenEligible(operation: SourceLifecycleOperation): RuntimeSourceInstallation? {
         val activationRequested = operation.phase == SourceOperationPhase.ACTIVATING
-        if (!activationRequested && (blockers(operation.id).isNotEmpty() || writerBlockers(operation.id).isNotEmpty())) {
+        if (!activationRequested && operation(operation.id).let { blockers(it).isNotEmpty() || writerBlockers(it).isNotEmpty() }) {
             save(operation.copy(phase = SourceOperationPhase.WAITING_FOR_DOWNLOADS, errorCode = null))
             return null
         }
@@ -620,7 +618,7 @@ class SourceLifecycleService(
                 if (!failure.retryable && failure.code != "RUNTIME_UNAVAILABLE" && failure.code !in RUNNER_VERSION_CODES) throw failure
             }
         }
-        if (writerBlockers(operation.id).isNotEmpty()) return
+        if (writerBlockers(operation(operation.id)).isNotEmpty()) return
         var cleanupError: String? = null
         for (intent in pending) {
             val job = queue.job(intent.jobId) ?: throw SourceManagementFailure("CLEANUP_JOB_MISSING", operation.id)

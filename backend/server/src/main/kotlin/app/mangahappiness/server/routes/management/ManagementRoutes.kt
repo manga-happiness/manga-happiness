@@ -11,7 +11,6 @@ import app.mangahappiness.application.models.LibraryPage
 import app.mangahappiness.application.models.ManagementSnapshot
 import app.mangahappiness.application.models.MangaView
 import app.mangahappiness.application.models.OutboundProxyFailure
-import app.mangahappiness.application.models.PageView
 import app.mangahappiness.application.models.ReplacedChapterView
 import app.mangahappiness.application.models.SearchView
 import app.mangahappiness.application.models.SessionView
@@ -55,7 +54,6 @@ import app.mangahappiness.server.payloads.DownloadSettingsBody
 import app.mangahappiness.server.payloads.InterventionViewBody
 import app.mangahappiness.server.payloads.JobViewBody
 import app.mangahappiness.server.payloads.ManagementSnapshotBody
-import app.mangahappiness.server.payloads.PageViewBody
 import app.mangahappiness.server.payloads.SessionViewBody
 import app.mangahappiness.server.payloads.encodeManagementSnapshot
 import io.ktor.http.HttpHeaders

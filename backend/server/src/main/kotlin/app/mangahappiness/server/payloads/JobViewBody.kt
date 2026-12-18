@@ -9,7 +9,6 @@ import app.mangahappiness.application.models.JobView
 import app.mangahappiness.application.models.LibraryPage
 import app.mangahappiness.application.models.ManagementSnapshot
 import app.mangahappiness.application.models.MangaView
-import app.mangahappiness.application.models.PageView
 import app.mangahappiness.application.models.ReplacedChapterView
 import app.mangahappiness.application.models.SearchView
 import app.mangahappiness.application.models.SessionView
@@ -74,7 +73,6 @@ data class JobViewBody(
     val revision: Long,
     val createdAt: Long,
     val updatedAt: Long,
-    val pages: List<PageViewBody>,
     val mangaUrl: String?,
     val chapterUrl: String?,
     val coverUrl: String?,
@@ -108,7 +106,6 @@ data class JobViewBody(
                 value.revision,
                 value.createdAt,
                 value.updatedAt,
-                value.pages.map(PageViewBody::of),
                 value.mangaUrl,
                 value.chapterUrl,
                 value.coverUrl,

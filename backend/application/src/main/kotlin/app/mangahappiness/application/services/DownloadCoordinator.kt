@@ -131,8 +131,13 @@ class DownloadCoordinator(
                 }
             }
         }
-        for (job in queue.unfinished().filter { it.status != JobStatus.PAUSED }) {
-            for (page in if (job.sourceId in unavailable) emptyList() else queue.pages(job.id)) {
+        // One read of the queue with every page instead of two per job. Below, a page only moves to the
+        // state of its own work, never to COMPLETE (collectTransfers above did that), so a chapter whose
+        // pages are not all complete here cannot be complete after its turn.
+        val queued = queue.snapshot()
+        for (job in queued.jobs.filter { it.status != JobStatus.PAUSED }) {
+            val pages = queued.pages[job.id].orEmpty()
+            for (page in if (job.sourceId in unavailable) emptyList() else pages) {
                 val operation = page.operationId ?: continue
                 if (operation in transfers || page.nextAttemptAt > now()) continue
                 if (page.status !in setOf(PageStatus.ADMITTED, PageStatus.DOWNLOADING, PageStatus.WAITING_FOR_HUMAN)) continue
@@ -147,6 +152,7 @@ class DownloadCoordinator(
                     pageFailure(page, failure)
                 }
             }
+            if (pages.isEmpty() || pages.any { it.status != PageStatus.COMPLETE }) continue
             val current = queue.job(job.id) ?: continue
             if (current.status == JobStatus.DOWNLOADING &&
                 queue.pages(job.id).let { pages ->

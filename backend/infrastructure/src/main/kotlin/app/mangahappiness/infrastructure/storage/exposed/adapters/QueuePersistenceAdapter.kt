@@ -38,6 +38,7 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.SourceJobCleanup
 import app.mangahappiness.infrastructure.storage.field
 import app.mangahappiness.infrastructure.storage.isText
 import app.mangahappiness.infrastructure.storage.scalar
+import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
@@ -573,9 +574,22 @@ internal class QueuePersistenceAdapter(
 
     override fun snapshot(): QueueSnapshot = db.read { queueSnapshot() }
 
+    /** The unfinished jobs with their pages, read in one query instead of one per job. */
     private fun queueSnapshot(): QueueSnapshot {
         val saved = unfinishedJobs()
-        return QueueSnapshot(saved, saved.associate { it.id to pages(it.id, it.sourceId) }, lastEventId())
+        val sources = saved.associate { it.id to it.sourceId }
+        val rows =
+            PagesTable
+                .join(JobsTable, JoinType.INNER, PagesTable.jobId, JobsTable.externalId)
+                .select(PagesTable.columns)
+                .where { JobsTable.status inList unfinishedStatuses }
+                .orderBy(PagesTable.jobId to SortOrder.ASC, PagesTable.sourceIndex to SortOrder.ASC)
+                .groupBy({ it[PagesTable.jobId] }) { it }
+        return QueueSnapshot(
+            saved,
+            saved.associate { job -> job.id to rows[job.id].orEmpty().map { downloadPage(it, checkNotNull(sources[job.id])) } },
+            lastEventId(),
+        )
     }
 
     override fun saveSession(session: SourceSession) = publicState.saveSession(session)

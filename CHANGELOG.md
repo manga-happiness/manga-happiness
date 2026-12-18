@@ -7,6 +7,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 ### Fixed
 
 - The library no longer cancels and reloads its page, or blanks it, every time a download is queued or finishes. A change made while the page is loading reads it once more afterwards, keeping the works on screen meanwhile.
+- Pages stay responsive while many chapters download at once. The download queue sent to open tabs every second read each job's whole library work, with every chapter, and listed every page of every job; it now reads each work once and sends only the page counts. Listing source operations no longer reads the whole download history for each one.
 - The server no longer keeps a processor core busy while idle once the download history grows. The download queue re-read every finished job twice a second; it now reads only the active queue, and a cancelled or failed download releases its pages once instead of on every pass.
 - Verifications solved by FlareSolverr are accepted when it reaches the site over IPv4 and the server over IPv6, or the opposite. The server retries from the other kind of address and keeps the one that works for that source.
 - Leaving the web reader cancels the chapter's source requests, including a page list that is still loading.
