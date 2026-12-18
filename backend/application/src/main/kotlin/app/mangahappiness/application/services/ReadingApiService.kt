@@ -2,6 +2,7 @@ package app.mangahappiness.application.services
 
 import app.mangahappiness.application.ReadingApiFailure
 import app.mangahappiness.application.models.CoverContent
+import app.mangahappiness.application.models.LibraryCandidate
 import app.mangahappiness.application.models.OutputImage
 import app.mangahappiness.application.models.ReadableChapter
 import app.mangahappiness.application.models.ReaderImageContent
@@ -10,6 +11,7 @@ import app.mangahappiness.application.models.ReadingChapter
 import app.mangahappiness.application.models.ReadingPage
 import app.mangahappiness.application.models.ReadingPages
 import app.mangahappiness.application.models.ReadingWork
+import app.mangahappiness.application.models.ReadingWorkSummary
 import app.mangahappiness.application.models.RealTimeImageSource
 import app.mangahappiness.application.models.ServedImageEncoding
 import app.mangahappiness.application.repositories.LibraryRepository
@@ -74,7 +76,8 @@ class ReadingApiService(
     /**
      * One [page] of [owner]'s works in a stable order, matching [query] when given; with
      * [downloadedOnly], only the works that own a downloaded chapter, decided from the records without
-     * opening outputs, before paginating.
+     * opening outputs, before paginating. Everything comes from database columns: no work's snapshot
+     * is parsed and no file is looked at, covers included.
      */
     fun catalog(
         owner: String,
@@ -87,16 +90,21 @@ class ReadingApiService(
         val text = query?.trim()?.takeIf { it.isNotEmpty() }
         if (text != null && text.length > MAX_QUERY) throw ReadingApiFailure(ReadingApiFailure.INVALID_REQUEST)
         val needle = text?.let(::foldedLibraryTitle)
-        val titled = personal.works(owner).filter { needle == null || foldedLibraryTitle(title(it)).contains(needle) }
-        val downloaded = if (downloadedOnly) chapters.withDownloadedChapters(titled) else null
+        val titled = personal.candidates(owner).filter { needle == null || foldedLibraryTitle(it.title).contains(needle) }
+        val downloaded = if (downloadedOnly) chapters.withDownloadedChapters(titled.map { it.libraryId }) else null
         val matching =
             titled
                 .filter { downloaded == null || it.libraryId in downloaded }
-                .sortedWith(compareBy<LibraryEntry>({ foldedLibraryTitle(title(it)) }, ::title, { it.libraryId }))
+                .sortedWith(compareBy<LibraryCandidate>({ foldedLibraryTitle(it.title) }, { it.title }, { it.libraryId }))
         val from = (page - 1).toLong() * size
         val slice = if (from >= matching.size) emptyList() else matching.subList(from.toInt(), minOf(matching.size, from.toInt() + size))
-        val stored = if (slice.isEmpty()) emptyMap() else covers.covers()
-        return ReadingCatalog(slice.map { ReadingWork(it, stored[it.libraryId]) }, page, size, from + size < matching.size)
+        val stored = if (slice.isEmpty()) emptyMap() else covers.recorded(slice.map { it.libraryId })
+        return ReadingCatalog(
+            slice.map { ReadingWorkSummary(it.libraryId, it.title, it.nsfw, stored[it.libraryId]) },
+            page,
+            size,
+            from + size < matching.size,
+        )
     }
 
     fun work(

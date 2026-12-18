@@ -117,16 +117,16 @@ class ReadableChapters(
         )
 
     /**
-     * The ids of the [entries] that own a downloaded chapter, by the same ownership as [ordered], decided
+     * The [libraryIds] that own a downloaded chapter, by the same ownership as [ordered], decided
      * from the records in one read and without opening any output, as [ordered] lists them.
      */
-    fun withDownloadedChapters(entries: Collection<LibraryEntry>): Set<String> {
-        if (entries.isEmpty()) return emptySet()
+    fun withDownloadedChapters(libraryIds: Collection<String>): Set<String> {
+        if (libraryIds.isEmpty()) return emptySet()
         val works = downloads.downloadedWorks()
         val ownership = Ownership()
         // A link always names a present work: the database refuses to delete a linked one.
         val owners = works.linked + works.unlinked.mapNotNull(ownership::unlinkedOwner)
-        return entries.mapNotNullTo(mutableSetOf()) { entry -> entry.libraryId.takeIf { it in owners } }
+        return libraryIds.filterTo(mutableSetOf()) { it in owners }
     }
 
     private fun downloaded(

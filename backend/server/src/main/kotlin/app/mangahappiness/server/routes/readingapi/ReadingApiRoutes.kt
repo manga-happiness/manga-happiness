@@ -3,6 +3,7 @@ package app.mangahappiness.server.routes.readingapi
 import app.mangahappiness.application.ReadingApiFailure
 import app.mangahappiness.application.models.ReadingChapter
 import app.mangahappiness.application.models.ReadingWork
+import app.mangahappiness.application.models.ReadingWorkSummary
 import app.mangahappiness.domain.services.WorkNsfwBusinessService
 import app.mangahappiness.server.http.CacheControls
 import app.mangahappiness.server.http.blocking
@@ -116,13 +117,13 @@ fun StatusPagesConfig.readingApiErrors() {
     }
 }
 
-private fun summary(work: ReadingWork) =
+private fun summary(work: ReadingWorkSummary) =
     ReadingMangaSummaryView(
         work.libraryId,
-        work.entry.snapshot.details.manga.title,
+        work.title,
         "manga/${work.libraryId}",
-        coverUrl(work),
-        WorkNsfwBusinessService.effective(work.entry),
+        work.cover?.let { "manga/${work.libraryId}/cover?v=${it.version}" },
+        work.nsfw,
     )
 
 private fun coverUrl(work: ReadingWork) = work.cover?.let { "manga/${work.libraryId}/cover?v=${it.version}" }

@@ -66,3 +66,9 @@ INSERT INTO runtime_sessions (id, external_id, source_id, generation, revision, 
 INSERT INTO domain_events (id, event_id, kind, subject_key, payload_json, created_at) VALUES (1, 'ev-1', 'download.finished', 'job-1', '{}', 1);
 INSERT INTO chapter_import_sessions (id, public_id, owner_id, state, created_at, updated_at, expires_at) VALUES
     (1, '00000000-0000-4000-8000-0000000000bb', '00000000-0000-4000-8000-000000000001', 'REVIEW', 1, 1, 9999999999999);
+
+-- The title and cover columns the catalog reads, as every snapshot write fills them.
+UPDATE server_library_entries
+SET
+    title = CASE WHEN json_valid(snapshot_json) THEN COALESCE(json_extract(snapshot_json, '$.manga.title'), '') ELSE '' END,
+    source_cover = CASE WHEN json_valid(snapshot_json) AND json_type(snapshot_json, '$.manga.coverUrl') = 'text' AND trim(json_extract(snapshot_json, '$.manga.coverUrl'), ' ') <> '' THEN 1 ELSE 0 END;

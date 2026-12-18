@@ -13,6 +13,12 @@ interface LibraryCoverStore {
 
     fun covers(libraryIds: Collection<String>): Map<String, StoredCover>
 
+    /**
+     * The covers recorded for [libraryIds], from business storage only: their files are not looked at,
+     * so a search can link them without touching the disk (a missing file answers when it is fetched).
+     */
+    fun recorded(libraryIds: Collection<String>): Map<String, StoredCover>
+
     /** Streams a stored cover; null when its file disappeared. */
     fun open(cover: StoredCover): InputStream?
 

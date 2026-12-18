@@ -7,3 +7,9 @@ INSERT INTO server_categories (category_id, name, name_key, created_at)
 VALUES ('weekly', 'Semanal', 'semanal', 1);
 INSERT INTO server_library_entry_categories (library_id, category_id)
 VALUES ('fixture-a', 'weekly'), ('fixture-c', 'weekly');
+
+-- The title and cover columns the catalog reads, as every snapshot write fills them.
+UPDATE server_library_entries
+SET
+    title = CASE WHEN json_valid(snapshot_json) THEN COALESCE(json_extract(snapshot_json, '$.manga.title'), '') ELSE '' END,
+    source_cover = CASE WHEN json_valid(snapshot_json) AND json_type(snapshot_json, '$.manga.coverUrl') = 'text' AND trim(json_extract(snapshot_json, '$.manga.coverUrl'), ' ') <> '' THEN 1 ELSE 0 END;

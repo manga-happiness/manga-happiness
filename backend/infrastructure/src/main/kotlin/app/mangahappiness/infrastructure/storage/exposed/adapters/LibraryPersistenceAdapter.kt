@@ -50,6 +50,7 @@ import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.core.plus
+import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -169,7 +170,7 @@ internal class LibraryPersistenceAdapter(
                 it[sourceRevision] = snapshot.details.sourceRevision
                 it[ServerLibraryEntriesTable.addedAt] = value.addedAt
                 it[membershipRevision] = value.membershipRevision
-                it[snapshotJson] = CatalogJson.encodeDetails(snapshot.details)
+                it.writeSnapshot(snapshot.details)
                 it[obtainedAt] = snapshot.obtainedAt
                 it[chaptersObtainedAt] = snapshot.chaptersObtainedAt
                 it[checkMode] = "AUTO"
@@ -286,7 +287,7 @@ internal class LibraryPersistenceAdapter(
                     (ServerLibraryEntriesTable.libraryId eq libraryId) and
                         (ServerLibraryEntriesTable.membershipRevision eq membershipRevision)
                 }) {
-                    it[snapshotJson] = CatalogJson.encodeDetails(snapshot.details.titled(current[ServerLibraryEntriesTable.keptTitle]))
+                    it.writeSnapshot(snapshot.details.titled(current[ServerLibraryEntriesTable.keptTitle]))
                     it[obtainedAt] = snapshot.obtainedAt
                     it[chaptersObtainedAt] = snapshot.chaptersObtainedAt
                     it[sourceRevision] = snapshot.details.sourceRevision
@@ -334,7 +335,7 @@ internal class LibraryPersistenceAdapter(
                     it[bindingRevision] = bindingRevision + 1L
                     it[sourceRevision] = targetInstallationRevision
                     it[ServerLibraryEntriesTable.keptTitle] = keptTitle
-                    it[snapshotJson] = CatalogJson.encodeDetails(snapshot.details.titled(keptTitle))
+                    it.writeSnapshot(snapshot.details.titled(keptTitle))
                     it[obtainedAt] = snapshot.obtainedAt
                     it[chaptersObtainedAt] = snapshot.chaptersObtainedAt
                     it[membershipRevision] = membership
@@ -473,6 +474,16 @@ private fun CatalogSnapshot.validatedIdentity(): MangaIdentity {
 /** These details under [title] when a migration kept one, otherwise as the source gave them. */
 private fun MangaDetails.titled(title: String?): MangaDetails = if (title == null) this else copy(manga = manga.copy(title = title))
 
+/** Writes [details] as the stored snapshot with the columns searches read from it, so they never parse it. */
+internal fun UpdateBuilder<*>.writeSnapshot(details: MangaDetails) {
+    this[ServerLibraryEntriesTable.snapshotJson] = CatalogJson.encodeDetails(details)
+    this[ServerLibraryEntriesTable.title] = details.manga.title
+    this[ServerLibraryEntriesTable.sourceCover] = hasSourceCover(details.manga.coverUrl)
+}
+
+/** Whether a work's source cover address names one: the snapshot's `coverUrl`, blank meaning none. */
+internal fun hasSourceCover(coverUrl: String?): Boolean = coverUrl?.trim(' ')?.isNotEmpty() == true
+
 /**
  * The entry of a `server_library_entries` row with its durable chapter list. The snapshot lists
  * the durable chapters that were not superseded, unavailable ones included; without a durable
@@ -540,19 +551,18 @@ internal fun libraryCandidates(where: Op<Boolean>?): List<LibraryCandidate> =
         .select(
             ServerLibraryEntriesTable.libraryId,
             ServerLibraryEntriesTable.sourceId,
-            ServerLibraryEntriesTable.snapshotJson,
+            ServerLibraryEntriesTable.title,
+            ServerLibraryEntriesTable.sourceCover,
             effectiveWorkNsfw,
         ).let { query -> if (where == null) query else query.where { where } }
         .map { row ->
-            val manga = JsonValues.parse(row[ServerLibraryEntriesTable.snapshotJson]).field("manga")
+            // Columns only: a search never parses the works' snapshots.
             val sourceId = row[ServerLibraryEntriesTable.sourceId]
-            val cover = manga.field("coverUrl")
-            val hasCover = sourceId != null && cover != null && cover !is JsonNull && scalar(cover).trim(' ').isNotEmpty()
             LibraryCandidate(
                 row[ServerLibraryEntriesTable.libraryId],
                 sourceId ?: "unknown",
-                scalar(manga.field("title")),
-                hasCover,
+                row[ServerLibraryEntriesTable.title],
+                sourceId != null && row[ServerLibraryEntriesTable.sourceCover],
                 row[effectiveWorkNsfw],
             )
         }

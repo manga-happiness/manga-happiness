@@ -25,6 +25,12 @@ internal object ServerLibraryEntriesTable : Table("server_library_entries") {
     /** The title a migration kept from the previous source, which every later snapshot keeps; `null` uses the source's. */
     val keptTitle = text("kept_title").nullable()
 
+    /** The title the snapshot shows (a kept title included), written with it so searches never parse it. */
+    val title = text("title")
+
+    /** Whether the snapshot's work names a cover at its source, written with the snapshot. */
+    val sourceCover = bool("source_cover")
+
     /** `true` Yes, `false` No, `null` inherits from the installed source. */
     val nsfw = bool("nsfw").nullable()
 

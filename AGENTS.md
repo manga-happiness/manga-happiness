@@ -592,6 +592,10 @@ Library, chapters and reading:
 - Only an explicit library admission creates membership; guard conditional updates
   with the membership or binding revision. Allow at most one installed origin per
   textual source ID; reinstalling requires explicit rebinding and new jobs.
+- Library searches and lists (the reading API catalog, OPDS, the library pages) choose, order and
+  page works from database columns only (`title`, `source_cover`, the NSFW classification) and
+  link covers from their records: they never parse a work's snapshot or look at a file. Every
+  write of a work's snapshot writes those columns in the same statement.
 - Keep discovery results in bounded process memory, never in business storage;
   catalog expiry never affects jobs, history or outputs.
 - Every replacement of a library chapter list goes through one pure domain diff. An

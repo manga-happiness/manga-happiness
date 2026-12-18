@@ -2,6 +2,7 @@ package app.mangahappiness.application.services
 
 import app.mangahappiness.application.ReadingApiFailure
 import app.mangahappiness.application.models.ArchiveImage
+import app.mangahappiness.application.models.LibraryCandidate
 import app.mangahappiness.application.models.OpdsArchive
 import app.mangahappiness.application.models.OpdsChapter
 import app.mangahappiness.application.models.OpdsChapterPage
@@ -68,7 +69,7 @@ class OpdsService(
         val text = query?.trim()?.takeIf { it.isNotEmpty() }
         if (text != null && text.length > MAX_QUERY) throw ReadingApiFailure(ReadingApiFailure.INVALID_REQUEST)
         val needle = text?.let(::foldedLibraryTitle)
-        return works(client, page) { needle == null || foldedLibraryTitle(title(it)).contains(needle) }
+        return works(client, page) { needle == null || foldedLibraryTitle(it.title).contains(needle) }
     }
 
     /** The owner's personal categories, by name. */
@@ -307,21 +308,31 @@ class OpdsService(
         )
     }
 
+    /**
+     * One page of the owner's works that [matches] accepts, in title order. They are chosen, ordered
+     * and paged from database columns only; only the works of the page are read whole, for their
+     * entries, and their covers come from the records without looking at the files.
+     */
     private fun works(
         client: ReadingClient,
         page: Int,
-        matches: (LibraryEntry) -> Boolean,
+        matches: (LibraryCandidate) -> Boolean,
     ): OpdsWorkPage {
         val hide = nsfw.hideNsfwOpds(client.user.id)
         val matching =
             personal
-                .works(client.user.id)
-                .filter { matches(it) && !(hide && WorkNsfwBusinessService.effective(it)) }
-                .sortedWith(compareBy<LibraryEntry>({ foldedLibraryTitle(title(it)) }, ::title, { it.libraryId }))
+                .candidates(client.user.id)
+                .filter { matches(it) && !(hide && it.nsfw) }
+                .sortedWith(compareBy<LibraryCandidate>({ foldedLibraryTitle(it.title) }, { it.title }, { it.libraryId }))
         val from = (page - 1) * PAGE_SIZE
-        val slice = matching.drop(from).take(PAGE_SIZE)
-        val stored = if (slice.isEmpty()) emptyMap() else covers.covers(slice.map { it.libraryId })
-        return OpdsWorkPage(slice.map { ReadingWork(it, stored[it.libraryId]) }, page, from + PAGE_SIZE < matching.size)
+        val slice = matching.drop(from).take(PAGE_SIZE).map { it.libraryId }
+        val entries = library.entriesById(slice)
+        val stored = if (slice.isEmpty()) emptyMap() else covers.recorded(slice)
+        return OpdsWorkPage(
+            slice.mapNotNull { id -> entries[id]?.let { ReadingWork(it, stored[id]) } },
+            page,
+            from + PAGE_SIZE < matching.size,
+        )
     }
 
     private fun chapter(

@@ -221,20 +221,20 @@ class ReadingApiServiceTest {
         val entries = titles.mapIndexed { index, title -> library.add(snapshot("source", "manga-$index", title)) }
 
         val first = service.catalog(owner, null, 1, 2)
-        assertEquals(listOf("Ágape", "Alpha"), first.works.map { it.entry.snapshot.details.manga.title })
+        assertEquals(listOf("Ágape", "Alpha"), first.works.map { it.title })
         assertTrue(first.hasNextPage)
         val second = service.catalog(owner, null, 2, 2)
-        assertEquals(listOf("alpha", "beta"), second.works.map { it.entry.snapshot.details.manga.title })
+        assertEquals(listOf("alpha", "beta"), second.works.map { it.title })
         assertTrue(second.hasNextPage)
         val third = service.catalog(owner, null, 3, 2)
-        assertEquals(listOf("Gamma"), third.works.map { it.entry.snapshot.details.manga.title })
+        assertEquals(listOf("Gamma"), third.works.map { it.title })
         assertFalse(third.hasNextPage)
         assertEquals(emptyList<Any>(), service.catalog(owner, null, 4, 2).works)
         // The same request answers the same order.
         assertEquals(first.works.map { it.libraryId }, service.catalog(owner, null, 1, 2).works.map { it.libraryId })
 
-        assertEquals(listOf("Ágape"), service.catalog(owner, "AGA", 1, 20).works.map { it.entry.snapshot.details.manga.title })
-        assertEquals(listOf("Alpha", "alpha"), service.catalog(owner, " alph ", 1, 20).works.map { it.entry.snapshot.details.manga.title })
+        assertEquals(listOf("Ágape"), service.catalog(owner, "AGA", 1, 20).works.map { it.title })
+        assertEquals(listOf("Alpha", "alpha"), service.catalog(owner, " alph ", 1, 20).works.map { it.title })
         assertEquals(5, service.catalog(owner, "   ", 1, 20).works.size)
         assertEquals(emptyList<Any>(), service.catalog(owner, "nothing", 1, 20).works)
         listOf(0 to 20, 1 to 0, 1 to 101).forEach { (page, size) ->
@@ -287,7 +287,7 @@ class ReadingApiServiceTest {
         val (unlinked, _) = complete("job-e1", "source", "epsilon", "e1")
         unlink(unlinked.id)
 
-        fun titles(catalog: ReadingCatalog) = catalog.works.map { it.entry.snapshot.details.manga.title }
+        fun titles(catalog: ReadingCatalog) = catalog.works.map { it.title }
 
         assertEquals(listOf("Alpha", "Beta", "Delta", "Epsilon", "Gamma"), titles(service.catalog(owner, null, 1, 20)))
         assertEquals(titles(service.catalog(owner, null, 1, 20)), titles(service.catalog(owner, null, 1, 20, downloadedOnly = false)))
@@ -342,8 +342,41 @@ class ReadingApiServiceTest {
         val filtered = ReadingApiService(library, covers, queue, unreadable, fixture.bean(), null)
         assertEquals(
             listOf("Alpha"),
-            filtered.catalog(owner, null, 1, 20, downloadedOnly = true).works.map { it.entry.snapshot.details.manga.title },
+            filtered.catalog(owner, null, 1, 20, downloadedOnly = true).works.map { it.title },
         )
+    }
+
+    @Test
+    fun `the catalog reads only database columns, never the works' snapshots or the cover files`() {
+        open()
+        val entry = library.add(snapshot("source", "alpha", "Alpha", listOf("a1" to "1")))
+        library.add(snapshot("source", "beta", "Beta"))
+        complete("job-a1", "source", "alpha", "a1")
+        assertNotNull(covers.save(entry.libraryId, entry.bindingRevision, "image/png", png(8, 8), null))
+        val personal = fixture.bean<PersonalLibraryStore>()
+        val columnsOnly =
+            object : PersonalLibraryStore by personal {
+                override fun works(owner: String): List<LibraryEntry> = error("parsed every work")
+            }
+        val recordsOnly =
+            object : LibraryCoverStore by covers {
+                override fun cover(libraryId: String) = error("looked at a cover file")
+
+                override fun covers() = error("looked at every cover file")
+
+                override fun covers(libraryIds: Collection<String>) = error("looked at cover files")
+            }
+        val wholeLibrary =
+            object : LibraryRepository by library {
+                override fun library(): List<LibraryEntry> = error("read the whole library")
+
+                override fun entriesById(libraryIds: Collection<String>): Map<String, LibraryEntry> = error("read works whole")
+            }
+        val catalog = ReadingApiService(wholeLibrary, recordsOnly, queue, LocalChapterOutputReader(downloads), columnsOnly, null)
+        val found = catalog.catalog(owner, "alp", 1, 20, downloadedOnly = true).works.single()
+        assertEquals("Alpha", found.title)
+        assertNotNull(found.cover)
+        assertEquals(listOf("Alpha", "Beta"), catalog.catalog(owner, null, 1, 20).works.map { it.title })
     }
 
     @Test
@@ -472,7 +505,7 @@ class ReadingApiServiceTest {
         complete("job-b1", "b", "n", "d1")
         assertEquals(setOf("c1", "d1"), chapterIds(entry))
         assertEquals(before, service.chapters(owner, entry.libraryId).first { it.name.endsWith("c1") }.id)
-        assertEquals(listOf("Work B"), service.catalog(owner, "work", 1, 20).works.map { it.entry.snapshot.details.manga.title })
+        assertEquals(listOf("Work B"), service.catalog(owner, "work", 1, 20).works.map { it.title })
 
         // Downloads without a library link: by the current binding and by the alias of the original work.
         val (unlinked, _) = complete("job-b2", "b", "n", "d2")
@@ -488,7 +521,7 @@ class ReadingApiServiceTest {
         // The downloaded filter follows the same ownership: the rival owns only an unlinked download.
         assertEquals(
             listOf("Rival", "Work B"),
-            service.catalog(owner, null, 1, 20, downloadedOnly = true).works.map { it.entry.snapshot.details.manga.title },
+            service.catalog(owner, null, 1, 20, downloadedOnly = true).works.map { it.title },
         )
         val (ambiguous, _) = complete("job-a3", "a", "m", "c3")
         unlink(ambiguous.id)

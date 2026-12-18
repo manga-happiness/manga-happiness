@@ -18,6 +18,7 @@ import app.mangahappiness.infrastructure.security.SecretCipher
 import app.mangahappiness.infrastructure.storage.CatalogJson
 import app.mangahappiness.infrastructure.storage.exposed.BusinessTables
 import app.mangahappiness.infrastructure.storage.exposed.SchemaMappingValidator
+import app.mangahappiness.infrastructure.storage.exposed.adapters.hasSourceCover
 import org.flywaydb.core.Flyway
 import org.flywaydb.core.api.FlywayException
 import org.flywaydb.core.api.MigrationVersion
@@ -562,8 +563,10 @@ internal class SqliteRestoreDatabase(
         connection
             .prepareStatement(
                 // A title a migration kept stays the work's title with its new source.
+                // The title and cover columns searches read follow the snapshot.
                 "UPDATE server_library_entries SET source_id = ?, manga_id = ?, " +
                     "snapshot_json = CASE WHEN kept_title IS NULL THEN ? ELSE json_set(?, '$.manga.title', kept_title) END, " +
+                    "title = COALESCE(kept_title, ?), source_cover = ?, " +
                     "binding_revision = binding_revision + 1, " +
                     "source_revision = NULL, chapters_obtained_at = ? WHERE library_id = ?",
             ).use {
@@ -572,8 +575,10 @@ internal class SqliteRestoreDatabase(
                 val snapshot = CatalogJson.encodeDetails(details)
                 it.setString(3, snapshot)
                 it.setString(4, snapshot)
-                it.setLong(5, now())
-                it.setString(6, libraryId)
+                it.setString(5, details.manga.title)
+                it.setInt(6, if (hasSourceCover(details.manga.coverUrl)) 1 else 0)
+                it.setLong(7, now())
+                it.setString(8, libraryId)
                 it.executeUpdate()
             }
         connection.prepareStatement("DELETE FROM server_library_chapters WHERE library_id = ?").use {

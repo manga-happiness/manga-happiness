@@ -41,6 +41,9 @@ internal class FileLibraryCoverStore(
     override fun covers(libraryIds: Collection<String>): Map<String, StoredCover> =
         metadata.findAll(libraryIds).filter(::present).associateBy { it.libraryId }
 
+    override fun recorded(libraryIds: Collection<String>): Map<String, StoredCover> =
+        metadata.findAll(libraryIds).associateBy { it.libraryId }
+
     override fun open(cover: StoredCover): InputStream? =
         try {
             Files.newInputStream(file(cover))
