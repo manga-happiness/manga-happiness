@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # The pinned gitleaks build, verified by its published SHA-256; findings are redacted in the log.
       - name: Secret scan
         env:
@@ -73,7 +73,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: setup
         uses: ./.github/actions/setup-project
         with:
@@ -118,14 +118,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: setup
         uses: ./.github/actions/setup-project
         with:
           chromium: 'true'
           # The real-libvips tests on Linux.
           libvips: 'true'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 25.0.2+10.0.LTS
@@ -146,7 +146,7 @@ jobs:
         run: git diff --exit-code
       # The build task already assembles :backend:server:executable. Reuse it in the UI jobs.
       - name: Keep the executable backend for the UI scripts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ui-backend
           path: backend/server/build/executable/
@@ -155,7 +155,7 @@ jobs:
       # The Gradle console names only the failing assertion; the reports hold its full message.
       - name: Keep backend test reports of a failed run
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: backend-test-reports-${{ runner.os }}
           path: |
@@ -181,12 +181,12 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: setup
         uses: ./.github/actions/setup-project
         with:
           chromium: 'true'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 25.0.2+10.0.LTS
@@ -198,7 +198,7 @@ jobs:
         run: .\gradlew.bat --no-daemon test
       - name: Keep backend test reports of a failed run
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: backend-test-reports-${{ runner.os }}
           path: |
@@ -224,7 +224,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: setup
         uses: ./.github/actions/setup-project
       - name: TypeScript package builds
@@ -232,7 +232,7 @@ jobs:
       - name: Angular production build
         run: npm run build --workspace @manga-happiness/frontend
       - name: Keep the builds for the UI scripts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ui-build
           path: |
@@ -266,23 +266,23 @@ jobs:
             script: test:api-keys
             timeout: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: setup
         uses: ./.github/actions/setup-project
         with:
           chromium: 'true'
           # The UI tests start the backend jar, which refuses to start without libvips.
           libvips: 'true'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 25.0.2+10.0.LTS
       - name: Download the frontend and TypeScript builds
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: ui-build
       - name: Download the executable backend
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: ui-backend
           path: backend/server/build/executable/

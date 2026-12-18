@@ -39,10 +39,12 @@ outputs:
 runs:
   using: composite
   steps:
-    # No `cache: npm`: setup-node saves its cache only when the job succeeds.
-    - uses: actions/setup-node@v4
+    # No `cache: npm`, and no automatic cache from `packageManager`: setup-node saves its cache only
+    # when the job succeeds, so the steps below restore and save the npm cache themselves.
+    - uses: actions/setup-node@v6
       with:
         node-version: 26.13.0
+        package-manager-cache: false
     - name: Pin npm
       shell: bash
       run: npm install --global npm@12.2.2
