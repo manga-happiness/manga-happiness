@@ -119,6 +119,15 @@ class SqliteSourceRepositoryTest {
         assertEquals(installation, reopened.installation(installation.sourceId))
         assertEquals(operation, reopened.operation(operation.id))
         assertEquals(operation.id, reopened.barrier(operation.sourceId)!!.operationId)
+        assertEquals(listOf(reopened.barrier(operation.sourceId)), reopened.barriers())
+        // The offers of the installed sources only, from every repository, without the rest of the catalog.
+        assertEquals(reopened.offers(), reopened.offersOf(listOf(installation.sourceId, installation.sourceId)))
+        assertTrue(reopened.offersOf(listOf("not-offered")).isEmpty())
+        assertTrue(reopened.offersOf(emptyList()).isEmpty())
+        assertEquals(
+            reopened.installations() to reopened.barriers(),
+            reopened.read { reopened.installations() to reopened.barriers() },
+        )
         assertEquals(
             source().reference,
             reopened

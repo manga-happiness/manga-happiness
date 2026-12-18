@@ -9,6 +9,7 @@ import app.mangahappiness.domain.models.source.lifecycle.PackageEffectState
 import app.mangahappiness.domain.models.source.lifecycle.PackageEffectStep
 import app.mangahappiness.domain.models.source.lifecycle.RuntimePackageEffect
 import app.mangahappiness.domain.models.source.lifecycle.RuntimeSourceInstallation
+import app.mangahappiness.domain.models.source.lifecycle.SourceInstallation
 import app.mangahappiness.domain.models.source.lifecycle.SourceRevisionUsage
 import app.mangahappiness.domain.services.SourceLifecycleBusinessService
 import app.mangahappiness.infrastructure.distribution.FileSourcePackageStore
@@ -48,10 +49,12 @@ class RuntimeSourcePackageAdapter(
     private val activated = ConcurrentHashMap<String, RuntimeSourceInstallation>()
     private val removed = ConcurrentHashMap<String, String>()
 
-    override fun installedSources(): List<RuntimeSourceInstallation> =
+    override fun installedSources(): List<RuntimeSourceInstallation> = installedSources(installations.installations())
+
+    override fun installedSources(durable: List<SourceInstallation>): List<RuntimeSourceInstallation> =
         guarded {
             supervisor?.incompatibility()?.let { throw SourceFailure(it) }
-            effective().values.toList()
+            effective(durable).values.toList()
         }
 
     override fun usage(): List<SourceRevisionUsage> =
@@ -232,9 +235,11 @@ class RuntimeSourcePackageAdapter(
         return RunnerRevision(sourceId, revision, installed.hash, installed.packageVersion, manifest(source))
     }
 
-    /** Effective revisions: the activated override, else the durable `READY` installation; removed ones excluded. */
-    private fun effective(): Map<String, RuntimeSourceInstallation> {
-        val durable = installations.installations()
+    /**
+     * Effective revisions over [durable] (by default read now): the activated override, else the durable
+     * `READY` installation; removed ones excluded.
+     */
+    private fun effective(durable: List<SourceInstallation> = installations.installations()): Map<String, RuntimeSourceInstallation> {
         val result = linkedMapOf<String, RuntimeSourceInstallation>()
         for (installed in durable) {
             val override = activated[installed.sourceId]

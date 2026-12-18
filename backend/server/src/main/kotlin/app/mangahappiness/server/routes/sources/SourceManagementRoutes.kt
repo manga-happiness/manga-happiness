@@ -113,8 +113,10 @@ fun Route.sourceManagementRoutes() {
     get("/api/source-installations") {
         val views =
             call.blocking {
-                val available = repositories.offers()
-                lifecycle.installations().map { installed ->
+                val installations = lifecycle.installations()
+                val offered = repositories.offersOf(installations.map { it.sourceId }).groupBy { it.source.descriptor.id }
+                installations.map { installed ->
+                    val available = offered[installed.sourceId].orEmpty()
                     InstallationView(
                         installed.sourceId,
                         installed.source.descriptor.name,

@@ -4,11 +4,15 @@ import app.mangahappiness.domain.models.download.DownloadJob
 import app.mangahappiness.domain.models.source.AvailableSource
 import app.mangahappiness.domain.models.source.lifecycle.RuntimePackageEffect
 import app.mangahappiness.domain.models.source.lifecycle.RuntimeSourceInstallation
+import app.mangahappiness.domain.models.source.lifecycle.SourceInstallation
 import app.mangahappiness.domain.models.source.lifecycle.SourceRevisionUsage
 
 /** Package lifecycle and transfer of confirmed artifacts in the private source runtime. */
 interface SourcePackageRuntime {
     fun installedSources(): List<RuntimeSourceInstallation>
+
+    /** The effective revisions over [durable], the installations the caller has just read, without reading them again. */
+    fun installedSources(durable: List<SourceInstallation>): List<RuntimeSourceInstallation> = installedSources()
 
     fun usage(): List<SourceRevisionUsage>
 

@@ -116,6 +116,12 @@ class SourceRepositoryService(
         return catalog.offers(repositoryId).map { offer -> offer.copy(source = withCompatibility(offer.source, sdk)) }
     }
 
+    /** The offers of [sourceIds] only, as [offers] gives them, without reading the rest of the catalog. */
+    fun offersOf(sourceIds: Collection<String>): List<RepositoryOffer> {
+        val sdk = activeSdk()
+        return catalog.offersOf(sourceIds).map { offer -> offer.copy(source = withCompatibility(offer.source, sdk)) }
+    }
+
     private fun withCompatibility(
         source: AvailableSource,
         sdk: String?,

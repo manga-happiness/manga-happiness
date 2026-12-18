@@ -41,5 +41,8 @@ interface SourceCatalogStore {
 
     fun offers(repositoryId: String? = null): List<RepositoryOffer>
 
+    /** The offers of [sourceIds], from every repository. */
+    fun offersOf(sourceIds: Collection<String>): List<RepositoryOffer>
+
     fun offer(id: String): RepositoryOffer?
 }

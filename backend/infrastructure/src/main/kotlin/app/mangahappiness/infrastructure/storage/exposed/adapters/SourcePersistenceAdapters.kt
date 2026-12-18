@@ -36,6 +36,7 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.notInList
 import org.jetbrains.exposed.v1.core.plus
 import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
@@ -224,6 +225,21 @@ internal class SourceCatalogPersistenceAdapter(
             }
         }
 
+    override fun offersOf(sourceIds: Collection<String>): List<RepositoryOffer> =
+        if (sourceIds.isEmpty()) {
+            emptyList()
+        } else {
+            db.read {
+                sourceIds.distinct().chunked(400).flatMap { chunk ->
+                    SourceOffersTable
+                        .selectAll()
+                        .where { SourceOffersTable.sourceId inList chunk }
+                        .orderBy(SourceOffersTable.repositoryId to SortOrder.ASC, SourceOffersTable.sourceId to SortOrder.ASC)
+                        .map(::repositoryOffer)
+                }
+            }
+        }
+
     override fun offer(id: String): RepositoryOffer? =
         db.read {
             SourceOffersTable
@@ -250,6 +266,8 @@ internal class SourceInstallationPersistenceAdapter(
     private val db: BusinessDatabase,
     private val chapterUpdates: ChapterUpdateEvents? = null,
 ) : SourceInstallationStore {
+    override fun <T> read(block: () -> T): T = db.read(block)
+
     override fun installations(): List<SourceInstallation> =
         db.read {
             SourceInstallationsTable
@@ -499,16 +517,22 @@ internal class SourceInstallationPersistenceAdapter(
             transition(current, operation)
         }
 
-    override fun barrier(sourceId: String): SourceAdmissionBarrier? =
+    override fun barrier(sourceId: String): SourceAdmissionBarrier? = db.read { barrierRow(sourceId)?.let(::admissionBarrier) }
+
+    override fun barriers(): List<SourceAdmissionBarrier> =
         db.read {
-            barrierRow(sourceId)?.let {
-                SourceAdmissionBarrier(
-                    it[SourceAdmissionBarriersTable.sourceId],
-                    it[SourceAdmissionBarriersTable.operationId],
-                    SourceOperationKind.valueOf(it[SourceAdmissionBarriersTable.kind]),
-                )
-            }
+            SourceAdmissionBarriersTable
+                .selectAll()
+                .orderBy(SourceAdmissionBarriersTable.sourceId to SortOrder.ASC)
+                .map(::admissionBarrier)
         }
+
+    private fun admissionBarrier(row: ResultRow) =
+        SourceAdmissionBarrier(
+            row[SourceAdmissionBarriersTable.sourceId],
+            row[SourceAdmissionBarriersTable.operationId],
+            SourceOperationKind.valueOf(row[SourceAdmissionBarriersTable.kind]),
+        )
 
     private fun transition(
         current: SourceLifecycleOperation,

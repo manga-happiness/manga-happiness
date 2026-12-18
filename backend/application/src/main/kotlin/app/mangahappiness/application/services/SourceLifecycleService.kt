@@ -43,11 +43,15 @@ class SourceLifecycleService(
     private val changes: SourceManagementChanges = SourceManagementChanges {},
     private val activeSdk: () -> String? = { null },
 ) {
+    /**
+     * The installed sources with their shown status. The installations and the admission barriers are
+     * read together, once, and the effective revisions are compared with that same read.
+     */
     fun installations(): List<SourceInstallation> {
-        val installations = storage.installations()
+        val (installations, barriers) = storage.read { storage.installations() to storage.barriers().associateBy { it.sourceId } }
         val effective =
             if (installations.any { it.status == InstallationStatus.READY }) {
-                effectiveRevisions()
+                effectiveRevisions(installations)
             } else {
                 null
             }
@@ -55,7 +59,7 @@ class SourceLifecycleService(
         // an incompatible runner instead of an installation that silently keeps waiting.
         val incompatible = (effective?.exceptionOrNull() as? SourceFailure)?.code?.takeIf { it in RUNNER_VERSION_CODES }
         return installations.map { installed ->
-            if (storage.barrier(installed.sourceId)?.kind == SourceOperationKind.UNINSTALL) {
+            if (barriers[installed.sourceId]?.kind == SourceOperationKind.UNINSTALL) {
                 installed.copy(status = InstallationStatus.RECONCILING, errorCode = null)
             } else if (installed.status == InstallationStatus.READY &&
                 !matches(effective?.getOrNull()?.get(installed.sourceId), installed.revision, installed.source.hash)
@@ -271,7 +275,8 @@ class SourceLifecycleService(
         val bySource = operations.associateBy { it.sourceId }
         val installed = storage.installations()
         for (operation in operations.filter { it.kind == SourceOperationKind.INSTALL }) advance(operation)
-        val effective = if (installed.isEmpty()) Result.success(emptyMap()) else effectiveRevisions()
+        // Read again after the install advances above, which may have activated new revisions.
+        val effective = if (installed.isEmpty()) Result.success(emptyMap()) else effectiveRevisions(storage.installations())
         for (installation in installed) {
             reconcileInstallation(installation, bySource[installation.sourceId], effective)
         }
@@ -293,9 +298,10 @@ class SourceLifecycleService(
         }
     }
 
-    private fun effectiveRevisions(): Result<Map<String, RuntimeSourceInstallation>> =
+    /** The effective revisions over [installations], read by the caller just before. */
+    private fun effectiveRevisions(installations: List<SourceInstallation>): Result<Map<String, RuntimeSourceInstallation>> =
         try {
-            Result.success(runtime.installedSources().associateBy { it.descriptor.id })
+            Result.success(runtime.installedSources(installations).associateBy { it.descriptor.id })
         } catch (failure: SourceFailure) {
             Result.failure(failure)
         }
