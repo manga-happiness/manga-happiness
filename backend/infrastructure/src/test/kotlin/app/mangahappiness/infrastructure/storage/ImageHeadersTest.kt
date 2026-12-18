@@ -193,6 +193,33 @@ class ImageHeadersTest {
     }
 
     @Test
+    fun `a stream is read past its first bytes only when they hold no header`() {
+        fun counted(bytes: ByteArray): Pair<Pair<Int, Int>?, Int> {
+            val input = ByteArrayInputStream(bytes)
+            val found = ImageHeaders.dimensions(input)
+            return found to bytes.size - input.available()
+        }
+        // A page whose header comes first is read no further than its first 16 KiB.
+        val png = TestImages.png(30, 40) + ByteArray(200_000)
+        assertEquals((30 to 40) to 16 * 1024, counted(png))
+        // A frame header behind a large application segment is still found, reading up to the limit.
+        val padding = ByteArray(0xfffd)
+        val frame = bytes(0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x03, 0x00, 0x05, 0x01, 0x01, 0x11, 0x00).toList()
+        val jpeg =
+            (
+                bytes(
+                    0xff,
+                    0xd8,
+                    0xff,
+                    0xe1,
+                    0xff,
+                    0xff,
+                ).toList() + padding.toList() + frame + ByteArray(300_000).toList()
+            ).toByteArray()
+        assertEquals((5 to 3) to ImageHeaders.HEADER_LIMIT, counted(jpeg))
+    }
+
+    @Test
     fun `an unreadable stream or unknown bytes have no dimensions`() {
         val failing =
             object : InputStream() {

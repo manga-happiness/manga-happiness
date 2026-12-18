@@ -11,11 +11,18 @@ import java.io.InputStream
  */
 internal object ImageHeaders {
     const val HEADER_LIMIT = 256 * 1024
+    private const val FIRST_READ = 16 * 1024
 
-    /** Dimensions of the image [input] starts with, reading at most [HEADER_LIMIT] bytes; null when unreadable. */
+    /**
+     * Dimensions of the image [input] starts with, reading at most [HEADER_LIMIT] bytes; null when
+     * unreadable. Headers almost always sit in the first [FIRST_READ] bytes, so those are read first
+     * and the rest only when they hold no header: every parser takes the first header it meets and
+     * finds none in a cut one, so the answer is the one a single read of [HEADER_LIMIT] gives.
+     */
     fun dimensions(input: InputStream): Pair<Int, Int>? =
         try {
-            dimensions(input.readNBytes(HEADER_LIMIT))
+            val head = input.readNBytes(FIRST_READ)
+            dimensions(head) ?: if (head.size < FIRST_READ) null else dimensions(head + input.readNBytes(HEADER_LIMIT - head.size))
         } catch (_: IOException) {
             null
         }
