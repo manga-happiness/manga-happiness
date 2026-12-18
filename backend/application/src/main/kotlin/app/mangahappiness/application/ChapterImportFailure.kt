@@ -1,13 +1,18 @@
 package app.mangahappiness.application
 
-/** Typed chapter import failures; [limit] is the published limit an upload exceeded, when one did. */
+/**
+ * Typed chapter import failures; [limit] is the published limit an upload exceeded, when one did.
+ * A refusal by the space every pending import shares also carries the bytes the caller's drafts take
+ * ([draftBytes]) and the bytes everything else pending takes ([otherBytes]).
+ */
 class ChapterImportFailure(
     val code: String,
     val limit: Long? = null,
+    val draftBytes: Long? = null,
+    val otherBytes: Long? = null,
 ) : RuntimeException("Chapter import: $code") {
     companion object {
         const val SESSION_NOT_FOUND = "IMPORT_SESSION_NOT_FOUND"
-        const val SESSION_ACTIVE = "IMPORT_SESSION_ACTIVE"
         const val INVALID_STATE = "IMPORT_INVALID_STATE"
         const val INVALID_PATH = "IMPORT_INVALID_PATH"
         const val NAME_TOO_LONG = "IMPORT_NAME_TOO_LONG"
@@ -27,5 +32,8 @@ class ChapterImportFailure(
         const val NOT_CONFIRMABLE = "IMPORT_NOT_CONFIRMABLE"
         const val STORAGE_UNAVAILABLE = "IMPORT_STORAGE_UNAVAILABLE"
         const val INVALID_SETTINGS = "INVALID_IMPORT_SETTINGS"
+        const val PENDING_SPACE_FULL = "IMPORT_PENDING_SPACE_FULL"
+        const val QUEUE_CHANGED = "IMPORT_QUEUE_CHANGED"
+        const val INVALID_PAGE = "IMPORT_INVALID_PAGE"
     }
 }

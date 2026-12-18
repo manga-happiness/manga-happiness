@@ -1,9 +1,21 @@
 @let current = progress();
 <section class="panel" aria-live="polite">
+  @let status = session();
   <p class="m-0 flex items-center gap-2" role="status">
-    <svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg>
-    {{ 'imports.applying' | translate }}
+    @if (status?.state === 'APPLYING') {
+      <svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg>
+    }
+    @if (status) {
+      @if (status.state === 'QUEUED' && status.queuePlace) {
+        {{ 'imports.queuedAt' | translate: { position: (status.queuePlace | uiNumber) } }}
+      } @else {
+        {{ state(status.state, status.running ?? false) | translate }}
+      }
+    }
   </p>
+  @if (status?.ownerName; as owner) {
+    <p class="muted mt-1 mb-0 text-sm">{{ 'imports.owner' | translate: { owner } }}</p>
+  }
   @if (currentWork(); as title) {
     <p class="muted mt-2 mb-0 text-sm break-words" data-import-progress="current">
       {{ 'imports.progress.current' | translate: { title } }}
@@ -47,4 +59,30 @@
       "
     />
   </div>
+  @if (current.perWork.length > 1 || (current.perWork.length === 1 && current.perWork[0]?.libraryId)) {
+    <h3 class="mt-4 mb-2 text-sm" id="import-progress-per-work">{{ 'imports.progress.perWork' | translate }}</h3>
+    <ul class="per-work" aria-labelledby="import-progress-per-work" data-import-progress="per-work">
+      @for (work of current.perWork; track work.libraryId ?? $index; let index = $index) {
+        <li class="mt-2">
+          <div class="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+            <span class="break-words" [id]="'import-progress-work-' + index">{{
+              title(work.libraryId) || ('imports.progress.noWork' | translate)
+            }}</span>
+            <span class="muted">
+              {{ 'imports.progress.chaptersText' | translate: { done: (work.done | uiNumber), total: (work.total | uiNumber) } }}
+            </span>
+          </div>
+          <p-progressbar
+            class="import-progress mt-1"
+            [value]="percent(work)"
+            [showValue]="false"
+            [attr.aria-labelledby]="'import-progress-work-' + index"
+            [attr.aria-valuetext]="
+              'imports.progress.chaptersText' | translate: { done: (work.done | uiNumber), total: (work.total | uiNumber) }
+            "
+          />
+        </li>
+      }
+    </ul>
+  }
 </section>

@@ -8,6 +8,7 @@ import app.mangahappiness.application.stores.ChapterImportStore
 import app.mangahappiness.infrastructure.storage.LocalChapterImportFiles
 import app.mangahappiness.infrastructure.storage.LocalChapterOutputAdoption
 import app.mangahappiness.server.composition.ServerSettings
+import app.mangahappiness.server.events.ImportEvents
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
 
@@ -20,6 +21,8 @@ class ChapterImportModule(
     sources: SourceModule,
     downloadDirectory: Path,
 ) {
+    /** The revision of the imports the event stream tells curators and administrators. */
+    val changes = ImportEvents()
     val files = registry.add(LocalChapterImportFiles(downloadDirectory.resolve("staging").resolve("imports")))
 
     /** The import pipeline that turns received files into an output, shared with restore. */
@@ -54,6 +57,13 @@ class ChapterImportModule(
                         ).warn("Chapter import session {} stopped: {}", sessionId, failure.toString())
                 },
                 settings = stores.stored<ChapterImportSettingsStore>(),
+                usernames = { id ->
+                    stores.users
+                        .user(id)
+                        ?.username
+                        ?.value
+                },
+                changed = changes::changed,
             ).also { it.recover() },
         )
 }

@@ -31,6 +31,7 @@ fun Route.chapterImportSettingsRoutes() {
                         request.maxFileBytes ?: throw ChapterImportFailure(ChapterImportFailure.INVALID_SETTINGS),
                         request.maxSessionBytes ?: throw ChapterImportFailure(ChapterImportFailure.INVALID_SETTINGS),
                         request.maxFiles ?: throw ChapterImportFailure(ChapterImportFailure.INVALID_SETTINGS),
+                        request.maxPendingBytes,
                     )
                 }
             call.respondFresh(ImportSettingsView.of(saved))

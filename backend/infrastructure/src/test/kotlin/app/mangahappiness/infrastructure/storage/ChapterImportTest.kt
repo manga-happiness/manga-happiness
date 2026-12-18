@@ -732,21 +732,20 @@ class ChapterImportTest {
     }
 
     @Test
-    fun `sessions resume after a restart, stay isolated, are discarded and expire with their files`() {
+    fun `drafts resume after a restart, stay isolated, are discarded and expire with their files`() {
         work
         val owner = fixture.user("curator")
         val other = fixture.user("admin", app.mangahappiness.domain.models.user.UserRole.ADMIN)
         val first = fixture.service()
         val view = reviewed(first, owner, "Cap. 45.cbz" to zip(listOf("1.png" to png(20, 20))))
         first.assign(owner, view.session.id, view.items.map { it.id }, work.libraryId)
-        assertEquals(
-            ChapterImportFailure.SESSION_ACTIVE,
-            assertThrows<ChapterImportFailure> { first.start(owner) }.code,
-        )
+        // Another draft can start next to the one in review.
+        val second = first.start(owner).session.id
+        assertEquals(listOf(second, view.session.id), first.drafts(owner).drafts.map { it.session.id })
 
         // A new service over the same volume (a restart) opens the review with the choices made.
         val restarted = fixture.service()
-        val resumed = checkNotNull(restarted.current(owner))
+        val resumed = restarted.session(owner, view.session.id)
         assertEquals(ImportSessionState.REVIEW, resumed.session.state)
         assertEquals(
             "c45",
@@ -756,8 +755,8 @@ class ChapterImportTest {
                 ?.chapterId,
         )
 
-        // Another user neither sees nor reaches it, and discarding their own session leaves it alone.
-        assertNull(restarted.current(other))
+        // Another user neither sees nor reaches it, and discarding their own draft leaves it alone.
+        assertTrue(restarted.drafts(other).drafts.isEmpty())
         assertEquals(
             ChapterImportFailure.SESSION_NOT_FOUND,
             assertThrows<ChapterImportFailure> { restarted.session(other, view.session.id) }.code,
@@ -770,15 +769,15 @@ class ChapterImportTest {
         assertEquals(listOf("upload/Cap. 45.cbz"), uploads.resolve(view.session.id).tree())
         assertEquals(0, fixture.repository.jobs().size)
 
-        // Without activity past the expiry the session and its files go; stray folders go too.
+        // Without activity past the expiry the drafts and their files go; stray folders go too.
         val stray = Files.createDirectories(uploads.resolve("00000000-0000-0000-0000-000000000000/upload"))
         Files.write(stray.resolve("x.cbz"), byteArrayOf(1))
         fixture.clock += fixture.limits.expiryMillis - 1
         assertEquals(0, restarted.expire())
         assertFalse(Files.exists(stray))
         fixture.clock += 2
-        assertEquals(1, restarted.expire())
-        assertNull(restarted.current(owner))
+        assertEquals(2, restarted.expire())
+        assertTrue(restarted.drafts(owner).drafts.isEmpty())
         assertFalse(Files.exists(uploads.resolve(view.session.id)))
     }
 

@@ -1,0 +1,311 @@
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">{{ 'imports.eyebrow' | translate }}</p>
+    <h1>{{ 'imports.pageTitle' | translate }}</h1>
+    <p>{{ 'imports.list.description' | translate }}</p>
+  </div>
+  <a class="button primary inline-flex items-center gap-2" routerLink="/import/chapters/new">
+    <svg lucidePlus class="size-4" aria-hidden="true"></svg>{{ 'imports.startAnother' | translate }}
+  </a>
+</div>
+@if (list.error(); as error) {
+  <div class="notice error" role="alert">{{ error.key | translate: error.params }}</div>
+}
+@if (list.notice(); as notice) {
+  <div class="notice" role="status">{{ notice | translate }}</div>
+}
+@if (!list.loaded()) {
+  <p class="muted flex items-center gap-2" role="status">
+    <svg lucideLoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true"></svg>
+    {{ 'imports.loading' | translate }}
+  </p>
+} @else {
+  <p-tabs [value]="tab()" (valueChange)="chooseTab($event)">
+    <p-tablist>
+      @for (entry of tabs; track entry) {
+        <p-tab [value]="entry" [attr.data-import-tab]="entry">
+          {{ 'imports.list.tabs.' + entry | translate: { count: (tabCounts()[entry] | uiNumber) } }}
+        </p-tab>
+      }
+    </p-tablist>
+    <p-tabpanels>
+      <p-tabpanel value="queue">
+        <div class="toolbar mb-3 flex flex-wrap gap-2">
+          <p-button
+            severity="secondary"
+            [outlined]="true"
+            [label]="'imports.list.pauseAll' | translate"
+            [disabled]="!list.canPauseAll() || list.busy()"
+            (onClick)="list.changeAll('pause')"
+          />
+          <p-button
+            severity="secondary"
+            [outlined]="true"
+            [label]="'imports.list.resumeAll' | translate"
+            [disabled]="!list.canResumeAll() || list.busy()"
+            (onClick)="list.changeAll('resume')"
+          />
+          <p-button
+            severity="danger"
+            [outlined]="true"
+            [label]="'imports.list.cancelAll' | translate"
+            [disabled]="!list.canCancelAll() || list.busy()"
+            (onClick)="cancelAll()"
+          />
+        </div>
+        @if (list.queue().length) {
+          <ol
+            class="batches"
+            cdkDropList
+            [cdkDropListData]="list.queue()"
+            [cdkDropListDisabled]="list.busy()"
+            [attr.aria-label]="'imports.list.queueLabel' | translate"
+            (cdkDropListDropped)="drop($event)"
+          >
+            @for (batch of list.queue(); track batch.id; let index = $index) {
+              <li
+                class="batch panel"
+                cdkDrag
+                [cdkDragDisabled]="batch.running || list.busy()"
+                [class.highlighted]="batch.id === highlight()"
+                [class.running]="batch.running"
+                [attr.data-import-batch]="batch.id"
+              >
+                <div class="flex flex-wrap items-center gap-3">
+                  @if (!batch.running) {
+                    <span cdkDragHandle class="handle cursor-grab select-none" aria-hidden="true">
+                      <svg lucideGripVertical class="size-4"></svg>
+                    </span>
+                  }
+                  <span class="position" [attr.aria-label]="'imports.list.positionLabel' | translate: { position: index + 1 }">
+                    {{ index + 1 | uiNumber }}
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <a class="title" [routerLink]="['/import/chapters', batch.id]">
+                      {{ label(batch) || ('imports.list.noWorks' | translate: { count: (batch.items | uiNumber) }) }}
+                    </a>
+                    <span class="muted block text-sm">
+                      {{ state(batch.state, batch.running) | translate }}
+                      · {{ 'imports.list.progress' | translate: { done: (batch.handled | uiNumber), total: (batch.marked | uiNumber) } }}
+                      @if (batch.ownerName; as owner) {
+                        · {{ 'imports.owner' | translate: { owner } }}
+                      }
+                    </span>
+                  </div>
+                  <div class="actions flex flex-wrap items-center gap-1">
+                    @if (!batch.running) {
+                      <p-button
+                        severity="secondary"
+                        [text]="true"
+                        [ariaLabel]="'imports.list.moveUp' | translate: { position: index + 1 }"
+                        [pTooltip]="'imports.list.moveUpTooltip' | translate"
+                        [disabled]="!canMoveUp(index) || list.busy()"
+                        (onClick)="step(index, -1)"
+                      >
+                        <svg lucideArrowUp class="size-4" aria-hidden="true"></svg>
+                      </p-button>
+                      <p-button
+                        severity="secondary"
+                        [text]="true"
+                        [ariaLabel]="'imports.list.moveDown' | translate: { position: index + 1 }"
+                        [pTooltip]="'imports.list.moveDownTooltip' | translate"
+                        [disabled]="!canMoveDown(index) || list.busy()"
+                        (onClick)="step(index, 1)"
+                      >
+                        <svg lucideArrowDown class="size-4" aria-hidden="true"></svg>
+                      </p-button>
+                    }
+                    @if (batch.state === 'PAUSED') {
+                      <p-button
+                        severity="secondary"
+                        [text]="true"
+                        [ariaLabel]="'imports.list.resume' | translate"
+                        [pTooltip]="'imports.list.resume' | translate"
+                        [disabled]="list.busy()"
+                        (onClick)="list.resume(batch.id)"
+                      >
+                        <svg lucidePlay class="size-4" aria-hidden="true"></svg>
+                      </p-button>
+                    } @else if (batch.state === 'QUEUED' || batch.state === 'APPLYING') {
+                      <p-button
+                        severity="secondary"
+                        [text]="true"
+                        [ariaLabel]="'imports.list.pause' | translate"
+                        [pTooltip]="'imports.list.pause' | translate"
+                        [disabled]="list.busy()"
+                        (onClick)="list.pause(batch.id)"
+                      >
+                        <svg lucidePause class="size-4" aria-hidden="true"></svg>
+                      </p-button>
+                    }
+                    <p-button
+                      severity="danger"
+                      [text]="true"
+                      [ariaLabel]="'imports.list.cancel' | translate"
+                      [pTooltip]="'imports.list.cancel' | translate"
+                      [disabled]="list.busy() || batch.state === 'CANCELLED'"
+                      (onClick)="cancel(batch)"
+                    >
+                      <svg lucideX class="size-4" aria-hidden="true"></svg>
+                    </p-button>
+                  </div>
+                </div>
+              </li>
+            }
+          </ol>
+        } @else {
+          <p class="muted flex items-center gap-2">
+            <svg lucideInbox class="size-4" aria-hidden="true"></svg>{{ 'imports.list.queueEmpty' | translate }}
+          </p>
+        }
+      </p-tabpanel>
+
+      <p-tabpanel value="history">
+        <div class="toolbar mb-3 flex flex-wrap gap-2">
+          <p-button
+            severity="danger"
+            [outlined]="true"
+            [label]="'imports.list.clearHistory' | translate"
+            [disabled]="!historyTotal() || list.busy()"
+            (onClick)="clearHistory()"
+          />
+        </div>
+        @if (list.history()?.batches?.length) {
+          <ul class="batches" [attr.aria-label]="'imports.list.historyLabel' | translate">
+            @for (batch of list.history()?.batches ?? []; track batch.id) {
+              <li class="batch panel" [attr.data-import-batch]="batch.id">
+                <div class="flex flex-wrap items-center gap-3">
+                  <div class="min-w-0 flex-1">
+                    <a class="title" [routerLink]="['/import/chapters', batch.id]">
+                      {{ label(batch) || ('imports.list.noWorks' | translate: { count: (batch.items | uiNumber) }) }}
+                    </a>
+                    <span class="muted block text-sm">
+                      {{ state(batch.state) | translate }}
+                      @if (batch.finishedAt) {
+                        · {{ batch.finishedAt | uiDate: 'dateTime' }}
+                      }
+                      @if (batch.ownerName; as owner) {
+                        · {{ 'imports.owner' | translate: { owner } }}
+                      }
+                    </span>
+                    @let counts = outcomes(batch);
+                    <span class="block text-sm">
+                      @for (entry of counts; track entry.outcome; let last = $last) {
+                        {{ outcome(entry.outcome) | translate }}: {{ entry.count | uiNumber }}{{ last ? '' : ' · ' }}
+                      }
+                    </span>
+                    @for (entry of counts; track entry.outcome) {
+                      @for (cause of entry.reasons; track cause.code) {
+                        <span class="reason block text-sm" [attr.data-import-reason]="cause.code">
+                          {{
+                            'imports.list.reason'
+                              | translate
+                                : {
+                                    outcome: (outcome(entry.outcome) | translate),
+                                    count: (cause.count | uiNumber),
+                                    reason: (reason(cause.code) | translate),
+                                  }
+                          }}
+                        </span>
+                      }
+                    }
+                  </div>
+                  @if (batch.retryable) {
+                    <p-button
+                      severity="secondary"
+                      [text]="true"
+                      [ariaLabel]="'imports.list.retry' | translate"
+                      [pTooltip]="'imports.list.retry' | translate"
+                      [disabled]="list.busy()"
+                      (onClick)="list.retry(batch.id)"
+                    >
+                      <svg lucideRotateCcw class="size-4" aria-hidden="true"></svg>
+                    </p-button>
+                  }
+                  <p-button
+                    severity="secondary"
+                    [text]="true"
+                    [ariaLabel]="'imports.list.remove' | translate"
+                    [pTooltip]="'imports.list.remove' | translate"
+                    [disabled]="list.busy()"
+                    (onClick)="list.remove(batch.id)"
+                  >
+                    <svg lucideTrash2 class="size-4" aria-hidden="true"></svg>
+                  </p-button>
+                </div>
+              </li>
+            }
+          </ul>
+          @if (historyTotal() > smallestPage) {
+            <nav class="mt-4" [attr.aria-label]="'imports.list.pagination' | translate">
+              <p-paginator
+                [first]="(list.page() - 1) * list.size()"
+                [rows]="list.size()"
+                [rowsPerPageOptions]="pageSizes"
+                [totalRecords]="historyTotal()"
+                [locale]="language.locale()"
+                (onPageChange)="changePage($event)"
+              />
+            </nav>
+          }
+        } @else {
+          <p class="muted flex items-center gap-2">
+            <svg lucideInbox class="size-4" aria-hidden="true"></svg>{{ 'imports.list.historyEmpty' | translate }}
+          </p>
+        }
+      </p-tabpanel>
+
+      <p-tabpanel value="drafts">
+        @if (list.drafts(); as drafts) {
+          <p class="muted text-sm" data-import-space>
+            {{
+              'imports.list.space'
+                | translate
+                  : {
+                      drafts: (drafts.draftBytes | uiBytes),
+                      pending: (drafts.pendingBytes | uiBytes),
+                      limit: (drafts.maxPendingBytes | uiBytes),
+                    }
+            }}
+          </p>
+          @if (drafts.drafts.length) {
+            <ul class="batches" [attr.aria-label]="'imports.list.draftsLabel' | translate">
+              @for (batch of drafts.drafts; track batch.id) {
+                <li class="batch panel" [attr.data-import-batch]="batch.id">
+                  <div class="flex flex-wrap items-center gap-3">
+                    <div class="min-w-0 flex-1">
+                      <a class="title" [routerLink]="['/import/chapters', batch.id]">
+                        {{ batch.createdAt | uiDate: 'dateTime' }}
+                      </a>
+                      <span class="muted block text-sm">
+                        {{ state(batch.state) | translate }}
+                        ·
+                        {{
+                          'imports.list.draftDetails'
+                            | translate: { items: (batch.items | uiNumber), size: (batch.uploadedBytes | uiBytes) }
+                        }}
+                      </span>
+                    </div>
+                    <a class="button inline-flex" [routerLink]="['/import/chapters', batch.id]">{{ 'imports.list.open' | translate }}</a>
+                    <button
+                      type="button"
+                      class="text-button danger"
+                      [disabled]="list.busy() || batch.state === 'ANALYZING'"
+                      (click)="discard(batch)"
+                    >
+                      {{ 'imports.list.discard' | translate }}
+                    </button>
+                  </div>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="muted flex items-center gap-2">
+              <svg lucideInbox class="size-4" aria-hidden="true"></svg>{{ 'imports.list.draftsEmpty' | translate }}
+            </p>
+          }
+        }
+      </p-tabpanel>
+    </p-tabpanels>
+  </p-tabs>
+}

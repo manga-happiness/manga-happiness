@@ -34,6 +34,15 @@ interface ChapterImportFiles {
         item: StagedImportItem,
     ): ImportInspection
 
+    /**
+     * Deletes every file of the session except those of the items at [paths]: an archive at its path,
+     * or the images directly inside a folder at its path. Used to keep the items that failed.
+     */
+    fun keep(
+        sessionId: String,
+        paths: Set<String>,
+    )
+
     /** Deletes every file of the session; a missing session folder is already discarded. */
     fun discard(sessionId: String)
 

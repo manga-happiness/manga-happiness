@@ -579,6 +579,13 @@ Files and outputs:
   never creates or rewrites jobs. The manifest `chapter` holds no paths, URLs or
   credentials, and manifest `version: 1` stays additive, names its downloaded chapter
   only in `downloadId` (never the job) and must match its downloaded chapter.
+- A chapter import is a private draft of its owner (several at once) until it is confirmed; then
+  it waits in one server queue that every curator and administrator sees and controls (move, pause,
+  resume, cancel), applied one import at a time in queue order by a single dispatcher, with the
+  analysis on its own thread. Pause and cancel take effect between chapters, a cancellation keeps
+  what it imported, the running import stays first, and only idle drafts expire. Finished imports
+  stay in the history until removed, which never touches downloaded chapters. The uploaded files of
+  every pending import, drafts included, share one space limit set in "Configurações do servidor".
 - `ChapterArchiveWriter` is the only CBZ writer, shared by download promotion and
   output rewrites. A container conversion (folder to CBZ or back) changes only the
   downloaded chapter's path (by the `.cbz` suffix, in the same work folder) and

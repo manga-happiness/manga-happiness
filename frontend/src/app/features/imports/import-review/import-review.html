@@ -85,6 +85,16 @@
             · {{ 'imports.number' | translate: { number: item.number } }}
           }
         </span>
+        @for (other of item.elsewhere ?? []; track other.sessionId) {
+          <span class="elsewhere mt-1 flex items-start gap-1 text-sm" data-import-elsewhere>
+            <svg lucideTriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true"></svg>
+            @if (other.ownerName; as owner) {
+              {{ 'imports.elsewhere' | translate: { owner, position: (other.position | uiNumber) } }}
+            } @else {
+              {{ 'imports.elsewhereUnknown' | translate: { position: (other.position | uiNumber) } }}
+            }
+          </span>
+        }
       }
     </ng-template>
 

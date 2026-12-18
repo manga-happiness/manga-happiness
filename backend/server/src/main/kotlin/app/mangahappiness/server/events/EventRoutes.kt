@@ -22,7 +22,8 @@ import kotlinx.serialization.Serializable
 
 /**
  * The application event stream. Each event has a minimum role ([EVENT_ROLES]): library changes
- * reach every user, queue, intervention and source changes only curators and administrators,
+ * reach every user, queue, intervention, source and chapter import changes only curators and
+ * administrators (an import notice carries only the import revision, sent on every (re)connection),
  * backup, log and chapter maintenance notices only administrators. A log notice carries only the
  * buffer revision, at most once per tick however many records arrive; screens fetch the records
  * themselves. A chapter maintenance notice likewise carries only the maintenance revision (the runs
@@ -62,6 +63,8 @@ fun Route.eventRoutes() {
                     var logsRevision = -1L
                     // Likewise for the chapter maintenance, so an open "Manutenção" tab reloads the runs.
                     var maintenanceRevision = -1L
+                    // Likewise for the chapter imports, so an open queue reloads after a reconnection.
+                    var importsRevision = -1L
                     var idleTicks = 0
                     var sessionTicks = 0
                     // The headers go out at once, before the first event, but only once the revisions above are
@@ -127,6 +130,12 @@ fun Route.eventRoutes() {
                                 sent = true
                             }
                         }
+                        val currentImports = components.imports.changes.revision()
+                        if (allowed("imports") && currentImports != importsRevision) {
+                            send(StreamEvent(ApiJson.encodeToString(RevisionEvent.serializer(), RevisionEvent(currentImports)), "imports"))
+                            importsRevision = currentImports
+                            sent = true
+                        }
                         val currentLibrary = components.library.changes.revision()
                         val local =
                             if (observedQueue != current) {
@@ -184,6 +193,7 @@ val EVENT_ROLES =
     mapOf(
         "snapshot" to UserRole.CURATOR,
         "source-management" to UserRole.CURATOR,
+        "imports" to UserRole.CURATOR,
         "library" to UserRole.READER,
         "chapter-status" to UserRole.READER,
         "reading-history" to UserRole.READER,

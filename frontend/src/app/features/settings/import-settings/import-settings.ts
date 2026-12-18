@@ -13,19 +13,34 @@ export interface ImportLimitsForm {
   fileGb: number;
   sessionGb: number;
   files: number;
+  /** The space every pending import (drafts and the queue) shares. */
+  pendingGb: number;
 }
 
 const gigabytes = (bytes: number) => Math.round((bytes / GIB) * 1000) / 1000;
 
 export function toForm(settings: ImportSettings): ImportLimitsForm {
-  return { fileGb: gigabytes(settings.maxFileBytes), sessionGb: gigabytes(settings.maxSessionBytes), files: settings.maxFiles };
+  return {
+    fileGb: gigabytes(settings.maxFileBytes),
+    sessionGb: gigabytes(settings.maxSessionBytes),
+    files: settings.maxFiles,
+    pendingGb: gigabytes(settings.maxPendingBytes),
+  };
 }
 
 export function fromForm(form: ImportLimitsForm): ImportSettings {
-  return { maxFileBytes: Math.round(form.fileGb * GIB), maxSessionBytes: Math.round(form.sessionGb * GIB), maxFiles: form.files };
+  return {
+    maxFileBytes: Math.round(form.fileGb * GIB),
+    maxSessionBytes: Math.round(form.sessionGb * GIB),
+    maxFiles: form.files,
+    maxPendingBytes: Math.round(form.pendingGb * GIB),
+  };
 }
 
-/** Server settings section with the upload limits of the chapter import, per file, per import and in files. */
+/**
+ * Server settings section with the upload limits of the chapter import, per file, per import, in
+ * files and for the space every pending import shares.
+ */
 @Component({
   selector: 'app-import-settings',
   imports: [SettingsSection, FormsModule, TranslatePipe],
@@ -111,6 +126,7 @@ export class ImportSettingsSection {
       ...values,
       maxFileBytes: form.fileGb === displayed.fileGb ? confirmed.maxFileBytes : values.maxFileBytes,
       maxSessionBytes: form.sessionGb === displayed.sessionGb ? confirmed.maxSessionBytes : values.maxSessionBytes,
+      maxPendingBytes: form.pendingGb === displayed.pendingGb ? confirmed.maxPendingBytes : values.maxPendingBytes,
     };
   }
 }

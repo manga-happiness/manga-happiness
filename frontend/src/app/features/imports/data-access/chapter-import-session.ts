@@ -39,15 +39,18 @@ export interface PickedFile {
 
 export type ImportStep = 'upload' | 'analysis' | 'review' | 'confirmation' | 'report';
 
-/** The steps in order, each with its own address under `/import/chapters/`. */
+/** The steps in order; a draft goes through the first three, the queue shows the last two. */
 export const IMPORT_STEPS: readonly ImportStep[] = ['upload', 'analysis', 'review', 'confirmation', 'report'];
 
 const STEP_OF: Record<ImportSessionState, ImportStep> = {
   UPLOADING: 'upload',
   ANALYZING: 'analysis',
   REVIEW: 'review',
+  QUEUED: 'confirmation',
   APPLYING: 'confirmation',
+  PAUSED: 'confirmation',
   DONE: 'report',
+  CANCELLED: 'report',
   DISCARDED: 'upload',
 };
 
@@ -57,13 +60,32 @@ export const stepOf = (session: ImportSession | null): ImportStep => (session ? 
 const PARALLEL_UPLOADS = 3;
 const POLL_MILLIS = 1000;
 
-/** The message of a failed import request, with the published limit an upload exceeded. */
+const GIB = 1024 * 1024 * 1024;
+
+/** Bytes as GiB with one decimal, for the messages of the shared pending space. */
+const gib = (bytes: unknown) => (typeof bytes === 'number' ? Math.round((bytes / GIB) * 10) / 10 : 0);
+
+/**
+ * The message of a failed import request, with the published limit an upload exceeded. A refusal by
+ * the shared pending space also says how much the caller's drafts and everything else take, in GiB.
+ */
 export function importError(error: unknown): ImportMessage {
   if (error instanceof HttpErrorResponse) {
     const body: unknown = error.error;
 
     if (body && typeof body === 'object' && 'code' in body && typeof body.code === 'string' && body.code.startsWith('IMPORT_')) {
       const limit = 'limit' in body && typeof body.limit === 'number' ? body.limit : null;
+
+      if (body.code === 'IMPORT_PENDING_SPACE_FULL') {
+        return {
+          key: `imports.errors.${body.code}`,
+          params: {
+            limit: gib(limit),
+            drafts: gib('draftBytes' in body ? body.draftBytes : 0),
+            others: gib('otherBytes' in body ? body.otherBytes : 0),
+          },
+        };
+      }
 
       return { key: `imports.errors.${body.code}`, params: limit === null ? {} : { limit } };
     }
@@ -73,10 +95,10 @@ export function importError(error: unknown): ImportMessage {
 }
 
 /**
- * The caller's chapter import on the import screen: the durable session (reloaded from the server,
- * so closing the browser resumes it), the files being uploaded with their progress, and the review
- * actions. The screen opens on the upload step: the session is created on the server with the first
- * file, so nothing has to be started by hand. Every response is guarded by an operation token, so a late answer never replaces a newer
+ * One chapter import on the import screen: a new draft or the session the address names (reloaded
+ * from the server, so closing the browser resumes it), the files being uploaded with their progress,
+ * and the review actions. A new import opens on the upload step: the draft is created on the server
+ * with the first file, so nothing has to be started by hand. Every response is guarded by an operation token, so a late answer never replaces a newer
  * one; uploads, polling and requests stop when the screen goes away.
  */
 @Injectable()
@@ -134,13 +156,17 @@ export class ChapterImportSession {
     });
   }
 
-  /** Loads the caller's current session and the library works. */
-  async load() {
+  /** Loads the session [id] names, or nothing for a new import, and the library works. */
+  async load(id: string | null) {
     void this.api
       .limits(this.reads.signal)
       .then((limits) => this.limitsState.set(limits))
       .catch(() => undefined);
-    await this.run(() => this.api.current(this.reads.signal), { busy: false });
+
+    if (id) {
+      await this.run(() => this.api.session(id, this.reads.signal), { busy: false });
+    }
+
     this.loadedState.set(true);
     void this.loadWorks();
   }
@@ -177,14 +203,9 @@ export class ChapterImportSession {
       .finally(() => this.chapterRequests.delete(libraryId));
   }
 
-  /** Starts another import over a report: the report is discarded and the upload step opens. */
-  newImport() {
-    return this.discard();
-  }
-
   /**
    * Queues the picked files the import accepts and uploads them a few at a time. The first file
-   * creates the session on the server (replacing a reported one); if that fails, the files fail.
+   * creates the draft on the server; if that fails, the files fail.
    */
   add(picked: readonly PickedFile[]) {
     const accepted = picked.filter((entry) => importable(entry.path));
@@ -294,11 +315,31 @@ export class ChapterImportSession {
     return this.review((id) => this.api.replaceExisting(id, replace));
   }
 
-  confirm(replace: boolean) {
-    return this.review((id) => this.api.confirm(id, replace));
+  /** Puts the reviewed draft in the server queue; resolves whether it got there. */
+  async confirm(replace: boolean): Promise<boolean> {
+    await this.review((id) => this.api.confirm(id, replace));
+
+    return this.errorState() === null && this.sessionState()?.state !== 'REVIEW';
   }
 
-  /** Discards the session: its files are deleted on the server and no download is created. */
+  /** Puts the finished import back in the queue with its failed chapters; resolves whether it went. */
+  async retryFailed(): Promise<boolean> {
+    const id = this.sessionState()?.id;
+
+    if (!id) {
+      return false;
+    }
+
+    await this.run(async () => {
+      await this.api.retry(id);
+
+      return this.api.session(id, this.reads.signal);
+    });
+
+    return this.errorState() === null;
+  }
+
+  /** Discards the draft: its files are deleted on the server and no download is created. */
   async discard() {
     const id = this.sessionState()?.id;
 

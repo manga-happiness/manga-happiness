@@ -113,7 +113,7 @@ internal val SPA_PATHS =
         "/users",
         "/logs",
         "/import/chapters",
-        "/import/chapters/{step}",
+        "/import/chapters/{id}",
         "/runtime-incompatible",
         "/restore",
     )

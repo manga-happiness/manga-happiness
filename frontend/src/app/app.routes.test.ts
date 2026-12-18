@@ -48,7 +48,7 @@ const minimum: Record<string, Role | null> = {
   downloads: 'curator',
   'server-categories': 'curator',
   'import/chapters': 'curator',
-  'import/chapters/:step': 'curator',
+  'import/chapters/:id': 'curator',
   interventions: 'curator',
   'interventions/:id': 'curator',
   'interventions/:id/browser': 'curator',

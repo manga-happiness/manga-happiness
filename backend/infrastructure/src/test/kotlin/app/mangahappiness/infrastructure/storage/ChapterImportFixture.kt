@@ -58,6 +58,36 @@ internal class InlineExecutor : AbstractExecutorService() {
     ) = true
 }
 
+/** Keeps background work until [runAll], so a test can change the queue before it runs. */
+internal class ManualExecutor : AbstractExecutorService() {
+    private val pending = ArrayDeque<Runnable>()
+    private var shut = false
+
+    override fun execute(command: Runnable) {
+        pending.addLast(command)
+    }
+
+    /** Runs the kept work, and the work it adds, until none is left. */
+    fun runAll() {
+        while (pending.isNotEmpty()) pending.removeFirst().run()
+    }
+
+    override fun shutdown() {
+        shut = true
+    }
+
+    override fun shutdownNow(): MutableList<Runnable> = pending.toMutableList().also { shut = true }
+
+    override fun isShutdown() = shut
+
+    override fun isTerminated() = shut
+
+    override fun awaitTermination(
+        timeout: Long,
+        unit: TimeUnit,
+    ) = true
+}
+
 /** A business volume, a download directory and the chapter import pieces wired as the server wires them. */
 internal class ChapterImportFixture(
     directory: Path,
@@ -95,8 +125,31 @@ internal class ChapterImportFixture(
     val store = database.bean<ChapterImportStore>()
     var clock = 1_000_000L
 
-    fun service(): ChapterImportService =
-        ChapterImportService(store, imports, adoption, repository, reader, limits, now = { clock }, worker = InlineExecutor())
+    /** The import service over [store]; by default the queue and the analysis run inline, so each call returns finished. */
+    fun service(
+        worker: java.util.concurrent.ExecutorService = InlineExecutor(),
+        store: ChapterImportStore = this.store,
+        changed: () -> Unit = {},
+    ): ChapterImportService =
+        ChapterImportService(
+            store,
+            imports,
+            adoption,
+            repository,
+            reader,
+            limits,
+            now = { clock },
+            worker = worker,
+            analyzer = InlineExecutor(),
+            usernames = { id ->
+                database
+                    .bean<UserStore>()
+                    .user(id)
+                    ?.username
+                    ?.value
+            },
+            changed = changed,
+        )
 
     fun user(
         name: String,

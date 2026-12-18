@@ -1,10 +1,13 @@
 <div class="page-heading">
   <div>
     <p class="eyebrow">{{ 'imports.eyebrow' | translate }}</p>
-    <h1>{{ 'imports.pageTitle' | translate }}</h1>
+    <h1>{{ (editable() ? 'imports.assistantTitle' : 'imports.detailTitle') | translate }}</h1>
     <p>{{ 'imports.pageDescription' | translate }}</p>
   </div>
 </div>
+<a class="inline-link mb-4 inline-flex items-center gap-1" routerLink="/import/chapters">
+  <svg lucideArrowLeft class="size-4" aria-hidden="true"></svg>{{ 'imports.backToList' | translate }}
+</a>
 @if (imports.error(); as error) {
   <div class="notice error" role="alert">{{ error.key | translate: error.params }}</div>
 }
@@ -48,18 +51,23 @@
     @case ('report') {
       <app-import-report />
       <div class="mt-4 flex flex-wrap gap-3">
-        <p-button
-          [label]="'imports.startAnother' | translate"
-          [loading]="imports.busy()"
-          [disabled]="imports.busy()"
-          (onClick)="imports.newImport()"
-        >
-          <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
-        </p-button>
+        @if (imports.session()?.retryable) {
+          <p-button
+            severity="secondary"
+            [outlined]="true"
+            [label]="'imports.list.retry' | translate"
+            [loading]="imports.busy()"
+            [disabled]="imports.busy()"
+            (onClick)="retry()"
+          >
+            <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+          </p-button>
+        }
+        <p-button [label]="'imports.startAnother' | translate" (onClick)="newImport()" />
       </div>
     }
   }
-  @if ((current === 'upload' && imports.uploadSession()) || current === 'review') {
+  @if (editable() && ((current === 'upload' && imports.uploadSession()) || current === 'review')) {
     <div class="mt-4">
       <button type="button" class="text-button danger" [disabled]="imports.busy()" (click)="discard()">
         {{ 'imports.discard' | translate }}

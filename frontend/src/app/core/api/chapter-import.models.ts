@@ -1,6 +1,7 @@
-export type ImportSessionState = 'UPLOADING' | 'ANALYZING' | 'REVIEW' | 'APPLYING' | 'DONE' | 'DISCARDED';
+export type ImportSessionState =
+  'UPLOADING' | 'ANALYZING' | 'REVIEW' | 'QUEUED' | 'APPLYING' | 'PAUSED' | 'DONE' | 'CANCELLED' | 'DISCARDED';
 export type ImportItemKind = 'ARCHIVE' | 'FOLDER';
-export type ImportOutcome = 'IMPORTED' | 'SKIPPED' | 'INVALID' | 'FAILED';
+export type ImportOutcome = 'IMPORTED' | 'SKIPPED' | 'INVALID' | 'FAILED' | 'CANCELLED';
 export type SuggestionLayer = 'MANIFEST' | 'COMIC_INFO' | 'MIHON' | 'NAME';
 export type ImportBlocker = 'NOTHING_MARKED' | 'PENDING_ITEMS' | 'CONFLICTS';
 
@@ -11,6 +12,8 @@ export interface ImportLimits {
   maxFiles: number;
   maxItems: number;
   expiryMillis: number;
+  /** The space every pending import (drafts and the queue) shares. */
+  maxPendingBytes: number;
 }
 
 /** Upload limits administrators configure on "Configurações do servidor". */
@@ -18,6 +21,8 @@ export interface ImportSettings {
   maxFileBytes: number;
   maxSessionBytes: number;
   maxFiles: number;
+  /** The space every pending import (drafts and the queue) shares; never below [maxSessionBytes]. */
+  maxPendingBytes: number;
 }
 
 export const GIB = 1024 * 1024 * 1024;
@@ -39,7 +44,9 @@ export function validImportSettings(settings: ImportSettings): boolean {
     settings.maxFileBytes >= bounds.minFileBytes &&
     settings.maxFileBytes <= bounds.maxFileBytes &&
     settings.maxSessionBytes >= settings.maxFileBytes &&
-    settings.maxSessionBytes <= bounds.maxSessionBytes
+    settings.maxSessionBytes <= bounds.maxSessionBytes &&
+    settings.maxPendingBytes >= settings.maxSessionBytes &&
+    settings.maxPendingBytes <= bounds.maxSessionBytes
   );
 }
 
@@ -95,6 +102,15 @@ export interface ImportItem {
   marked: boolean;
   conflict: boolean;
   result: { outcome: ImportOutcome; reason: string | null; jobId: string | null } | null;
+  /** Other imports of the queue that also bring this item's chapter, in queue order. */
+  elsewhere?: ImportElsewhere[];
+}
+
+/** Another import of the queue with the same chapter: its owner and its place, counted from 1. */
+export interface ImportElsewhere {
+  sessionId: string;
+  ownerName: string | null;
+  position: number;
 }
 
 export interface ImportSession {
@@ -111,7 +127,64 @@ export interface ImportSession {
   items: ImportItem[];
   /** Titles of the library works the items point at or suggest, by library ID. */
   works: Record<string, string>;
+  ownerName?: string | null;
+  /** Whether the queue is applying it now, also while its pause or cancellation waits for the current chapter. */
+  running?: boolean;
+  /** Its place in the queue, counted from 1. */
+  queuePlace?: number | null;
+  queuedAt?: number | null;
+  finishedAt?: number | null;
+  /** Whether its failed chapters can be imported again from the files it kept. */
+  retryable?: boolean;
 }
+
+/** An import as the queue, the history and the drafts list it. */
+export interface ImportBatch {
+  id: string;
+  state: ImportSessionState;
+  ownerName: string | null;
+  /** Whether the queue is applying it now, also while its pause or cancellation waits for the current chapter. */
+  running: boolean;
+  /** Whether its failed chapters can be imported again from the files it kept. */
+  retryable?: boolean;
+  replaceExisting: boolean;
+  uploadedFiles: number;
+  uploadedBytes: number;
+  items: number;
+  /** Valid items marked to be imported. */
+  marked: number;
+  /** Marked items that already have a result. */
+  handled: number;
+  outcomes: Partial<Record<ImportOutcome, number>>;
+  /** The typed reasons of each outcome with how many items gave them, such as why items failed. */
+  reasons?: Partial<Record<ImportOutcome, Record<string, number>>>;
+  /** Titles of the library works its marked items go into. */
+  titles: string[];
+  createdAt: number;
+  updatedAt: number;
+  queuedAt: number | null;
+  finishedAt: number | null;
+}
+
+export interface ImportHistory {
+  batches: ImportBatch[];
+  page: number;
+  size: number;
+  total: number;
+}
+
+/** The caller's drafts with the bytes they take, the bytes every pending import takes and the shared limit. */
+export interface ImportDrafts {
+  drafts: ImportBatch[];
+  draftBytes: number;
+  pendingBytes: number;
+  maxPendingBytes: number;
+}
+
+export type ImportQueueAction = 'pause' | 'resume' | 'cancel';
+
+/** The page sizes of the import history; the first is the default. */
+export const IMPORT_HISTORY_SIZES = [20, 50, 100] as const;
 
 export interface ImportWork {
   libraryId: string;
@@ -127,10 +200,15 @@ export interface ImportUpload {
   replaced: boolean;
 }
 
-/** Error body of the import API; [limit] is the published limit an upload exceeded. */
+/**
+ * Error body of the import API; [limit] is the published limit an upload exceeded. A refusal by the
+ * shared pending space also carries the bytes of the caller's drafts and of everything else pending.
+ */
 export interface ImportError {
   code: string;
   limit: number | null;
+  draftBytes?: number | null;
+  otherBytes?: number | null;
 }
 
 const IMAGE = /\.(?:jpe?g|png|webp|gif|avif)$/i;
@@ -149,5 +227,14 @@ export function importable(path: string): boolean {
   return path.includes('/') && (IMAGE.test(name) || METADATA.test(name));
 }
 
-/** Whether the session is still in one of the steps the server runs in the background. */
-export const working = (state: ImportSessionState) => state === 'ANALYZING' || state === 'APPLYING';
+/** Whether the server still moves the session on by itself: analyzing it, or with it waiting or applied in the queue. */
+export const working = (state: ImportSessionState) => state === 'ANALYZING' || state === 'QUEUED' || state === 'APPLYING';
+
+/** Whether the session is a draft of its owner: being uploaded, analyzed or reviewed. */
+export const draft = (state: ImportSessionState) => state === 'UPLOADING' || state === 'ANALYZING' || state === 'REVIEW';
+
+/** Whether the session is in the queue: waiting, being applied or paused. */
+export const queued = (state: ImportSessionState) => state === 'QUEUED' || state === 'APPLYING' || state === 'PAUSED';
+
+/** Whether the session is in the history: done or cancelled. */
+export const finished = (state: ImportSessionState) => state === 'DONE' || state === 'CANCELLED';

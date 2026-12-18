@@ -14,7 +14,7 @@
   }
   @if (form(); as form) {
     <form novalidate>
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div class="field mb-0">
           <label for="import-file-limit">{{ 'settings.imports.file' | translate }}</label>
           <div class="input-unit">
@@ -63,6 +63,23 @@
             [ngModel]="form.files"
             (ngModelChange)="change('files', $event)"
           />
+        </div>
+        <div class="field mb-0">
+          <label for="import-pending-limit">{{ 'settings.imports.pending' | translate }}</label>
+          <div class="input-unit">
+            <input
+              id="import-pending-limit"
+              name="pendingGb"
+              type="number"
+              min="0.001"
+              [max]="bounds.maxSessionGb"
+              step="1"
+              required
+              aria-describedby="import-limits-hint"
+              [ngModel]="form.pendingGb"
+              (ngModelChange)="change('pendingGb', $event)"
+            /><span>{{ 'settings.imports.gb' | translate }}</span>
+          </div>
         </div>
       </div>
       <p id="import-limits-hint" class="mt-2 text-xs text-muted">{{ 'settings.imports.range' | translate }}</p>

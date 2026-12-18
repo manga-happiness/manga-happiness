@@ -129,6 +129,7 @@ class DesktopAndEventsTest {
             try {
                 assertEquals("snapshot", adminEvents.next())
                 assertEquals("source-management", adminEvents.next())
+                assertEquals("imports", adminEvents.next())
                 // Wait for both streams to take their initial library revision before changing it.
                 assertEquals("chapter-status", adminEvents.next())
                 assertEquals("chapter-status", readerEvents.next())
@@ -138,7 +139,10 @@ class DesktopAndEventsTest {
                     assertEquals("chapter-status", events.next(skip = setOf("reading-history", "updates")))
                     assertEquals("library", events.next())
                 }
-                assertFalse(readerEvents.seen.any { it == "snapshot" || it == "source-management" }, "reader saw ${readerEvents.seen}")
+                assertFalse(
+                    readerEvents.seen.any { it == "snapshot" || it == "source-management" || it == "imports" },
+                    "reader saw ${readerEvents.seen}",
+                )
             } finally {
                 adminEvents.close()
                 readerEvents.close()

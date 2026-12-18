@@ -16,6 +16,10 @@ internal object ChapterImportSessionsTable : Table("chapter_import_sessions") {
     val createdAt = long("created_at")
     val updatedAt = long("updated_at")
     val expiresAt = long("expires_at")
+    val queuePosition = integer("queue_position").nullable()
+    val queuedAt = long("queued_at").nullable()
+    val finishedAt = long("finished_at").nullable()
+    val attempt = long("attempt")
 
     override val primaryKey = PrimaryKey(id)
 

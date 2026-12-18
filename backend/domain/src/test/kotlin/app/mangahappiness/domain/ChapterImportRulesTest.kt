@@ -10,6 +10,8 @@ import app.mangahappiness.domain.models.imports.ChapterImportItem
 import app.mangahappiness.domain.models.imports.ImportAssignment
 import app.mangahappiness.domain.models.imports.ImportDetection
 import app.mangahappiness.domain.models.imports.ImportItemKind
+import app.mangahappiness.domain.models.imports.ImportSessionState
+import app.mangahappiness.domain.models.imports.ImportSettings
 import app.mangahappiness.domain.models.imports.ImportedChapterIdentity
 import app.mangahappiness.domain.models.imports.LocalChapterDraft
 import app.mangahappiness.domain.models.imports.SuggestionLayer
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import java.time.ZoneOffset
 
 class ChapterImportRulesTest {
@@ -192,5 +195,31 @@ class ChapterImportRulesTest {
             listOf(local.chapter.reference.sourceId, local.chapter.mangaId, local.id, local.key),
         )
         assertEquals("99", local.chapter.canonicalNumber?.text)
+    }
+
+    @Test
+    fun `drafts, the queue and the history are told apart by the session state`() {
+        val drafts = ImportSessionState.entries.filter { it.draft }
+        val queue = ImportSessionState.entries.filter { it.queued }
+        val history = ImportSessionState.entries.filter { it.finished }
+        assertEquals(listOf(ImportSessionState.UPLOADING, ImportSessionState.ANALYZING, ImportSessionState.REVIEW), drafts)
+        assertEquals(listOf(ImportSessionState.QUEUED, ImportSessionState.APPLYING, ImportSessionState.PAUSED), queue)
+        assertEquals(listOf(ImportSessionState.DONE, ImportSessionState.CANCELLED), history)
+        // Drafts and the queue keep their files; only idle drafts expire, never a confirmed import.
+        assertEquals(drafts + queue, ImportSessionState.entries.filter { it.open })
+        assertEquals(listOf(ImportSessionState.UPLOADING, ImportSessionState.REVIEW), ImportSessionState.entries.filter { it.expires })
+        assertEquals(listOf(ImportSessionState.QUEUED, ImportSessionState.APPLYING), ImportSessionState.entries.filter { it.pausable })
+        assertEquals(queue, ImportSessionState.entries.filter { it.cancellable })
+    }
+
+    @Test
+    fun `the pending space limit defaults to 100 GiB and is never below the session limit`() {
+        val gib = ImportSettings.GIB
+        assertEquals(100 * gib, ImportSettings().maxPendingBytes)
+        // A session limit above the default keeps the pending limit at least as large.
+        assertEquals(200 * gib, ImportSettings(2 * gib, 200 * gib, 10).maxPendingBytes)
+        assertEquals(20 * gib, ImportSettings(2 * gib, 20 * gib, 10, 20 * gib).maxPendingBytes)
+        assertThrows<IllegalArgumentException> { ImportSettings(2 * gib, 20 * gib, 10, 19 * gib) }
+        assertThrows<IllegalArgumentException> { ImportSettings(2 * gib, 20 * gib, 10, ImportSettings.MAX_SESSION_BYTES + 1) }
     }
 }

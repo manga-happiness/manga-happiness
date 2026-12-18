@@ -6,10 +6,18 @@ export interface ImportCount {
   total: number;
 }
 
+/** The chapters of one work an import handled, out of the chapters it brings to that work. */
+export interface WorkProgress extends ImportCount {
+  /** Library ID of the work, or null for items without one. */
+  libraryId: string | null;
+}
+
 /** The progress of an import being applied, as the confirmation step shows it. */
 export interface ImportProgress {
   works: ImportCount;
   chapters: ImportCount;
+  /** Each work with its own chapter count, in the order the import handles them. */
+  perWork: WorkProgress[];
   /** Library ID of the work the import is handling now, if any is left. */
   currentLibraryId: string | null;
 }
@@ -37,8 +45,19 @@ export function importProgress(session: Pick<ImportSession, 'items'>): ImportPro
   }
 
   const next = items.find((item) => !item.result);
+  const perWork = new Map<string, WorkProgress>();
+
+  for (const item of items) {
+    const key = workOf(item);
+    const entry = perWork.get(key) ?? { libraryId: item.assignment?.libraryId ?? null, done: 0, total: 0 };
+
+    entry.total++;
+    entry.done += item.result ? 1 : 0;
+    perWork.set(key, entry);
+  }
 
   return {
+    perWork: [...perWork.values()],
     works: { done: [...pending.values()].filter((left) => left === 0).length, total: pending.size },
     chapters: { done: items.filter((item) => item.result).length, total: items.length },
     currentLibraryId: next?.assignment?.libraryId ?? null,

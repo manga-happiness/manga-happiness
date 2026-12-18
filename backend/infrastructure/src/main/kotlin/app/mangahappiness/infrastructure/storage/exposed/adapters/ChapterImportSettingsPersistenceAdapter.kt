@@ -18,6 +18,7 @@ internal class ChapterImportSettingsPersistenceAdapter(
                 row[ChapterImportSettingsTable.maxFileBytes],
                 row[ChapterImportSettingsTable.maxSessionBytes],
                 row[ChapterImportSettingsTable.maxFiles],
+                row[ChapterImportSettingsTable.maxPendingBytes],
             )
         }
 
@@ -28,6 +29,7 @@ internal class ChapterImportSettingsPersistenceAdapter(
                 it[maxFileBytes] = settings.maxFileBytes
                 it[maxSessionBytes] = settings.maxSessionBytes
                 it[maxFiles] = settings.maxFiles
+                it[maxPendingBytes] = settings.maxPendingBytes
             }
             Unit
         }

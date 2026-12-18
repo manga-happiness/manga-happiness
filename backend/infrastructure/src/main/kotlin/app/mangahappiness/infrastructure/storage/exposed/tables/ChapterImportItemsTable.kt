@@ -45,5 +45,6 @@ internal object ChapterImportItemsTable : Table("chapter_import_items") {
         uniqueIndex(sessionId, path)
         uniqueIndex(sessionId, position)
         uniqueIndex(publicId)
+        index("chapter_import_items_chapter", false, libraryId, chapterId)
     }
 }

@@ -80,6 +80,38 @@
     }
   },
   {
+    "call": "anonymous DELETE /api/imports/chapters/history unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous DELETE /api/imports/chapters/{sessionId} unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "anonymous DELETE /api/interventions/history unknown",
     "status": 401,
     "headers": {
@@ -688,7 +720,23 @@
     }
   },
   {
-    "call": "anonymous GET /api/imports/chapters/current unknown",
+    "call": "anonymous GET /api/imports/chapters/drafts unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous GET /api/imports/chapters/history unknown",
     "status": 401,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -705,6 +753,22 @@
   },
   {
     "call": "anonymous GET /api/imports/chapters/limits unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous GET /api/imports/chapters/queue unknown",
     "status": 401,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -2597,7 +2661,39 @@
     }
   },
   {
+    "call": "anonymous POST /api/imports/chapters/actions unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "anonymous POST /api/imports/chapters/{sessionId}/analyze unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous POST /api/imports/chapters/{sessionId}/cancel unknown",
     "status": 401,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -2725,7 +2821,71 @@
     }
   },
   {
+    "call": "anonymous POST /api/imports/chapters/{sessionId}/move unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "anonymous POST /api/imports/chapters/{sessionId}/options unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous POST /api/imports/chapters/{sessionId}/pause unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous POST /api/imports/chapters/{sessionId}/resume unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous POST /api/imports/chapters/{sessionId}/retry unknown",
     "status": 401,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -5045,6 +5205,38 @@
     }
   },
   {
+    "call": "reader DELETE /api/imports/chapters/history unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader DELETE /api/imports/chapters/{sessionId} unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "reader DELETE /api/interventions/history unknown",
     "status": 403,
     "headers": {
@@ -5429,7 +5621,23 @@
     }
   },
   {
-    "call": "reader GET /api/imports/chapters/current unknown",
+    "call": "reader GET /api/imports/chapters/drafts unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader GET /api/imports/chapters/history unknown",
     "status": 403,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -5446,6 +5654,22 @@
   },
   {
     "call": "reader GET /api/imports/chapters/limits unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader GET /api/imports/chapters/queue unknown",
     "status": 403,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -6341,7 +6565,39 @@
     }
   },
   {
+    "call": "reader POST /api/imports/chapters/actions unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "reader POST /api/imports/chapters/{sessionId}/analyze unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader POST /api/imports/chapters/{sessionId}/cancel unknown",
     "status": 403,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -6469,7 +6725,71 @@
     }
   },
   {
+    "call": "reader POST /api/imports/chapters/{sessionId}/move unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "reader POST /api/imports/chapters/{sessionId}/options unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader POST /api/imports/chapters/{sessionId}/pause unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader POST /api/imports/chapters/{sessionId}/resume unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader POST /api/imports/chapters/{sessionId}/retry unknown",
     "status": 403,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -8381,12 +8701,32 @@
     }
   },
   {
-    "call": "admin GET /api/imports/chapters/current seeded",
-    "status": 204,
+    "call": "admin GET /api/imports/chapters/drafts seeded",
+    "status": 200,
     "headers": {
+      "content-type": "application/json",
       "cache-control": "no-store"
     },
-    "body": null
+    "body": {
+      "draftBytes": 0,
+      "drafts": [],
+      "maxPendingBytes": 107374182400,
+      "pendingBytes": 0
+    }
+  },
+  {
+    "call": "admin GET /api/imports/chapters/history seeded",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "batches": [],
+      "page": 1,
+      "size": 20,
+      "total": 0
+    }
   },
   {
     "call": "admin GET /api/imports/chapters/limits seeded",
@@ -8400,8 +8740,18 @@
       "maxFileBytes": 2147483648,
       "maxFiles": 20000,
       "maxItems": 1000,
+      "maxPendingBytes": 107374182400,
       "maxSessionBytes": 21474836480
     }
+  },
+  {
+    "call": "admin GET /api/imports/chapters/queue seeded",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": []
   },
   {
     "call": "admin GET /api/imports/chapters/works seeded",
@@ -8462,7 +8812,9 @@
     },
     "body": {
       "code": "IMPORT_SESSION_NOT_FOUND",
-      "limit": null
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
     }
   },
   {
@@ -10172,6 +10524,7 @@
     "body": {
       "maxFileBytes": 2147483648,
       "maxFiles": 20000,
+      "maxPendingBytes": 107374182400,
       "maxSessionBytes": 21474836480
     }
   },
@@ -10628,7 +10981,9 @@
     },
     "body": {
       "code": "IMPORT_WORK_NOT_IN_LIBRARY",
-      "limit": null
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
     }
   },
   {
@@ -10640,7 +10995,9 @@
     },
     "body": {
       "code": "IMPORT_SESSION_NOT_FOUND",
-      "limit": null
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
     }
   },
   {
@@ -11187,6 +11544,31 @@
     }
   },
   {
+    "call": "admin DELETE /api/imports/chapters/history unknown",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "removed": 0
+    }
+  },
+  {
+    "call": "admin DELETE /api/imports/chapters/{sessionId} unknown",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "IMPORT_SESSION_NOT_FOUND",
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
+    }
+  },
+  {
     "call": "admin DELETE /api/interventions/history unknown",
     "status": 204,
     "headers": {},
@@ -11700,6 +12082,7 @@
       "blockers": [],
       "createdAt": "<epoch-millis>",
       "expiresAt": "<epoch-millis>",
+      "finishedAt": null,
       "id": "<uuid>",
       "items": [],
       "limits": {
@@ -11707,14 +12090,36 @@
         "maxFileBytes": 2147483648,
         "maxFiles": 20000,
         "maxItems": 1000,
+        "maxPendingBytes": 107374182400,
         "maxSessionBytes": 21474836480
       },
+      "ownerName": "admin",
+      "queuePlace": null,
+      "queuedAt": null,
       "replaceExisting": false,
+      "retryable": false,
+      "running": false,
       "state": "UPLOADING",
       "updatedAt": "<epoch-millis>",
       "uploadedBytes": 0,
       "uploadedFiles": 0,
       "works": {}
+    }
+  },
+  {
+    "call": "admin POST /api/imports/chapters/actions unknown",
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "INVALID_REQUEST",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
     }
   },
   {
@@ -11726,7 +12131,23 @@
     },
     "body": {
       "code": "IMPORT_SESSION_NOT_FOUND",
-      "limit": null
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
+    }
+  },
+  {
+    "call": "admin POST /api/imports/chapters/{sessionId}/cancel unknown",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "IMPORT_SESSION_NOT_FOUND",
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
     }
   },
   {
@@ -11738,7 +12159,9 @@
     },
     "body": {
       "code": "IMPORT_SESSION_NOT_FOUND",
-      "limit": null
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
     }
   },
   {
@@ -11750,7 +12173,9 @@
     },
     "body": {
       "code": "IMPORT_SESSION_NOT_FOUND",
-      "limit": null
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
     }
   },
   {
@@ -11762,7 +12187,9 @@
     },
     "body": {
       "code": "IMPORT_SESSION_NOT_FOUND",
-      "limit": null
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
     }
   },
   {
@@ -11790,7 +12217,9 @@
     },
     "body": {
       "code": "IMPORT_SESSION_NOT_FOUND",
-      "limit": null
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
     }
   },
   {
@@ -11826,6 +12255,20 @@
     }
   },
   {
+    "call": "admin POST /api/imports/chapters/{sessionId}/move unknown",
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "IMPORT_QUEUE_CHANGED",
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
+    }
+  },
+  {
     "call": "admin POST /api/imports/chapters/{sessionId}/options unknown",
     "status": 404,
     "headers": {
@@ -11834,7 +12277,51 @@
     },
     "body": {
       "code": "IMPORT_SESSION_NOT_FOUND",
-      "limit": null
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
+    }
+  },
+  {
+    "call": "admin POST /api/imports/chapters/{sessionId}/pause unknown",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "IMPORT_SESSION_NOT_FOUND",
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
+    }
+  },
+  {
+    "call": "admin POST /api/imports/chapters/{sessionId}/resume unknown",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "IMPORT_SESSION_NOT_FOUND",
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
+    }
+  },
+  {
+    "call": "admin POST /api/imports/chapters/{sessionId}/retry unknown",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "IMPORT_SESSION_NOT_FOUND",
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
     }
   },
   {
@@ -13678,7 +14165,9 @@
     },
     "body": {
       "code": "INVALID_IMPORT_SETTINGS",
-      "limit": null
+      "draftBytes": null,
+      "limit": null,
+      "otherBytes": null
     }
   },
   {

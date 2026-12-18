@@ -5,7 +5,7 @@ import { UiNumber } from '../../../shared/presentation/ui-number.js';
 import { ChapterImportSession } from '../data-access/chapter-import-session.js';
 import { outcomeKey, reasonKey } from '../data-access/import-texts.js';
 
-export const OUTCOMES: readonly ImportOutcome[] = ['IMPORTED', 'SKIPPED', 'INVALID', 'FAILED'];
+export const OUTCOMES: readonly ImportOutcome[] = ['IMPORTED', 'SKIPPED', 'INVALID', 'FAILED', 'CANCELLED'];
 
 /** The items of a report grouped by outcome, in a fixed order; empty groups are left out. */
 export function reportGroups(items: readonly ImportItem[]): { outcome: ImportOutcome; items: ImportItem[] }[] {
@@ -14,7 +14,7 @@ export function reportGroups(items: readonly ImportItem[]): { outcome: ImportOut
   );
 }
 
-/** The report of a confirmed import: every item with its result and translated reason, kept until discarded. */
+/** The report of a finished import: every item with its result and translated reason, kept in the history until removed. */
 @Component({
   selector: 'app-import-report',
   imports: [TranslatePipe, UiNumber, ChapterStatusFilter, LocalChapterBadge],

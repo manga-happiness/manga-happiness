@@ -261,6 +261,24 @@ class LocalChapterImportFiles(
         path: String,
     ): Path = target(upload(sessionId, create = true), ImportPaths.upload(path))
 
+    override fun keep(
+        sessionId: String,
+        paths: Set<String>,
+    ) {
+        val upload = upload(sessionId, create = false)
+        if (!Files.isDirectory(upload, NOFOLLOW_LINKS)) return
+        val entries = Files.walk(upload).use { walk -> walk.toList() }
+        // Files first, then folders from the deepest, so a folder left empty goes too.
+        for (file in entries.filter { Files.isRegularFile(it, NOFOLLOW_LINKS) }) {
+            val name = runCatching { relative(upload, file) }.getOrNull()
+            val kept = name != null && (name in paths || name.substringBeforeLast('/', "") in paths)
+            if (!kept) Files.delete(file)
+        }
+        for (folder in entries.filter { it != upload && Files.isDirectory(it, NOFOLLOW_LINKS) }.sortedByDescending { it.nameCount }) {
+            Files.list(folder).use { if (it.findAny().isEmpty) Files.delete(folder) }
+        }
+    }
+
     override fun discard(sessionId: String) {
         val folder = session(sessionId)
         OwnedDownloadTree(root).delete(folder)

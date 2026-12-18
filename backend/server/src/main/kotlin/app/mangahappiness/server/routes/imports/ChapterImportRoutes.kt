@@ -1,10 +1,13 @@
 package app.mangahappiness.server.routes.imports
 
 import app.mangahappiness.application.ChapterImportFailure
+import app.mangahappiness.application.models.ImportBatchView
+import app.mangahappiness.application.models.ImportElsewhere
 import app.mangahappiness.application.models.ImportLimits
 import app.mangahappiness.application.models.ImportSessionView
 import app.mangahappiness.application.models.ImportWork
 import app.mangahappiness.application.models.ImportWorkChapter
+import app.mangahappiness.application.services.ChapterImportService
 import app.mangahappiness.domain.models.imports.ChapterImportItem
 import app.mangahappiness.domain.services.ChapterImportBusinessService
 import app.mangahappiness.server.http.ApiErrors
@@ -14,6 +17,7 @@ import app.mangahappiness.server.http.applicationPath
 import app.mangahappiness.server.http.blocking
 import app.mangahappiness.server.http.components
 import app.mangahappiness.server.http.pathParameter
+import app.mangahappiness.server.http.queryInt
 import app.mangahappiness.server.http.receiveJson
 import app.mangahappiness.server.http.respondFresh
 import app.mangahappiness.server.http.respondJson
@@ -26,6 +30,7 @@ import io.ktor.server.plugins.statuspages.StatusPagesConfig
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.application
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
@@ -37,8 +42,9 @@ import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 
 /**
- * The chapter import of curators and administrators. Each caller sees only their own
- * sessions; another user's session is not found. Files arrive one per request as a raw stream, with
+ * The chapter import of curators and administrators. Each caller sees only their own drafts (another
+ * user's draft is not found), and every curator and administrator sees and controls the server queue
+ * and the history: pause, resume, cancel and move any import, alone or all at once. Files arrive one per request as a raw stream, with
  * the relative path in `X-Import-Path` (percent-encoded UTF-8), so nothing is buffered in memory.
  */
 fun Route.chapterImportRoutes() {
@@ -50,10 +56,39 @@ fun Route.chapterImportRoutes() {
 
     route("/api/imports/chapters") {
         get("/limits") { call.respondFresh(ImportLimitsResponse.of(call.blocking { imports.limits() })) }
-        get("/current") {
+        // The queue in the order it applies imports, unpaginated: the space limit bounds it.
+        get("/queue") { call.respondFresh(call.blocking { imports.queue() }.map(ImportBatchResponse::of)) }
+        // The history paginated by the server, newest finished first.
+        get("/history") {
+            val page = call.queryInt("page", 1)
+            val size = call.queryInt("size", HISTORY_SIZES.first())
+            if (page < 1 || size !in HISTORY_SIZES) throw InvalidRequest()
+            val history = call.blocking { imports.history(page, size) }
+            call.respondFresh(ImportHistoryResponse(history.batches.map(ImportBatchResponse::of), page, size, history.total))
+        }
+        delete("/history") { call.respondFresh(ImportClearedResponse(call.blocking { imports.clearHistory() })) }
+        // The caller's drafts with the space they and every pending import take.
+        get("/drafts") {
             val user = call.user()
-            val current = call.blocking { imports.current(user) }
-            if (current == null) call.respondNoContent(CacheControls.NO_STORE) else call.respondSession(current)
+            val drafts = call.blocking { imports.drafts(user) }
+            call.respondFresh(
+                ImportDraftsResponse(
+                    drafts.drafts.map(ImportBatchResponse::of),
+                    drafts.space.ownDrafts,
+                    drafts.space.total,
+                    drafts.maxPendingBytes,
+                ),
+            )
+        }
+        post("/actions") {
+            val action =
+                when (call.receiveJson<ImportActionRequest>().action) {
+                    "pause" -> ChapterImportService.QueueAction.PAUSE
+                    "resume" -> ChapterImportService.QueueAction.RESUME
+                    "cancel" -> ChapterImportService.QueueAction.CANCEL
+                    else -> throw InvalidRequest()
+                }
+            call.respondFresh(ImportActionResponse(call.blocking { imports.changeAll(action) }))
         }
         post {
             val user = call.user()
@@ -163,6 +198,39 @@ fun Route.chapterImportRoutes() {
             val body = call.receiveJson<ImportOptionsRequest>()
             call.respondSession(call.blocking { imports.confirm(user, sessionId, body.replaceExisting) })
         }
+        post("/{sessionId}/move") {
+            val sessionId = call.pathParameter("sessionId")
+            val body = call.receiveJson<ImportMoveRequest>()
+            call.blocking { imports.move(sessionId, body.after) }
+            call.respondNoContent(CacheControls.NO_STORE)
+        }
+        post("/{sessionId}/pause") {
+            val sessionId = call.pathParameter("sessionId")
+            call.blocking { imports.pause(sessionId) }
+            call.respondNoContent(CacheControls.NO_STORE)
+        }
+        post("/{sessionId}/resume") {
+            val sessionId = call.pathParameter("sessionId")
+            call.blocking { imports.resume(sessionId) }
+            call.respondNoContent(CacheControls.NO_STORE)
+        }
+        // Puts a finished import back in the queue with only the chapters that failed.
+        post("/{sessionId}/retry") {
+            val sessionId = call.pathParameter("sessionId")
+            call.blocking { imports.retry(sessionId) }
+            call.respondNoContent(CacheControls.NO_STORE)
+        }
+        post("/{sessionId}/cancel") {
+            val sessionId = call.pathParameter("sessionId")
+            call.blocking { imports.cancel(sessionId) }
+            call.respondNoContent(CacheControls.NO_STORE)
+        }
+        // Removes a finished import from the history; the chapters it imported stay downloaded.
+        delete("/{sessionId}") {
+            val sessionId = call.pathParameter("sessionId")
+            call.blocking { imports.removeFromHistory(sessionId) }
+            call.respondNoContent(CacheControls.NO_STORE)
+        }
         post("/{sessionId}/discard") {
             val user = call.user()
             val sessionId = call.pathParameter("sessionId")
@@ -189,13 +257,14 @@ fun StatusPagesConfig.chapterImportErrors() {
 
                 ChapterImportFailure.FILE_TOO_LARGE, ChapterImportFailure.SESSION_TOO_LARGE,
                 ChapterImportFailure.TOO_MANY_FILES, ChapterImportFailure.TOO_MANY_ITEMS,
+                ChapterImportFailure.PENDING_SPACE_FULL,
                 -> {
                     HttpStatusCode.PayloadTooLarge
                 }
 
                 ChapterImportFailure.INVALID_PATH, ChapterImportFailure.NAME_TOO_LONG,
                 ChapterImportFailure.UNSUPPORTED_FILE, ChapterImportFailure.UPLOAD_INCOMPLETE,
-                ChapterImportFailure.INVALID_LOCAL_CHAPTER,
+                ChapterImportFailure.INVALID_LOCAL_CHAPTER, ChapterImportFailure.INVALID_PAGE,
                 -> {
                     HttpStatusCode.BadRequest
                 }
@@ -209,9 +278,12 @@ fun StatusPagesConfig.chapterImportErrors() {
                 }
             }
         if (status.value >= 500) ApiErrors.logServerFailure(call, status, error.code)
-        call.respondJson(ChapterImportError(error.code, error.limit), status, CacheControls.NO_STORE)
+        call.respondJson(ChapterImportError(error.code, error.limit, error.draftBytes, error.otherBytes), status, CacheControls.NO_STORE)
     }
 }
+
+/** The page sizes of the import history; the first is the default. */
+private val HISTORY_SIZES = listOf(20, 50, 100)
 
 /** Bytes of a refused upload still read so the client gets the error answer (the former container's limit). */
 private const val REFUSED_BODY_SWALLOW = 2L * 1024 * 1024
@@ -223,10 +295,18 @@ private data class ImportLimitsResponse(
     val maxFiles: Int,
     val maxItems: Int,
     val expiryMillis: Long,
+    val maxPendingBytes: Long,
 ) {
     companion object {
         fun of(limits: ImportLimits) =
-            ImportLimitsResponse(limits.maxFileBytes, limits.maxSessionBytes, limits.maxFiles, limits.maxItems, limits.expiryMillis)
+            ImportLimitsResponse(
+                limits.maxFileBytes,
+                limits.maxSessionBytes,
+                limits.maxFiles,
+                limits.maxItems,
+                limits.expiryMillis,
+                limits.maxPendingBytes,
+            )
     }
 }
 
@@ -314,7 +394,21 @@ private data class ImportItemResponse(
     val marked: Boolean,
     val conflict: Boolean,
     val result: ImportResultResponse?,
+    /** Other imports of the queue that also import this item's chapter, in queue order. */
+    val elsewhere: List<ImportElsewhereResponse> = emptyList(),
 )
+
+/** Another import of the queue with the same chapter: its owner and its place, counted from 1. */
+@Serializable
+private data class ImportElsewhereResponse(
+    val sessionId: String,
+    val ownerName: String?,
+    val position: Int,
+) {
+    companion object {
+        fun of(other: ImportElsewhere) = ImportElsewhereResponse(other.sessionId, other.ownerName, other.position)
+    }
+}
 
 @Serializable
 private data class ImportSessionResponse(
@@ -330,6 +424,15 @@ private data class ImportSessionResponse(
     val blockers: List<String>,
     val items: List<ImportItemResponse>,
     val works: Map<String, String>,
+    val ownerName: String?,
+    /** Whether the queue is applying it now, also while its pause or cancellation waits for the current chapter. */
+    val running: Boolean,
+    /** Its place in the queue, counted from 1 in the order the queue shows. */
+    val queuePlace: Int?,
+    val queuedAt: Long?,
+    val finishedAt: Long?,
+    /** Whether its failed chapters can be imported again from the files it kept. */
+    val retryable: Boolean = false,
 ) {
     companion object {
         fun of(view: ImportSessionView): ImportSessionResponse {
@@ -347,6 +450,12 @@ private data class ImportSessionResponse(
                 view.blockers.map { it.name }.sorted(),
                 view.items.map { item(it, view) },
                 view.works,
+                view.ownerName,
+                view.running,
+                view.queuePlace,
+                session.queuedAt,
+                session.finishedAt,
+                view.retryable,
             )
         }
 
@@ -384,6 +493,7 @@ private data class ImportSessionResponse(
             item.marked,
             item.id in view.conflicts,
             item.result?.let { ImportResultResponse(it.outcome.name, it.reason, it.jobId) },
+            view.elsewhere[item.id].orEmpty().map(ImportElsewhereResponse::of),
         )
     }
 }
@@ -438,9 +548,111 @@ private data class ImportOptionsRequest(
     val replaceExisting: Boolean = false,
 )
 
-/** Error body of the chapter import and its settings. */
+/**
+ * An import as the queue, the history and the drafts list it: its owner, its counts by outcome,
+ * the titles of the works it goes into and whether the queue is applying it now.
+ */
+@Serializable
+private data class ImportBatchResponse(
+    val id: String,
+    val state: String,
+    val ownerName: String?,
+    val running: Boolean,
+    /** Whether its failed chapters can be imported again from the files it kept. */
+    val retryable: Boolean,
+    val replaceExisting: Boolean,
+    val uploadedFiles: Int,
+    val uploadedBytes: Long,
+    val items: Int,
+    val marked: Int,
+    val handled: Int,
+    val outcomes: Map<String, Int>,
+    /** The typed reasons of each outcome with how many items gave them, such as why items failed. */
+    val reasons: Map<String, Map<String, Int>> = emptyMap(),
+    val titles: List<String>,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val queuedAt: Long?,
+    val finishedAt: Long?,
+) {
+    companion object {
+        fun of(batch: ImportBatchView): ImportBatchResponse {
+            val session = batch.session
+            return ImportBatchResponse(
+                session.id,
+                session.state.name,
+                batch.ownerName,
+                batch.running,
+                batch.retryable,
+                session.replaceExisting,
+                session.uploadedFiles,
+                session.uploadedBytes,
+                batch.counts.items,
+                batch.counts.marked,
+                batch.counts.handled,
+                batch.counts.outcomes
+                    .mapKeys { it.key.name }
+                    .toSortedMap(),
+                batch.counts.reasons
+                    .mapKeys { it.key.name }
+                    .mapValues { it.value.toSortedMap() }
+                    .toSortedMap(),
+                batch.titles,
+                session.createdAt,
+                session.updatedAt,
+                session.queuedAt,
+                session.finishedAt,
+            )
+        }
+    }
+}
+
+@Serializable
+private data class ImportHistoryResponse(
+    val batches: List<ImportBatchResponse>,
+    val page: Int,
+    val size: Int,
+    val total: Int,
+)
+
+/** The caller's drafts, the bytes they take, the bytes every pending import takes and the shared limit. */
+@Serializable
+private data class ImportDraftsResponse(
+    val drafts: List<ImportBatchResponse>,
+    val draftBytes: Long,
+    val pendingBytes: Long,
+    val maxPendingBytes: Long,
+)
+
+@Serializable
+private data class ImportActionRequest(
+    val action: String,
+)
+
+@Serializable
+private data class ImportActionResponse(
+    val changed: Int,
+)
+
+@Serializable
+private data class ImportClearedResponse(
+    val removed: Int,
+)
+
+/** Where a queued import goes: right after [after], or to the start of the queue when it is null. */
+@Serializable
+private data class ImportMoveRequest(
+    val after: String? = null,
+)
+
+/**
+ * Error body of the chapter import and its settings; a refusal by the pending space also carries
+ * the bytes the caller's drafts take and the bytes everything else pending takes.
+ */
 @Serializable
 private data class ChapterImportError(
     val code: String,
     val limit: Long? = null,
+    val draftBytes: Long? = null,
+    val otherBytes: Long? = null,
 )

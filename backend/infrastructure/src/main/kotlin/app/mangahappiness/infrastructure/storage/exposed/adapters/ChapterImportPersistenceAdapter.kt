@@ -1,5 +1,10 @@
 package app.mangahappiness.infrastructure.storage.exposed.adapters
 
+import app.mangahappiness.application.models.ImportItemCounts
+import app.mangahappiness.application.models.ImportMoveOutcome
+import app.mangahappiness.application.models.ImportPendingSpace
+import app.mangahappiness.application.models.ImportQueuedChapter
+import app.mangahappiness.application.models.ImportSessionPage
 import app.mangahappiness.application.stores.ChapterImportStore
 import app.mangahappiness.domain.models.imports.AssignmentOrigin
 import app.mangahappiness.domain.models.imports.ChapterImportItem
@@ -19,13 +24,17 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterImportSes
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.count
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.isNotNull
+import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 
@@ -47,24 +56,15 @@ internal class ChapterImportPersistenceAdapter(
                 it[createdAt] = session.createdAt
                 it[updatedAt] = session.updatedAt
                 it[expiresAt] = session.expiresAt
+                it[queuePosition] = session.queuePosition
+                it[queuedAt] = session.queuedAt
+                it[finishedAt] = session.finishedAt
+                it[attempt] = session.attempt
             }
             Unit
         }
 
     override fun session(id: String): ChapterImportSession? = db.read { sessionRow(id)?.let(::session) }
-
-    override fun latest(ownerId: String): ChapterImportSession? =
-        db.read {
-            ChapterImportSessionsTable
-                .selectAll()
-                .where {
-                    (ChapterImportSessionsTable.ownerId eq ownerId) and
-                        (ChapterImportSessionsTable.state neq ImportSessionState.DISCARDED.name)
-                }.orderBy(ChapterImportSessionsTable.createdAt to SortOrder.DESC, ChapterImportSessionsTable.id to SortOrder.DESC)
-                .limit(1)
-                .singleOrNull()
-                ?.let(::session)
-        }
 
     override fun sessions(): List<ChapterImportSession> =
         db.read {
@@ -91,9 +91,210 @@ internal class ChapterImportPersistenceAdapter(
                 it[uploadedBytes] = session.uploadedBytes
                 it[updatedAt] = session.updatedAt
                 it[expiresAt] = session.expiresAt
+                it[queuePosition] = session.queuePosition
+                it[queuedAt] = session.queuedAt
+                it[finishedAt] = session.finishedAt
+                it[attempt] = session.attempt
                 it[revision] = session.revision + 1
             }
             true
+        }
+
+    override fun drafts(ownerId: String): List<ChapterImportSession> =
+        db.read {
+            ChapterImportSessionsTable
+                .selectAll()
+                .where { (ChapterImportSessionsTable.ownerId eq ownerId) and (ChapterImportSessionsTable.state inList DRAFTS) }
+                .orderBy(ChapterImportSessionsTable.createdAt to SortOrder.DESC, ChapterImportSessionsTable.id to SortOrder.DESC)
+                .map(::session)
+        }
+
+    override fun queue(): List<ChapterImportSession> = db.read { queueRows().map(::session) }
+
+    override fun history(
+        page: Int,
+        size: Int,
+    ): ImportSessionPage =
+        db.read {
+            val finished = ChapterImportSessionsTable.state inList FINISHED
+            val total =
+                ChapterImportSessionsTable
+                    .selectAll()
+                    .where { finished }
+                    .count()
+                    .toInt()
+            val sessions =
+                ChapterImportSessionsTable
+                    .selectAll()
+                    .where { finished }
+                    .orderBy(ChapterImportSessionsTable.finishedAt to SortOrder.DESC, ChapterImportSessionsTable.id to SortOrder.DESC)
+                    .limit(size)
+                    .offset(((page - 1).toLong() * size))
+                    .map(::session)
+            ImportSessionPage(sessions, total)
+        }
+
+    override fun pendingSpace(ownerId: String): ImportPendingSpace =
+        db.read {
+            val rows =
+                ChapterImportSessionsTable
+                    .select(ChapterImportSessionsTable.ownerId, ChapterImportSessionsTable.state, ChapterImportSessionsTable.uploadedBytes)
+                    .where { ChapterImportSessionsTable.state inList (OPEN + FINISHED) }
+                    .toList()
+            ImportPendingSpace(
+                rows.sumOf { it[ChapterImportSessionsTable.uploadedBytes] },
+                rows
+                    .filter {
+                        it[ChapterImportSessionsTable.ownerId] == ownerId && it[ChapterImportSessionsTable.state] in DRAFTS
+                    }.sumOf { it[ChapterImportSessionsTable.uploadedBytes] },
+            )
+        }
+
+    override fun enqueue(
+        session: ChapterImportSession,
+        now: Long,
+    ): Boolean =
+        db.write {
+            val stored = sessionRow(session.id) ?: return@write false
+            if (stored[ChapterImportSessionsTable.revision] != session.revision ||
+                stored[ChapterImportSessionsTable.state] != session.state.name ||
+                session.state !in setOf(ImportSessionState.REVIEW, ImportSessionState.DONE)
+            ) {
+                return@write false
+            }
+            val last = queueRows().mapNotNull { it[ChapterImportSessionsTable.queuePosition] }.maxOrNull() ?: -1
+            ChapterImportSessionsTable.update({ ChapterImportSessionsTable.id eq stored[ChapterImportSessionsTable.id] }) {
+                it[state] = ImportSessionState.QUEUED.name
+                it[replaceExisting] = session.replaceExisting.bit()
+                it[queuePosition] = last + 1
+                it[queuedAt] = now
+                it[finishedAt] = null
+                it[updatedAt] = now
+                it[revision] = session.revision + 1
+            }
+            true
+        }
+
+    override fun move(
+        id: String,
+        after: String?,
+    ): ImportMoveOutcome =
+        db.write {
+            val rows = queueRows()
+            val moved = rows.firstOrNull { it[ChapterImportSessionsTable.publicId] == id } ?: return@write ImportMoveOutcome.CHANGED
+            if (moved[ChapterImportSessionsTable.state] == ImportSessionState.APPLYING.name) return@write ImportMoveOutcome.RUNNING
+            val running = rows.filter { it[ChapterImportSessionsTable.state] == ImportSessionState.APPLYING.name }
+            val waiting = (rows - running.toSet()).filter { it[ChapterImportSessionsTable.publicId] != id }.toMutableList()
+            val index =
+                when {
+                    after == null || running.any { it[ChapterImportSessionsTable.publicId] == after } -> {
+                        0
+                    }
+
+                    else -> {
+                        val anchor = waiting.indexOfFirst { it[ChapterImportSessionsTable.publicId] == after }
+                        if (anchor < 0) return@write ImportMoveOutcome.CHANGED
+                        anchor + 1
+                    }
+                }
+            waiting.add(index, moved)
+            // The session being applied keeps the first place; the others follow in their new order.
+            (running + waiting).forEachIndexed { position, row ->
+                if (row[ChapterImportSessionsTable.queuePosition] != position) {
+                    ChapterImportSessionsTable.update({ ChapterImportSessionsTable.id eq row[ChapterImportSessionsTable.id] }) {
+                        it[queuePosition] = position
+                        it[revision] = row[ChapterImportSessionsTable.revision] + 1
+                    }
+                }
+            }
+            ImportMoveOutcome.MOVED
+        }
+
+    override fun removeFinished(id: String): Boolean =
+        db.write {
+            ChapterImportSessionsTable.deleteWhere {
+                (ChapterImportSessionsTable.publicId eq id) and (ChapterImportSessionsTable.state inList FINISHED)
+            } > 0
+        }
+
+    override fun clearHistory(): List<String> =
+        db.write {
+            val finished = ChapterImportSessionsTable.state inList FINISHED
+            val ids =
+                ChapterImportSessionsTable
+                    .select(ChapterImportSessionsTable.publicId)
+                    .where { finished }
+                    .map { it[ChapterImportSessionsTable.publicId] }
+            ChapterImportSessionsTable.deleteWhere { finished }
+            ids
+        }
+
+    override fun counts(sessionIds: List<String>): Map<String, ImportItemCounts> =
+        db.read {
+            if (sessionIds.isEmpty()) return@read emptyMap()
+            val session = ChapterImportItemsTable.sessionId
+            val outcome = ChapterImportItemsTable.outcome
+            val marked = ChapterImportItemsTable.marked
+            val reason = ChapterImportItemsTable.outcomeReason
+            val total = ChapterImportItemsTable.id.count()
+            val groups =
+                ChapterImportItemsTable
+                    .select(session, outcome, marked, reason, total)
+                    .where { session inList sessionIds }
+                    .groupBy(session, outcome, marked, reason)
+                    .toList()
+                    .groupBy { it[session] }
+            val works =
+                ChapterImportItemsTable
+                    .select(session, ChapterImportItemsTable.libraryId)
+                    .where { (session inList sessionIds) and (marked eq 1) and ChapterImportItemsTable.libraryId.isNotNull() }
+                    .withDistinct()
+                    .groupBy({ it[session] }, { checkNotNull(it[ChapterImportItemsTable.libraryId]) })
+            sessionIds.associateWith { id ->
+                val rows = groups[id].orEmpty()
+                ImportItemCounts(
+                    items = rows.sumOf { it[total].toInt() },
+                    marked = rows.filter { it[marked] == 1 }.sumOf { it[total].toInt() },
+                    handled = rows.filter { it[marked] == 1 && it[outcome] != null }.sumOf { it[total].toInt() },
+                    outcomes =
+                        rows
+                            .filter { it[outcome] != null }
+                            .groupBy { ImportOutcome.valueOf(checkNotNull(it[outcome])) }
+                            .mapValues { (_, values) -> values.sumOf { it[total].toInt() } },
+                    reasons =
+                        rows
+                            .filter { it[outcome] != null && it[reason] != null }
+                            .groupBy { ImportOutcome.valueOf(checkNotNull(it[outcome])) }
+                            .mapValues { (_, values) ->
+                                values
+                                    .groupBy { checkNotNull(it[reason]) }
+                                    .mapValues { (_, same) -> same.sumOf { it[total].toInt() } }
+                            },
+                    libraryIds = works[id].orEmpty().sorted(),
+                )
+            }
+        }
+
+    override fun queuedChapters(
+        libraryIds: Set<String>,
+        except: String,
+    ): List<ImportQueuedChapter> =
+        db.read {
+            if (libraryIds.isEmpty()) return@read emptyList()
+            (ChapterImportItemsTable innerJoin ChapterImportSessionsTable)
+                .select(ChapterImportItemsTable.sessionId, ChapterImportItemsTable.libraryId, ChapterImportItemsTable.chapterId)
+                .where {
+                    (ChapterImportItemsTable.libraryId inList libraryIds) and ChapterImportItemsTable.chapterId.isNotNull() and
+                        (ChapterImportItemsTable.marked eq 1) and ChapterImportItemsTable.invalidReason.isNull() and
+                        ChapterImportItemsTable.outcome.isNull() and (ChapterImportItemsTable.localChapter eq 0) and
+                        (ChapterImportItemsTable.sessionId neq except) and (ChapterImportSessionsTable.state inList QUEUE)
+                }.map {
+                    ImportQueuedChapter(
+                        it[ChapterImportItemsTable.sessionId],
+                        checkNotNull(it[ChapterImportItemsTable.libraryId]),
+                        checkNotNull(it[ChapterImportItemsTable.chapterId]),
+                    )
+                }
         }
 
     override fun items(sessionId: String): List<ChapterImportItem> =
@@ -162,7 +363,18 @@ internal class ChapterImportPersistenceAdapter(
             row[ChapterImportSessionsTable.createdAt],
             row[ChapterImportSessionsTable.updatedAt],
             row[ChapterImportSessionsTable.expiresAt],
+            row[ChapterImportSessionsTable.queuePosition],
+            row[ChapterImportSessionsTable.queuedAt],
+            row[ChapterImportSessionsTable.finishedAt],
+            row[ChapterImportSessionsTable.attempt],
         )
+
+    private fun queueRows(): List<ResultRow> =
+        ChapterImportSessionsTable
+            .selectAll()
+            .where { ChapterImportSessionsTable.state inList QUEUE }
+            .orderBy(ChapterImportSessionsTable.queuePosition to SortOrder.ASC, ChapterImportSessionsTable.id to SortOrder.ASC)
+            .toList()
 
     private fun item(row: ResultRow): ChapterImportItem {
         val sourceId = row[ChapterImportItemsTable.detectedSourceId]
@@ -227,6 +439,11 @@ internal class ChapterImportPersistenceAdapter(
         )
     }
 }
+
+private val DRAFTS = ImportSessionState.entries.filter { it.draft }.map { it.name }
+private val QUEUE = ImportSessionState.entries.filter { it.queued }.map { it.name }
+private val FINISHED = ImportSessionState.entries.filter { it.finished }.map { it.name }
+private val OPEN = ImportSessionState.entries.filter { it.open }.map { it.name }
 
 /** Every column of an item row, for an insert or for an update that replaces the whole row. */
 private fun UpdateBuilder<*>.writeColumns(item: ChapterImportItem) {

@@ -17,7 +17,7 @@ const session = (id: string, state: ImportSession['state'] = 'UPLOADING', upload
   createdAt: 1,
   updatedAt: 1,
   expiresAt: 2,
-  limits: { maxFileBytes: 10, maxSessionBytes: 100, maxFiles: 5, maxItems: 5, expiryMillis: 1000 },
+  limits: { maxFileBytes: 10, maxSessionBytes: 100, maxFiles: 5, maxItems: 5, expiryMillis: 1000, maxPendingBytes: 1000 },
   blockers: [],
   items: [],
   works: {},
@@ -45,15 +45,15 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 it('keeps the newest answer when an older request resolves late', async () => {
-  const current = deferred<ImportSession | null>();
+  const current = deferred<ImportSession>();
   const { injector, imports } = harness({
-    current: vi.fn(() => current.promise),
+    session: vi.fn(() => current.promise),
     start: vi.fn(async () => session('new')),
     upload: vi.fn(() => new Subject<HttpEvent<ImportUpload>>()),
   });
 
   try {
-    const loading = imports.load();
+    const loading = imports.load('old');
 
     imports.add([{ path: 'a.cbz', file: new Blob([new Uint8Array(1)]) }]);
     await vi.runAllTimersAsync();
@@ -70,10 +70,12 @@ it('keeps the newest answer when an older request resolves late', async () => {
 it('opens on the upload step and creates the session with the first files, once', async () => {
   const start = vi.fn(async () => session('created'));
   const upload = vi.fn(() => new Subject<HttpEvent<ImportUpload>>());
-  const { injector, imports } = harness({ current: vi.fn(async () => null), start, upload });
+  const opened = vi.fn();
+  const { injector, imports } = harness({ session: opened, start, upload });
 
   try {
-    await imports.load();
+    await imports.load(null);
+    expect(opened).not.toHaveBeenCalled();
     expect(imports.step()).toBe('upload');
     expect(imports.limits()?.maxFiles).toBe(5);
     expect(start).not.toHaveBeenCalled();
@@ -88,34 +90,26 @@ it('opens on the upload step and creates the session with the first files, once'
   }
 });
 
-it('follows the session state and discards the report when another import starts', async () => {
-  const discard = vi.fn(async () => null);
-  const start = vi.fn(async () => session('next'));
-  const { injector, imports } = harness({
-    current: vi.fn(async () => session('done', 'DONE')),
-    discard,
-    start,
-    upload: vi.fn(() => new Subject<HttpEvent<ImportUpload>>()),
-  });
+it('maps every state to its step and opens the session the address names', async () => {
+  const opened = vi.fn(async () => session('done', 'DONE'));
+  const { injector, imports } = harness({ session: opened });
 
   try {
-    expect([stepOf(session('s', 'ANALYZING')), stepOf(session('s', 'REVIEW')), stepOf(session('s', 'APPLYING')), stepOf(null)]).toEqual([
+    const states: ImportSession['state'][] = ['ANALYZING', 'REVIEW', 'QUEUED', 'APPLYING', 'PAUSED', 'DONE', 'CANCELLED'];
+
+    expect([...states.map((state) => stepOf(session('s', state))), stepOf(null)]).toEqual([
       'analysis',
       'review',
       'confirmation',
+      'confirmation',
+      'confirmation',
+      'report',
+      'report',
       'upload',
     ]);
-    await imports.load();
+    await imports.load('done');
+    expect(opened).toHaveBeenCalledWith('done', expect.anything());
     expect(imports.step()).toBe('report');
-    await imports.newImport();
-    expect(discard).toHaveBeenCalledWith('done');
-    expect(imports.session()).toBeNull();
-    expect(imports.step()).toBe('upload');
-    expect(start).not.toHaveBeenCalled();
-    imports.add([{ path: 'a.cbz', file: new Blob([new Uint8Array(1)]) }]);
-    await vi.runAllTimersAsync();
-    expect(start).toHaveBeenCalledTimes(1);
-    expect(imports.uploadSession()?.id).toBe('next');
   } finally {
     injector.destroy();
   }
@@ -131,13 +125,12 @@ it('uploads a few files at a time with progress, cancels one and leaves out what
     return transfer.asObservable();
   });
   const { injector, imports } = harness({
-    current: vi.fn(async () => session('s')),
     upload,
     session: vi.fn(async () => session('s', 'UPLOADING', 4)),
   });
 
   try {
-    await imports.load();
+    await imports.load('s');
     const file = (size: number) => new Blob([new Uint8Array(size)]);
 
     imports.add([
@@ -181,30 +174,40 @@ it('uploads a few files at a time with progress, cancels one and leaves out what
 });
 
 it('follows the analysis until the review is ready and stops when the screen goes away', async () => {
-  const read = vi.fn().mockResolvedValueOnce(session('s', 'ANALYZING')).mockResolvedValueOnce(session('s', 'REVIEW'));
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(session('s', 'UPLOADING', 1))
+    .mockResolvedValueOnce(session('s', 'ANALYZING'))
+    .mockResolvedValueOnce(session('s', 'REVIEW'));
   const { injector, imports } = harness({
-    current: vi.fn(async () => session('s', 'UPLOADING', 1)),
     analyze: vi.fn(async () => session('s', 'ANALYZING')),
     session: read,
   });
 
-  await imports.load();
+  await imports.load('s');
   await imports.analyze();
   expect(imports.session()?.state).toBe('ANALYZING');
   await vi.advanceTimersByTimeAsync(1000);
   expect(imports.session()?.state).toBe('ANALYZING');
   await vi.advanceTimersByTimeAsync(1000);
   expect(imports.session()?.state).toBe('REVIEW');
-  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(3);
   injector.destroy();
   await vi.advanceTimersByTimeAsync(5000);
-  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(3);
 });
 
 it('translates import errors with the published limit and accepts only importable paths', () => {
   const tooMany = new HttpErrorResponse({ status: 413, error: { code: 'IMPORT_TOO_MANY_FILES', limit: 5 } });
 
   expect(importError(tooMany)).toEqual({ key: 'imports.errors.IMPORT_TOO_MANY_FILES', params: { limit: 5 } });
+  const gib = 1024 * 1024 * 1024;
+  const full = new HttpErrorResponse({
+    status: 413,
+    error: { code: 'IMPORT_PENDING_SPACE_FULL', limit: 100 * gib, draftBytes: 1.5 * gib, otherBytes: 98.5 * gib },
+  });
+
+  expect(importError(full)).toEqual({ key: 'imports.errors.IMPORT_PENDING_SPACE_FULL', params: { limit: 100, drafts: 1.5, others: 98.5 } });
   expect(importError(new HttpErrorResponse({ status: 0 })).key).toBe('errors.connection');
   expect(importable('Cap 1.cbz')).toBe(true);
   expect(importable('Obra/Cap 1/001.JPG')).toBe(true);

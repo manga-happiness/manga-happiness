@@ -538,7 +538,7 @@ try {
 
   // The batch work of the chapter import review: the chosen NSFW work stays while the switch hides it.
   page = await open(biaCookie);
-  await page.goto(`${base}/import/chapters`);
+  await page.goto(`${base}/import/chapters/new`);
   const image = await readFile(path.join(project, 'packages/extractor-runner/test/fixtures/tall.png'));
 
   await page.getByText(/por arquivo.*por importação/).waitFor();

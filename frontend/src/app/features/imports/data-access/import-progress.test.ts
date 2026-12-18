@@ -47,7 +47,15 @@ describe('import progress', () => {
       ],
     });
 
-    expect(progress).toEqual({ works: { done: 0, total: 2 }, chapters: { done: 0, total: 3 }, currentLibraryId: 'lib-a' });
+    expect(progress).toEqual({
+      works: { done: 0, total: 2 },
+      chapters: { done: 0, total: 3 },
+      currentLibraryId: 'lib-a',
+      perWork: [
+        { libraryId: 'lib-a', done: 0, total: 2 },
+        { libraryId: 'lib-b', done: 0, total: 1 },
+      ],
+    });
   });
 
   it('finishes a work only once every chapter of it has a result, whatever the outcome', () => {
@@ -65,8 +73,14 @@ describe('import progress', () => {
       works: { done: 2, total: 3 },
       chapters: { done: 3, total: 5 },
       currentLibraryId: 'lib-c',
+      // Each work keeps its own count, in the order the server applies them.
+      perWork: [
+        { libraryId: 'lib-a', done: 2, total: 2 },
+        { libraryId: 'lib-b', done: 1, total: 1 },
+        { libraryId: 'lib-c', done: 0, total: 2 },
+      ],
     });
-    expect(importProgress({ items: items.map((entry) => ({ ...entry, ...outcome('IMPORTED') })) })).toEqual({
+    expect(importProgress({ items: items.map((entry) => ({ ...entry, ...outcome('IMPORTED') })) })).toMatchObject({
       works: { done: 3, total: 3 },
       chapters: { done: 5, total: 5 },
       currentLibraryId: null,
@@ -91,11 +105,11 @@ describe('import progress', () => {
 
   it('shows both counts as text, with the same keys and parameters in both languages', () => {
     const html = read('../import-progress/import-progress.html');
-    const keys = ['current', 'works', 'worksText', 'chapters', 'chaptersText'].map((key) => `imports.progress.${key}`);
+    const keys = ['current', 'works', 'worksText', 'chapters', 'chaptersText', 'perWork', 'noWork'].map((key) => `imports.progress.${key}`);
 
-    for (const key of ['imports.progress.worksText', 'imports.progress.chaptersText']) {
-      expect(html.split(`'${key}'`)).toHaveLength(3);
-    }
+    // Shown as text and as the bar's accessible value: the works once, the chapters overall and per work.
+    expect(html.split(`'imports.progress.worksText'`)).toHaveLength(3);
+    expect(html.split(`'imports.progress.chaptersText'`)).toHaveLength(5);
 
     expect(html).toContain('[attr.aria-valuetext]');
 

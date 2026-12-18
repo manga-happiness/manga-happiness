@@ -1,0 +1,35 @@
+.batches {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.batch.highlighted {
+  outline: 2px solid var(--p-primary-color);
+  outline-offset: 2px;
+}
+
+.title {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.position {
+  min-width: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.cdk-drag-preview {
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 20%);
+}
+
+.cdk-drag-placeholder {
+  opacity: 0.4;
+}
+
+.cdk-drop-list-dragging .batch:not(.cdk-drag-placeholder) {
+  transition: transform 200ms ease;
+}

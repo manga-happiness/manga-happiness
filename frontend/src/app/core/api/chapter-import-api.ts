@@ -2,8 +2,12 @@ import { HttpClient, HttpHeaders, type HttpEvent } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { Observable } from 'rxjs';
 import type {
+  ImportBatch,
   ImportChapter,
+  ImportDrafts,
+  ImportHistory,
   ImportLimits,
+  ImportQueueAction,
   ImportLocalChapter,
   ImportSession,
   ImportSettings,
@@ -14,14 +18,63 @@ import { request, segment } from './http-request.js';
 
 const base = 'api/imports/chapters';
 
-/** The chapter import of curators and administrators: a durable session per user. */
+/**
+ * The chapter import of curators and administrators: private drafts per user, and the server queue
+ * and history every curator and administrator shares.
+ */
 @Injectable({ providedIn: 'root' })
 export class ChapterImportApi {
   private readonly http = inject(HttpClient);
 
-  /** The caller's session that was not discarded, or null. */
-  async current(signal?: AbortSignal): Promise<ImportSession | null> {
-    return (await request(this.http.get<ImportSession | null>(`${base}/current`), signal)) ?? null;
+  /** The queue in the order it applies imports. */
+  queue(signal?: AbortSignal) {
+    return request(this.http.get<ImportBatch[]>(`${base}/queue`), signal);
+  }
+
+  /** One page of the history, newest finished first. */
+  history(page: number, size: number, signal?: AbortSignal) {
+    return request(this.http.get<ImportHistory>(`${base}/history`, { params: { page, size } }), signal);
+  }
+
+  /** The caller's drafts and the space every pending import takes. */
+  drafts(signal?: AbortSignal) {
+    return request(this.http.get<ImportDrafts>(`${base}/drafts`), signal);
+  }
+
+  /** Moves an import of the queue right after [after], or to the start when it is null. */
+  move(id: string, after: string | null) {
+    return request(this.http.post<null>(`${base}/${segment(id)}/move`, { after }));
+  }
+
+  pause(id: string) {
+    return request(this.http.post<null>(`${base}/${segment(id)}/pause`, {}));
+  }
+
+  resume(id: string) {
+    return request(this.http.post<null>(`${base}/${segment(id)}/resume`, {}));
+  }
+
+  /** Puts a finished import back in the queue with only the chapters that failed. */
+  retry(id: string) {
+    return request(this.http.post<null>(`${base}/${segment(id)}/retry`, {}));
+  }
+
+  cancel(id: string) {
+    return request(this.http.post<null>(`${base}/${segment(id)}/cancel`, {}));
+  }
+
+  /** Pauses, resumes or cancels every import of the queue the action applies to. */
+  changeAll(action: ImportQueueAction) {
+    return request(this.http.post<{ changed: number }>(`${base}/actions`, { action }));
+  }
+
+  /** Removes a finished import from the history; its chapters stay downloaded. */
+  remove(id: string) {
+    return request(this.http.delete<null>(`${base}/${segment(id)}`));
+  }
+
+  clearHistory() {
+    return request(this.http.delete<{ removed: number }>(`${base}/history`));
   }
 
   /** The published limits, also before a session exists. */

@@ -1,6 +1,6 @@
-import { LucideLoaderCircle, LucideRefreshCw, LucideSearch } from '@lucide/angular';
+import { LucideLoaderCircle, LucideRefreshCw, LucideSearch, LucideTriangleAlert } from '@lucide/angular';
 import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import type { ImportItem } from '../../../core/api/chapter-import.models.js';
@@ -203,6 +203,7 @@ export function itemRow(
     LucideLoaderCircle,
     LucideRefreshCw,
     LucideSearch,
+    LucideTriangleAlert,
     RouterLink,
     TranslatePipe,
     ButtonModule,
@@ -217,6 +218,7 @@ export class ImportReview {
   protected readonly imports = inject(ChapterImportSession);
   private readonly confirmation = inject(Confirmation);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly router = inject(Router);
 
   protected readonly filters = REVIEW_FILTERS;
   protected readonly filter = signal<ReviewFilter>('ALL');
@@ -407,8 +409,9 @@ export class ImportReview {
       this.destroyRef,
     );
 
-    if (accepted) {
-      await this.imports.confirm(session.replaceExisting);
+    // In the queue, the import shows on the queue tab, highlighted.
+    if (accepted && (await this.imports.confirm(session.replaceExisting))) {
+      void this.router.navigate(['/import/chapters'], { queryParams: { tab: 'queue', highlight: session.id } });
     }
   }
 }

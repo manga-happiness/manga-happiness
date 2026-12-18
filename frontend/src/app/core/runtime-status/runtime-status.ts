@@ -42,6 +42,7 @@ export class RuntimeStatus {
   private readonly readingHistoryListeners = new Set<() => void>();
   private readonly logsListeners = new Set<() => void>();
   private readonly chapterMaintenanceListeners = new Set<() => void>();
+  private readonly importsListeners = new Set<() => void>();
   private readonly coordinator = new SseCoordinator({
     openEvents: () => this.runtimeApi.events(),
     status: (status, reconnected) => {
@@ -104,6 +105,12 @@ export class RuntimeStatus {
         return;
       }
 
+      if (area === 'imports') {
+        this.importsListeners.forEach((listener) => listener());
+
+        return;
+      }
+
       if (area === 'source-management') {
         void this.sources.reloadSourceManagement();
       } else if (area === 'library' || revision === undefined || revision > this.snapshot().cursor) {
@@ -158,6 +165,13 @@ export class RuntimeStatus {
    * only); the notice carries only a revision, so the owner reads the runs through the API.
    * Returns the function that stops it.
    */
+  /** The chapter imports changed: the queue, the history or the drafts (curators and administrators only). */
+  onImportsChange(listener: () => void): () => void {
+    this.importsListeners.add(listener);
+
+    return () => this.importsListeners.delete(listener);
+  }
+
   onChapterMaintenanceChange(listener: () => void): () => void {
     this.chapterMaintenanceListeners.add(listener);
 

@@ -107,6 +107,7 @@ internal fun Route.settingsPageRoutes() {
                                 body.imports.maxFileBytes ?: throw ChapterImportFailure(ChapterImportFailure.INVALID_SETTINGS),
                                 body.imports.maxSessionBytes ?: throw ChapterImportFailure(ChapterImportFailure.INVALID_SETTINGS),
                                 body.imports.maxFiles ?: throw ChapterImportFailure(ChapterImportFailure.INVALID_SETTINGS),
+                                body.imports.maxPendingBytes,
                             )
                         DownloadsResult(
                             DownloadSettingsBody.of(output),

@@ -118,7 +118,7 @@ class ChapterImportApiTest {
         val deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos()
         while (true) {
             val view = call("/api/imports/chapters/$session", cookie).tree()
-            if (view.path("state").asString() !in setOf("ANALYZING", "APPLYING")) return view
+            if (view.path("state").asString() !in setOf("ANALYZING", "QUEUED", "APPLYING")) return view
             check(System.nanoTime() < deadline) { "Session $session did not settle" }
             Thread.sleep(50)
         }
@@ -384,7 +384,10 @@ class ChapterImportApiTest {
 
             // Readers never reach the import, not even to look.
             for ((method, path) in listOf(
-                "GET" to "/api/imports/chapters/current",
+                "GET" to "/api/imports/chapters/queue",
+                "GET" to "/api/imports/chapters/history",
+                "GET" to "/api/imports/chapters/drafts",
+                "POST" to "/api/imports/chapters/actions",
                 "POST" to "/api/imports/chapters",
                 "GET" to "/api/imports/chapters/works",
             )) {
@@ -398,11 +401,13 @@ class ChapterImportApiTest {
             val defaults = app.call("/api/settings/imports", admin).tree()
             assertEquals(2147483648, defaults.path("maxFileBytes").asLong())
             assertEquals(20000, defaults.path("maxFiles").asInt())
+            assertEquals(107374182400, defaults.path("maxPendingBytes").asLong())
             for (invalid in listOf(
                 """{"maxFileBytes":4096,"maxSessionBytes":21474836480,"maxFiles":10}""",
                 """{"maxFileBytes":2147483648,"maxSessionBytes":1048576,"maxFiles":10}""",
                 """{"maxFileBytes":1048576,"maxSessionBytes":21474836480,"maxFiles":0}""",
                 """{"maxFileBytes":1048576}""",
+                """{"maxFileBytes":1048576,"maxSessionBytes":21474836480,"maxFiles":10,"maxPendingBytes":1048576}""",
             )) {
                 val refused = app.call("/api/settings/imports", admin, "PUT", invalid)
                 assertEquals(400, refused.statusCode(), invalid)
@@ -424,7 +429,13 @@ class ChapterImportApiTest {
                     .path("maxFileBytes")
                     .asLong(),
             )
-            assertEquals(204, app.call("/api/imports/chapters/current", curator).statusCode())
+            assertEquals(
+                0,
+                app
+                    .call("/api/imports/chapters/queue", curator)
+                    .tree()
+                    .size(),
+            )
             val created = app.call("/api/imports/chapters", curator, "POST")
             assertEquals(201, created.statusCode(), String(created.body()))
             assertTrue(
@@ -478,8 +489,10 @@ class ChapterImportApiTest {
 
             val confirmed = app.call("/api/imports/chapters/$session/confirm", curator, "POST", """{"replaceExisting":false}""")
             assertEquals(200, confirmed.statusCode(), String(confirmed.body()))
+            assertEquals("QUEUED", confirmed.tree().path("state").asString())
             val report = app.settled(session, curator)
             assertEquals("DONE", report.path("state").asString())
+            assertEquals("curadora", report.path("ownerName").asString())
             val result = report.path("items").path(0).path("result")
             assertEquals("IMPORTED", result.path("outcome").asString())
             // A downloaded chapter of origin IMPORTED, and no job in the queue or the history.
@@ -519,6 +532,31 @@ class ChapterImportApiTest {
             assertEquals(2, imported.path("pageCount").asInt())
             val pages = app.call(apiBase.resolve(imported.path("pagesUrl").asString()).toString(), key = key).tree().path("pages")
             assertArrayEquals(images[0], app.call(apiBase.resolve(pages.path(0).path("url").asString()).toString(), key = key).body())
+
+            // Every curator sees the finished import in the history, and anyone of them can remove it.
+            val history = app.call("/api/imports/chapters/history", other).tree()
+            assertEquals(1, history.path("total").asInt())
+            val listed = history.path("batches").path(0)
+            assertEquals(session, listed.path("id").asString())
+            assertEquals("curadora", listed.path("ownerName").asString())
+            assertEquals(1, listed.path("outcomes").path("IMPORTED").asInt())
+            assertEquals(listOf("Work"), listed.path("titles").items().map { it.asString() })
+            assertEquals(200, app.call("/api/imports/chapters/$session", other).statusCode())
+            assertEquals(400, app.call("/api/imports/chapters/history?size=7", other).statusCode())
+            val paused = app.call("/api/imports/chapters/actions", other, "POST", """{"action":"pause"}""")
+            assertEquals(0, paused.tree().path("changed").asInt())
+            assertEquals(409, app.call("/api/imports/chapters/$session/pause", other, "POST").statusCode())
+            assertEquals(204, app.call("/api/imports/chapters/$session", other, "DELETE").statusCode())
+            assertEquals(404, app.call("/api/imports/chapters/$session", curator).statusCode())
+            assertEquals(
+                0,
+                app
+                    .call("/api/imports/chapters/history", curator)
+                    .tree()
+                    .path("total")
+                    .asInt(),
+            )
+            assertTrue(seed.downloaded.downloaded(downloaded.id) != null)
 
             // The import created no job: the queue and its history do not list it.
             assertEquals(404, app.call("/api/downloads/${downloaded.id}", curator).statusCode())

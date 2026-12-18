@@ -23,6 +23,7 @@ const REASONS = new Set([
   'IMPORT_FAILED',
   'IMPORT_WORK_NOT_IN_LIBRARY',
   'IMPORT_CHAPTER_NOT_IN_LIST',
+  'CANCELLED',
 ]);
 
 /** Translation key of an item reason; an unknown code is shown with a generic text, never as is. */
@@ -31,5 +32,9 @@ export function reasonKey(code: string | null | undefined): string {
 }
 
 export const outcomeKey = (outcome: ImportOutcome) => `imports.outcome.${outcome}`;
+
+/** Translation key of the state of an import, as the lists and the import screen show it. */
+export const stateKey = (state: string, running = false) =>
+  running && (state === 'PAUSED' || state === 'CANCELLED') ? `imports.state.${state}_RUNNING` : `imports.state.${state}`;
 
 export const layerKey = (layer: SuggestionLayer) => `imports.layer.${layer}`;

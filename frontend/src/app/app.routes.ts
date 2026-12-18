@@ -148,15 +148,15 @@ export const routes: Routes = [
             loadComponent: () => import('./features/downloads/downloads-page/downloads-page.js').then((m) => m.DownloadsPage),
           },
           {
-            // The chapter import changes the library's downloads. The page moves the
-            // address to the step the import is in.
+            // The chapter import changes the library's downloads. The list of imports: the
+            // server queue, the history and the caller's drafts, one tab each.
             path: 'import/chapters',
             canActivate: [curator],
-            loadComponent: () => import('./features/imports/import-page/import-page.js').then((m) => m.ImportPage),
+            loadComponent: () => import('./features/imports/import-list-page/import-list-page.js').then((m) => m.ImportListPage),
           },
           {
-            // One address per step: upload, analysis, review, confirmation and report.
-            path: 'import/chapters/:step',
+            // One import: `new` for the upload of a new draft, then the draft's own ID.
+            path: 'import/chapters/:id',
             canActivate: [curator],
             loadComponent: () => import('./features/imports/import-page/import-page.js').then((m) => m.ImportPage),
           },

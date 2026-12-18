@@ -61,7 +61,7 @@ class PersistenceStartupTest {
             val settings = it.get(SettingsStore::class.java)
             settings.saveSettings(settings.settings().copy(saveAsCbz = false))
             assertEquals(
-                "13",
+                "15",
                 it.persistence.flyway
                     .info()
                     .current()

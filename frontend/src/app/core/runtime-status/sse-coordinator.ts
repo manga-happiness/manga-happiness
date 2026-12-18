@@ -17,6 +17,7 @@ const invalidationAreas = [
   'backup',
   'logs',
   'chapter-maintenance',
+  'imports',
   'chapter-status',
   'reading-history',
   'updates',

@@ -302,7 +302,9 @@ object RoutePolicy {
             RouteAccess.CURATOR,
             "GET",
             "/api/imports/chapters/limits",
-            "/api/imports/chapters/current",
+            "/api/imports/chapters/queue",
+            "/api/imports/chapters/history",
+            "/api/imports/chapters/drafts",
             "/api/imports/chapters/works",
             "/api/imports/chapters/works/{libraryId}/chapters",
             "/api/imports/chapters/{sessionId}",
@@ -321,7 +323,14 @@ object RoutePolicy {
             "/api/imports/chapters/{sessionId}/options",
             "/api/imports/chapters/{sessionId}/confirm",
             "/api/imports/chapters/{sessionId}/discard",
+            "/api/imports/chapters/{sessionId}/move",
+            "/api/imports/chapters/{sessionId}/pause",
+            "/api/imports/chapters/{sessionId}/resume",
+            "/api/imports/chapters/{sessionId}/cancel",
+            "/api/imports/chapters/{sessionId}/retry",
+            "/api/imports/chapters/actions",
         )
+        rule(RouteAccess.CURATOR, "DELETE", "/api/imports/chapters/history", "/api/imports/chapters/{sessionId}")
 
         // Mihon backups: every role imports into and exports its own collection.
         rule(

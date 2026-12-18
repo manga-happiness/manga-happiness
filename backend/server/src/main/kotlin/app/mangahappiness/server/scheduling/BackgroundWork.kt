@@ -26,6 +26,8 @@ class BackgroundWork private constructor(
     fun stopForRestore() {
         val chapterMaintenance = components.chapterMaintenance
         chapterMaintenance.administration.cancel()
+        // The import queue stops too: the chapter being promoted ends, and the next start goes on from it.
+        runCatching { components.imports.service.close() }
         close()
         // Without a worker (or one that stopped first), the cancelling run is closed here.
         chapterMaintenance.service.settleCancelling()
