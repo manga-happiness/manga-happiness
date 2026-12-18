@@ -2,7 +2,7 @@ import { LucideDownload, LucidePlay, LucideUpload } from '@lucide/angular';
 import { ButtonDirective } from '@openng/optimus-ui/button';
 import { Popover } from '@openng/optimus-ui/popover';
 import { SkeletonModule } from '@openng/optimus-ui/skeleton';
-import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -106,8 +106,26 @@ export class LibraryPage {
     const runtime = inject(RuntimeStatus);
     let lastCriteria: ReturnType<LibraryPage['filters']> | undefined;
     let lastRefresh: number | undefined;
+    let lastReadingRefresh: number | undefined;
+    const page = new LatestRead((signal, background) => {
+      if (!background) {
+        this.pageLoading.set(true);
+        this.pageError.set('');
+      }
 
-    effect((onCleanup) => {
+      return this.loadPage(untracked(this.filters), signal, background);
+    });
+    const reading = new LatestRead((signal, background) => {
+      if (!background) this.readingErrorState.set('');
+
+      return this.loadReading(signal, background);
+    });
+
+    this.destroyRef.onDestroy(() => {
+      page.cancel();
+      reading.cancel();
+    });
+    effect(() => {
       const criteria = this.filters();
 
       if (!this.filtersReady()) return;
@@ -122,18 +140,14 @@ export class LibraryPage {
         this.library.entries();
       }
 
-      const keepPage = this.personal && criteria === lastCriteria && refresh === lastRefresh;
-      const controller = new AbortController();
+      const changed = criteria !== lastCriteria || refresh !== lastRefresh;
 
       lastCriteria = criteria;
       lastRefresh = refresh;
-      onCleanup(() => controller.abort());
-      this.pageLoading.set(true);
-      this.pageError.set('');
-      void this.loadPage(criteria, controller.signal, keepPage);
+      untracked(() => (changed ? page.start() : page.refresh()));
     });
-    effect((onCleanup) => {
-      this.refresh();
+    effect(() => {
+      const refresh = this.refresh();
 
       if (this.personal) {
         runtime.updatesRevision();
@@ -141,11 +155,10 @@ export class LibraryPage {
         this.library.entries();
       }
 
-      const controller = new AbortController();
+      const changed = refresh !== lastReadingRefresh;
 
-      onCleanup(() => controller.abort());
-      this.readingErrorState.set('');
-      void this.loadReading(controller.signal);
+      lastReadingRefresh = refresh;
+      untracked(() => (changed ? reading.start() : reading.refresh()));
     });
     void this.loadFilters();
   }
@@ -296,11 +309,17 @@ export class LibraryPage {
     void this.flushFilters();
   }
 
+  /**
+   * Reads the page of the criteria. A background read follows a data change: it keeps the shown page
+   * (and, in the personal library, its number) and leaves a failure to the next change or retry.
+   */
   private async loadPage(
     { query, categories, personalCategories, page, statuses, hideNsfw, sort }: ReturnType<LibraryPage['filters']>,
     signal: AbortSignal,
-    keepPage: boolean,
+    background: boolean,
   ) {
+    const keepPage = background && this.personal;
+
     try {
       const result = this.personal
         ? await this.personalApi.page(query.trim(), categories, personalCategories, page, signal, statuses, hideNsfw, sort)
@@ -321,10 +340,11 @@ export class LibraryPage {
           this.criteria.update((criteria) => ({ ...criteria, page: 1 }));
         } else {
           this.resultState.set(result);
+          this.pageError.set('');
         }
       }
     } catch (error) {
-      if (!signal.aborted) {
+      if (!signal.aborted && !(background && this.resultState())) {
         this.pageError.set(errorMessage(error));
       }
     } finally {
@@ -334,18 +354,60 @@ export class LibraryPage {
     }
   }
 
-  private async loadReading(signal: AbortSignal) {
+  private async loadReading(signal: AbortSignal, background: boolean) {
     try {
       const reading = await this.reading.library(signal);
 
       if (!signal.aborted) {
         this.libraryReading.set(new Map(Object.entries(reading)));
+        this.readingErrorState.set('');
       }
     } catch (error) {
-      if (!signal.aborted) {
+      if (!signal.aborted && !background) {
         this.libraryReading.set(new Map());
         this.readingErrorState.set(errorMessage(error));
       }
     }
+  }
+}
+
+/**
+ * One read at a time. Starting a read cancels the running one; a data change never does: it marks
+ * the running read stale and reads once more, in the background, after it ends.
+ */
+class LatestRead {
+  private running: AbortController | undefined;
+  private stale = false;
+
+  constructor(private readonly read: (signal: AbortSignal, background: boolean) => Promise<void>) {}
+
+  start(background = false) {
+    this.running?.abort();
+
+    const controller = new AbortController();
+
+    this.running = controller;
+    this.stale = false;
+    void this.read(controller.signal, background).finally(() => {
+      if (this.running !== controller) return;
+
+      this.running = undefined;
+
+      if (this.stale) this.start(true);
+    });
+  }
+
+  refresh() {
+    if (this.running) {
+      this.stale = true;
+    } else {
+      this.start(true);
+    }
+  }
+
+  cancel() {
+    this.running?.abort();
+    this.running = undefined;
+    this.stale = false;
   }
 }

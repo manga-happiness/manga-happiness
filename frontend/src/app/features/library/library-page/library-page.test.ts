@@ -93,6 +93,74 @@ it.each<readonly ChapterStatus[]>([[], ['unread']])(
   },
 );
 
+it('reads once more after a data change without cancelling the running read or hiding the shown page', async () => {
+  const { component, injector, flush, page, updatesRevision } = openLibrary();
+  const shown = { items: [], hasMore: false, libraryEmpty: false, total: 0 };
+
+  try {
+    await settle();
+    flush();
+    await settle();
+    expect(page).toHaveBeenCalledTimes(1);
+
+    let finish!: (value: typeof shown) => void;
+
+    page.mockImplementationOnce(() => new Promise((complete) => (finish = complete)));
+    updatesRevision.set(1);
+    flush();
+    expect(page).toHaveBeenCalledTimes(2);
+    expect(component['loading']()).toBe(false);
+
+    const running = page.mock.calls[1]![4]!;
+
+    updatesRevision.set(2);
+    flush();
+    updatesRevision.set(3);
+    flush();
+    expect(running.aborted).toBe(false);
+    expect(page).toHaveBeenCalledTimes(2);
+
+    finish(shown);
+    await settle();
+    await settle();
+    expect(page).toHaveBeenCalledTimes(3);
+    expect(component['loading']()).toBe(false);
+    expect(component['result']()).not.toBeNull();
+
+    page.mockRejectedValueOnce(new Error('offline'));
+    updatesRevision.set(4);
+    flush();
+    await settle();
+    await settle();
+    expect(component['error']()).toBe('');
+    expect(component['result']()).not.toBeNull();
+  } finally {
+    injector.destroy();
+  }
+});
+
+it('cancels the running read when the criteria change', async () => {
+  const { component, injector, flush, page } = openLibrary();
+
+  try {
+    await settle();
+    flush();
+    await settle();
+    page.mockImplementationOnce(() => new Promise(() => undefined));
+    component['setText']('Work');
+    flush();
+
+    const running = page.mock.lastCall![4]!;
+
+    component['setText']('Other');
+    flush();
+    expect(running.aborted).toBe(true);
+    expect(page.mock.lastCall![0]).toBe('Other');
+  } finally {
+    injector.destroy();
+  }
+});
+
 it('waits for restored filters, keeps search and pagination transient, and retries the latest edit', async () => {
   let resolve!: (saved: LibraryFilterSnapshot) => void;
   const saved = new Promise<LibraryFilterSnapshot>((complete) => (resolve = complete));
