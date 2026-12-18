@@ -298,17 +298,26 @@ class LocalDownloadFiles(
             end: Int,
         ) = String(head.copyOfRange(start, end), Charsets.US_ASCII)
 
-        fun ends(bytes: ByteArray): Boolean =
+        // Tools and sites often leave a line break or zeros after an image's end; the image is whole,
+        // so a short run of that padding is skipped before the end marker is looked for.
+        val tail =
             FileChannel.open(file, READ).use { channel ->
-                if (size < bytes.size) {
-                    false
-                } else {
-                    val tail = ByteBuffer.allocate(bytes.size)
-                    channel.position(size - bytes.size)
-                    channel.read(tail)
-                    tail.array().contentEquals(bytes)
+                val length = minOf(size, (MAX_TRAILING_PADDING + END_MARKER_BYTES).toLong()).toInt()
+                val buffer = ByteBuffer.allocate(length)
+                channel.position(size - length)
+                while (buffer.hasRemaining()) {
+                    if (channel.read(buffer) < 0) break
                 }
+                buffer.array()
             }
+        var padding = 0
+        while (padding < MAX_TRAILING_PADDING && padding < tail.size && tail[tail.size - 1 - padding] in TRAILING_PADDING) padding++
+        val end = size - padding
+
+        fun ends(bytes: ByteArray): Boolean {
+            val last = tail.size - padding
+            return last >= bytes.size && tail.copyOfRange(last - bytes.size, last).contentEquals(bytes)
+        }
         val valid =
             head.size >= 16 &&
                 when (extension) {
@@ -327,7 +336,7 @@ class LocalDownloadFiles(
 
                     "webp" -> {
                         ascii(0, 4) == "RIFF" && ascii(8, 12) == "WEBP" &&
-                            Integer.toUnsignedLong(ByteBuffer.wrap(head, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int) + 8 == size
+                            Integer.toUnsignedLong(ByteBuffer.wrap(head, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int) + 8 in end..size
                     }
 
                     "avif" -> {
@@ -345,6 +354,13 @@ class LocalDownloadFiles(
 
     private companion object {
         const val MAX_EXPECTED = 4096
+
+        /** The most padding (line breaks, spaces, zeros) accepted after an image's end marker. */
+        const val MAX_TRAILING_PADDING = 4096
+
+        /** The longest end marker checked, PNG's IEND chunk. */
+        const val END_MARKER_BYTES = 12
+        val TRAILING_PADDING = setOf<Byte>(0x00, 0x09, 0x0a, 0x0d, 0x20)
         val STORAGE_ID = Regex("[A-Za-z0-9-]{1,128}")
     }
 

@@ -59,6 +59,43 @@ class LocalDownloadFilesTest {
     }
 
     @Test
+    fun `an image followed by a line break or zeros is whole, but one cut or with data after its end is not`() {
+        val files = LocalDownloadFiles(directory.resolve("staging"))
+        val png = DownloadCoordinatorTest.png()
+        val jpeg = TestImages.jpegHeader(8, 12)
+
+        fun stored(
+            bytes: ByteArray,
+            type: String,
+            index: Int,
+        ) = runCatching {
+            files.receive(
+                page.copy(index = index, operationId = "pad-$index"),
+                SourceImage(type, bytes.size.toLong(), ByteArrayInputStream(bytes)),
+            ) {
+                false
+            }
+        }
+        val newline = byteArrayOf(0x0a)
+        // Whole images with the padding tools and sites leave after the end, kept as they came.
+        for ((index, bytes) in listOf(jpeg + newline, jpeg + byteArrayOf(0x0d, 0x0a), png + newline, png + ByteArray(512)).withIndex()) {
+            val type = if (index < 2) "image/jpeg" else "image/png"
+            val kept = stored(bytes, type, index).getOrThrow()
+            assertEquals(bytes.size.toLong(), kept.bytes)
+        }
+        // Cut before the end marker, data after it, or more padding than any tool leaves: refused.
+        for ((index, bytes) in listOf(
+            png.copyOf(png.size - 12),
+            jpeg.copyOf(jpeg.size - 2) + newline,
+            png + "<html>".toByteArray(),
+            png + ByteArray(4097),
+        ).withIndex()) {
+            val failure = stored(bytes, if (index == 1) "image/jpeg" else "image/png", 10 + index).exceptionOrNull()
+            assertEquals("INVALID_IMAGE_BYTES", (failure as? FileFailure)?.code, "case $index")
+        }
+    }
+
+    @Test
     fun `a page whose header is cut or has a zero dimension is invalid, while every format with a whole header is kept`() {
         val files = LocalDownloadFiles(directory.resolve("staging"))
 
