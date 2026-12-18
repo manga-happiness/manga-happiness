@@ -4,6 +4,18 @@
 @if (downloads.error(); as error) {
   <div class="notice error" role="alert">{{ error | translate }}</div>
 }
+@if (downloads.verifying()) {
+  <p class="notice" role="status">{{ 'catalog.verifying' | translate }}</p>
+} @else if (verification(); as notice) {
+  <p
+    class="notice"
+    [class.success]="notice.tone === 'success'"
+    [class.error]="notice.tone === 'error'"
+    [attr.role]="notice.tone === 'error' ? 'alert' : 'status'"
+  >
+    {{ notice.key | translate: notice.params }}
+  </p>
+}
 @if (sent(); as count) {
   <p class="notice success" role="status">
     {{ 'search.sent' | translate: { count: count | uiNumber } }}

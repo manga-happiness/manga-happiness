@@ -84,6 +84,17 @@ export interface DownloadedChapter {
   previousVersion: boolean;
 }
 
+/**
+ * A downloaded chapter checked against every SHA-256 of its manifest: `UNREADABLE` when its files
+ * are missing or no longer match the manifest's structure. Pages count from 1, in reading order.
+ */
+export interface ChapterVerification {
+  status: 'VERIFIED' | 'MISMATCH' | 'UNREADABLE';
+  pageCount: number;
+  mismatchedPages: number[];
+  metadataMismatch: boolean;
+}
+
 /** Global download settings applied to new admissions. */
 export interface DownloadSettings {
   maxSources: number;

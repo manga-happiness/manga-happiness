@@ -1,8 +1,12 @@
 import '@angular/compiler';
-import { describe, expect, it } from 'vitest';
+import { Injector, signal, ɵChangeDetectionScheduler, ɵEffectScheduler } from '@angular/core';
+import { describe, expect, it, vi } from 'vitest';
 import type { Chapter } from '../../../core/api/catalog.models.js';
-import type { Job, JobStatus } from '../../../core/api/downloads.models.js';
-import { chapterDownloadStates, downloadedFromDetails, downloadedFromServer } from './chapter-downloads.js';
+import { DownloadsApi } from '../../../core/api/downloads-api.js';
+import type { ChapterVerification, Job, JobStatus } from '../../../core/api/downloads.models.js';
+import { StorageApi } from '../../../core/api/storage-api.js';
+import { RuntimeStatus } from '../../../core/runtime-status/runtime-status.js';
+import { ChapterDownloads, chapterDownloadStates, downloadedFromDetails, downloadedFromServer } from './chapter-downloads.js';
 
 const job = (id: string, chapterId: string, status: JobStatus, extra: Partial<Job> = {}): Job => ({
   id,
@@ -88,5 +92,46 @@ describe('chapter download states', () => {
       c2: { downloadId: 'd2', previousVersion: true },
       c3v2: { downloadId: null, previousVersion: false },
     });
+  });
+});
+
+describe('the SHA-256 check of a downloaded chapter', () => {
+  it('runs one check at a time and publishes a failure instead of a result', async () => {
+    let finish!: (value: ChapterVerification) => void;
+    const verifyDownloadedChapter = vi.fn(() => new Promise<ChapterVerification>((resolve) => (finish = resolve)));
+    const injector = Injector.create({
+      providers: [
+        { provide: ɵEffectScheduler, useFactory: () => ɵEffectScheduler.ɵprov.factory() },
+        { provide: ɵChangeDetectionScheduler, useValue: { notify: vi.fn() } },
+        {
+          provide: RuntimeStatus,
+          useValue: { snapshot: signal({ cursor: 0, jobs: [], sessions: [], interventions: [] }), chapterStatusRevision: signal(0) },
+        },
+        { provide: StorageApi, useValue: {} },
+        { provide: DownloadsApi, useValue: { verifyDownloadedChapter } },
+        ChapterDownloads,
+      ],
+    });
+
+    try {
+      const downloads = injector.get(ChapterDownloads);
+      const mismatch: ChapterVerification = { status: 'MISMATCH', pageCount: 3, mismatchedPages: [2], metadataMismatch: false };
+      const running = downloads.verify('d1');
+
+      expect(downloads.verifying()).toBe('d1');
+      expect(await downloads.verify('d2')).toBeNull();
+      expect(verifyDownloadedChapter).toHaveBeenCalledTimes(1);
+      finish(mismatch);
+      expect(await running).toEqual(mismatch);
+      expect(downloads.verifying()).toBeNull();
+      expect(downloads.error()).toBe('');
+
+      verifyDownloadedChapter.mockRejectedValueOnce(new Error('offline'));
+      expect(await downloads.verify('d1')).toBeNull();
+      expect(downloads.error()).not.toBe('');
+      expect(downloads.verifying()).toBeNull();
+    } finally {
+      injector.destroy();
+    }
   });
 });

@@ -2,7 +2,7 @@ import { DestroyRef, Injectable, effect, inject, signal, untracked } from '@angu
 import { DownloadsApi } from '../../../core/api/downloads-api.js';
 import { errorMessage } from '../../../core/api/api-errors.js';
 import type { Chapter } from '../../../core/api/catalog.models.js';
-import type { DownloadedChapter, Job } from '../../../core/api/downloads.models.js';
+import type { ChapterVerification, DownloadedChapter, Job } from '../../../core/api/downloads.models.js';
 import { jobTerminal } from '../../../core/api/downloads.models.js';
 import { StorageApi } from '../../../core/api/storage-api.js';
 import { RuntimeStatus } from '../../../core/runtime-status/runtime-status.js';
@@ -94,6 +94,7 @@ export class ChapterDownloads {
   private readonly downloadsApi = inject(DownloadsApi);
   private readonly removingState = signal<string | null>(null);
   private readonly cancellingState = signal<string | null>(null);
+  private readonly verifyingState = signal<string | null>(null);
   private readonly errorState = signal('');
   private readonly workState = signal<{ sourceId: string; mangaId: string } | null>(null);
   private readonly downloadedState = signal<DownloadedByChapter>(new Map());
@@ -106,6 +107,8 @@ export class ChapterDownloads {
   readonly removing = this.removingState.asReadonly();
   /** Job whose download is being cancelled. */
   readonly cancelling = this.cancellingState.asReadonly();
+  /** Downloaded chapter whose files are being checked against their SHA-256. */
+  readonly verifying = this.verifyingState.asReadonly();
   /** Translation key of the last deletion failure. */
   readonly error = this.errorState.asReadonly();
 
@@ -200,6 +203,35 @@ export class ChapterDownloads {
     } finally {
       if (!this.destroyed) {
         this.removingState.set(null);
+      }
+    }
+  }
+
+  /**
+   * Checks every file of a downloaded chapter against its manifest's SHA-256, one check at a time;
+   * resolves its result, or null when it could not run (the failure is published in [error]).
+   */
+  async verify(downloadId: string): Promise<ChapterVerification | null> {
+    if (this.verifyingState()) {
+      return null;
+    }
+
+    this.verifyingState.set(downloadId);
+    this.errorState.set('');
+
+    try {
+      const result = await this.downloadsApi.verifyDownloadedChapter(downloadId);
+
+      return this.destroyed ? null : result;
+    } catch (error) {
+      if (!this.destroyed) {
+        this.errorState.set(errorMessage(error));
+      }
+
+      return null;
+    } finally {
+      if (!this.destroyed) {
+        this.verifyingState.set(null);
       }
     }
   }

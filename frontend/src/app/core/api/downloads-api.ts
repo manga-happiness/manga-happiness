@@ -1,6 +1,14 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import type { DownloadedChapter, DownloadSettings, Job, JobAction, JobHistory, JobOrigin } from './downloads.models.js';
+import type {
+  ChapterVerification,
+  DownloadedChapter,
+  DownloadSettings,
+  Job,
+  JobAction,
+  JobHistory,
+  JobOrigin,
+} from './downloads.models.js';
 import type { Snapshot } from './runtime.models.js';
 import { request, segment } from './http-request.js';
 
@@ -67,6 +75,11 @@ export class DownloadsApi {
   /** The downloaded chapters of a work, from local data only. */
   downloadedChapters(sourceId: string, mangaId: string, signal?: AbortSignal) {
     return request(this.http.get<DownloadedChapter[]>('api/downloaded-chapters', { params: { sourceId, mangaId } }), signal);
+  }
+
+  /** Reads every file of a downloaded chapter on the server and compares it with its manifest's SHA-256. */
+  verifyDownloadedChapter(downloadId: string) {
+    return request(this.http.post<ChapterVerification>(`api/downloaded-chapters/${segment(downloadId)}/verify`, {}));
   }
 
   settings() {

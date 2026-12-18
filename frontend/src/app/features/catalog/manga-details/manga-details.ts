@@ -39,6 +39,7 @@ import { MangaCover } from '../../../shared/ui/manga-cover/manga-cover.js';
 import { RefreshButton } from '../../../shared/ui/refresh-button/refresh-button.js';
 import { Confirmation } from '../../../shared/ui/confirmation.js';
 import { ChapterDownloads } from '../data-access/chapter-downloads.js';
+import type { ChapterDownloadState } from '../data-access/chapter-downloads.js';
 import { ReadingProgressState } from '../data-access/reading-progress-state.js';
 import { TrackerLinksState } from '../data-access/tracker-links-state.js';
 import { TrackerLinkDialog } from '../tracker-link-dialog/tracker-link-dialog.js';
@@ -58,6 +59,13 @@ const identity = (details: Details) => details.manga.libraryId ?? `${details.man
  * is handled here. The signed-in user's own reading progress, the next reading action and the
  * read marks are offered to every role, independently of curation.
  */
+/** The outcome of a SHA-256 check shown on the screen: a translation key and its parameters. */
+interface VerificationNotice {
+  readonly tone: 'success' | 'error';
+  readonly key: string;
+  readonly params: Readonly<Record<string, unknown>>;
+}
+
 @Component({
   selector: 'app-manga-details',
   imports: [
@@ -149,6 +157,11 @@ export class MangaDetails {
   protected readonly canDeleteDownloads = computed(() => this.auth.hasRole('admin'));
   /** Curators and administrators cancel an unfinished download from the same chapter control. */
   protected readonly canCancelDownloads = computed(() => this.auth.hasRole('curator'));
+  /** Checking a downloaded chapter's files against their SHA-256 reads them all, so it is for curators and administrators. */
+  protected readonly canVerifyDownloads = computed(() => this.auth.hasRole('curator'));
+  private readonly verificationState = signal<VerificationNotice | null>(null);
+  /** The outcome of the last SHA-256 check, as a translation key and its parameters. */
+  protected readonly verification = this.verificationState.asReadonly();
   protected readonly downloads = inject(ChapterDownloads);
   protected readonly progress = inject(ReadingProgressState);
   protected readonly trackers = inject(TrackerLinksState);
@@ -259,6 +272,7 @@ export class MangaDetails {
   private readonly markPreviousLabel = translate('progress.markPrevious');
   private readonly clearProgressLabel = translate('progress.clear');
   private readonly downloadCurrentVersionLabel = translate('catalog.downloadCurrentVersion');
+  private readonly verifyChapterLabel = translate('catalog.verifyChapter');
   private readonly translations = inject(TranslateService);
   private readonly confirmation = inject(Confirmation);
   private readonly destroyRef = inject(DestroyRef);
@@ -308,6 +322,7 @@ export class MangaDetails {
     // Read so the labels below follow the language and its loaded translations.
     this.language.effective();
     this.downloadCurrentVersionLabel();
+    const verifying = !!this.downloads.verifying();
 
     return new Map(
       this.pageChapters().map((chapter) => [
@@ -329,6 +344,8 @@ export class MangaDetails {
             disabled: !canMark || !['reading', 'read'].includes(reading.get(chapter.id)?.state ?? 'unread'),
             command: () => this.markChapter(chapter, false),
           },
+          // A curator may check the downloaded files against every SHA-256 of their manifest.
+          ...this.verifyItems(chapter, states.get(chapter.id), verifying),
           // Files of a previous version are read meanwhile; a curator may download this version instead.
           ...(this.editable() && rows.get(chapter.id)?.previousVersion
             ? [
@@ -528,6 +545,68 @@ export class MangaDetails {
       if (removed && local) {
         this.chaptersChanged.emit();
       }
+    }
+  }
+
+  private verifyItems(chapter: Chapter, state: ChapterDownloadState | undefined, verifying: boolean): MenuItem[] {
+    const downloadId = state?.kind === 'downloaded' ? state.downloadId : null;
+
+    if (!this.canVerifyDownloads() || !downloadId) return [];
+
+    return [{ label: String(this.verifyChapterLabel()), disabled: verifying, command: () => void this.verifyChapter(chapter, downloadId) }];
+  }
+
+  /**
+   * Checks the files of a downloaded chapter against every SHA-256 of its manifest. A mismatch is
+   * reported and, when the source can download the chapter, the user may download it again: the
+   * current files stay readable until the new download replaces them.
+   */
+  protected async verifyChapter(chapter: Chapter, downloadId: string) {
+    this.verificationState.set(null);
+    this.downloads.clearError();
+
+    const result = await this.downloads.verify(downloadId);
+
+    if (!result || this.destroyRef.destroyed) return;
+
+    const name = chapter.name;
+
+    if (result.status === 'VERIFIED') {
+      this.verificationState.set({ tone: 'success', key: 'catalog.verifyMatched', params: { name, count: result.pageCount } });
+
+      return;
+    }
+
+    if (result.status === 'UNREADABLE') {
+      this.verificationState.set({ tone: 'error', key: 'catalog.verifyUnreadable', params: { name } });
+
+      return;
+    }
+
+    const pages = result.mismatchedPages.length > 0;
+    const params = { name, pages: result.mismatchedPages.join(', '), total: result.pageCount };
+
+    if (this.canDownload() && chapter.availableAtSource !== false) {
+      const accepted = await this.confirmation.ask(
+        {
+          header: 'catalog.verifyMismatchHeader',
+          message: pages ? 'catalog.verifyMismatchConfirm' : 'catalog.verifyMetadataMismatchConfirm',
+          params,
+          accept: 'catalog.verifyRedownload',
+          reject: 'catalog.verifyKeep',
+        },
+        this.destroyRef,
+      );
+
+      if (accepted) {
+        this.download.emit([latestVersionId(chapter)]);
+
+        return;
+      }
+    }
+
+    if (!this.destroyRef.destroyed) {
+      this.verificationState.set({ tone: 'error', key: pages ? 'catalog.verifyMismatch' : 'catalog.verifyMetadataMismatch', params });
     }
   }
 
