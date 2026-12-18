@@ -99,10 +99,10 @@ class ReadableChapters(
 
     private fun keys(entry: LibraryEntry): ChapterKeys = ChapterKeyBusinessService.keys(entry.chapters)
 
-    /** The downloaded chapters that belong to [entry]. */
+    /** The downloaded chapters that belong to [entry]: its own and the unlinked ones it owns, never the server's others. */
     private fun owned(entry: LibraryEntry): List<DownloadedChapter> {
         val ownership = Ownership()
-        return downloads.all().filter { ownership.owns(entry, it) }
+        return downloads.linkedOrUnlinked(entry.libraryId).filter { ownership.owns(entry, it) }
     }
 
     /** The readable chapters of [entry] in reading order. */
@@ -133,13 +133,13 @@ class ReadableChapters(
             }.associateBy { it.group }
 
     /**
-     * Which work a completed download belongs to: the one its link records, or, without a link to a
-     * present work, the single present work bound to, listing or aliased by the download's upstream
-     * work. The library is read only when such a download exists, once per instance.
+     * Which work a completed download belongs to: the one its link records (a link always names a
+     * present work: the database refuses to delete a linked one), or, without a link, the single
+     * present work bound to, listing or aliased by the download's upstream work. The library is read
+     * only when an unlinked download is examined, once per instance.
      */
     private inner class Ownership {
         private val present by lazy { library.library() }
-        private val presentIds by lazy { present.mapTo(mutableSetOf()) { it.libraryId } }
         private val unlinked = mutableMapOf<MangaIdentity, String?>()
 
         fun owns(
@@ -147,8 +147,7 @@ class ReadableChapters(
             download: DownloadedChapter,
         ): Boolean {
             val linked = download.libraryId
-            if (linked == entry.libraryId) return true
-            if (linked != null && linked in presentIds) return false
+            if (linked != null) return linked == entry.libraryId
             return unlinkedOwner(MangaIdentity(download.sourceId, download.mangaId)) == entry.libraryId
         }
 

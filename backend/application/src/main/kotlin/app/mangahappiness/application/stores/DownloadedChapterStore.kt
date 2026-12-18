@@ -18,6 +18,13 @@ interface DownloadedChapterStore {
     fun all(): List<DownloadedChapter>
 
     /**
+     * The downloaded chapters that can belong to the library work [libraryId], newest first: those
+     * linked to it and every one without a link. A link always names a present work (the database
+     * refuses to delete a linked one), so a record linked to another work never belongs to this one.
+     */
+    fun linkedOrUnlinked(libraryId: String): List<DownloadedChapter>
+
+    /**
      * The downloaded chapters of a work: those linked to [libraryId] and those of its source work
      * [sourceId]/[mangaId] without a link, newest first.
      */

@@ -15,6 +15,7 @@ import app.mangahappiness.application.services.DownloadCandidateReconciliationSe
 import app.mangahappiness.application.services.ReadingApiService
 import app.mangahappiness.application.services.RealTimeImageConversion
 import app.mangahappiness.application.stores.ChapterOutputReader
+import app.mangahappiness.application.stores.DownloadedChapterStore
 import app.mangahappiness.application.stores.LibraryCoverStore
 import app.mangahappiness.application.stores.PersonalLibraryStore
 import app.mangahappiness.application.stores.RealTimeConversionStore
@@ -338,6 +339,27 @@ class ReadingApiServiceTest {
             listOf("Alpha"),
             filtered.catalog(owner, null, 1, 20, downloadedOnly = true).works.map { it.entry.snapshot.details.manga.title },
         )
+    }
+
+    @Test
+    fun `a work's chapters, pages and images read only its own downloads, never the whole library`() {
+        open()
+        val entry = library.add(snapshot("source", "manga", "Work", listOf("ch1" to "1")))
+        library.add(snapshot("source", "other", "Other", listOf("o1" to "1")))
+        val (_, images) = complete("job-ch1", "source", "manga", "ch1", cbz = true)
+        complete("job-o1", "source", "other", "o1")
+        val withoutLibrary =
+            object : LibraryRepository by library {
+                override fun library(): List<LibraryEntry> = error("read the whole library")
+            }
+        val withoutAll =
+            object : DownloadedChapterStore by queue {
+                override fun all(): List<DownloadedChapter> = error("read every downloaded chapter")
+            }
+        val reading = ReadingApiService(withoutLibrary, covers, withoutAll, LocalChapterOutputReader(downloads), fixture.bean(), null)
+        val chapter = reading.chapters(owner, entry.libraryId).single()
+        val page = reading.pages(owner, chapter.id).pages.first()
+        reading.image(owner, chapter.id, page.id).use { assertArrayEquals(images.first(), it.input.readAllBytes()) }
     }
 
     @Test

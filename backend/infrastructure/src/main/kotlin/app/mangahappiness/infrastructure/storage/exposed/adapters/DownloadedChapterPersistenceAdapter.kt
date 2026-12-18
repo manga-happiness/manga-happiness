@@ -52,6 +52,15 @@ internal class DownloadedChapterPersistenceAdapter(
                 .map(DownloadedChapterRecords::domain)
         }
 
+    override fun linkedOrUnlinked(libraryId: String): List<DownloadedChapter> =
+        db.read {
+            DownloadedChaptersTable
+                .selectAll()
+                .where { (DownloadedChaptersTable.libraryId eq libraryId) or DownloadedChaptersTable.libraryId.isNull() }
+                .orderBy(DownloadedChaptersTable.createdAt to SortOrder.DESC, DownloadedChaptersTable.downloadId to SortOrder.DESC)
+                .map(DownloadedChapterRecords::domain)
+        }
+
     override fun ofWork(
         libraryId: String?,
         sourceId: String?,
