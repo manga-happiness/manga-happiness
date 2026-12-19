@@ -7,8 +7,24 @@ import java.util.Locale
 
 private val marks = Regex("\\p{M}+")
 
+/** Typographic apostrophes, quotes and dashes, which NFKD keeps apart from their ASCII forms. */
+private val apostrophes = Regex("[\u2018\u2019\u201A\u201B\u2032\u2035\u02B9\u02BB\u02BC\u02BD\u02BE\u02BF\u02C8\u0060\u00B4]")
+private val quotes = Regex("[\u201C\u201D\u201E\u201F\u2033\u2036\u00AB\u00BB]")
+private val dashes = Regex("[\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uFE58\uFE63]")
+
+/**
+ * A title as library searches compare and order it: without case or accents, and with
+ * typographic apostrophes, quotes and dashes as their ASCII forms, so `Academy’s` and
+ * `Academy's` match each other.
+ */
 internal fun foldedLibraryTitle(value: String): String =
-    Normalizer.normalize(value, Normalizer.Form.NFKD).replace(marks, "").lowercase(Locale.ROOT)
+    Normalizer
+        .normalize(value, Normalizer.Form.NFKD)
+        .replace(marks, "")
+        .replace(apostrophes, "'")
+        .replace(quotes, "\"")
+        .replace(dashes, "-")
+        .lowercase(Locale.ROOT)
 
 internal fun selectLibraryPage(
     works: List<LibraryCandidate>,
