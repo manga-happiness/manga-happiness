@@ -85,7 +85,7 @@ Principal components. See the browser attributions below and the runner's
 | noVNC                             | 1.7.0         | MPL-2.0 core; bundled portions have their own retained terms |
 | Playwright / Playwright Core      | 1.65.1        | Apache-2.0, Microsoft and Puppeteer notices retained         |
 | ws                                | 8.23.0        | MIT                                                          |
-| tough-cookie                      | 6.1.0         | BSD-3-Clause                                                 |
+| tough-cookie                      | 6.1.1         | BSD-3-Clause                                                 |
 | undici                            | 8.13.1        | MIT                                                          |
 | impit (and its platform binary)   | 0.14.10       | Apache-2.0, Apify; see the impit section below               |
 | parse5                            | 8.1.1         | MIT                                                          |
