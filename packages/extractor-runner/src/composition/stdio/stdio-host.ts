@@ -151,6 +151,7 @@ export class StdioHost {
 
   private welcome(message: Extract<RunnerDownMessage, { t: 'welcome' }>): void {
     this.level = message.level;
+    this.relay.level = message.level;
     this.settings = message.settings;
     const create = this.options.create ?? ((options: RunnerOptions) => new Runner(options));
 
@@ -159,6 +160,7 @@ export class StdioHost {
       // A development runner in a container sees the store at its own mount point.
       packagesRoot: process.env.MANGA_PACKAGES_ROOT ?? message.packagesRoot,
       workers: message.settings.workers,
+      level: message.level,
       ...(message.settings.userAgent ? { userAgent: message.settings.userAgent } : {}),
       relay: this.relay,
       events: { publish: (event) => this.send(event) },

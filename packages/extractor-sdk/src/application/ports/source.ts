@@ -23,6 +23,11 @@ export interface Source {
   getImageUrl(page: Page, options?: OperationOptions): Promise<string>;
   getImage(page: Page, options?: OperationOptions): Promise<ImageResponse>;
   getCover(manga: Manga, options?: OperationOptions): Promise<ImageResponse>;
+  /**
+   * The image of [chapter]'s `thumbnailUrl` (since SDK 1.2.0). The default requests it as an image
+   * through the source transport; without `thumbnailUrl` it fails with `INVALID_ARGUMENT`.
+   */
+  getChapterThumbnail(chapter: Chapter, options?: OperationOptions): Promise<ImageResponse>;
   getFilters(options?: OperationOptions): Promise<FilterDefinition[]>;
   getPreferences(): Promise<PreferenceDefinition[]>;
 }

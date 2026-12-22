@@ -114,7 +114,9 @@ class ProcessContract private constructor(
         private const val ID_PREFIX = "https://manga-happiness.local/protocol/v1/"
         private const val MAX_POINTER = 256
         private const val MAX_KEYWORD = 64
-        private val SCHEMA_NAME = Regex("[A-Za-z]+")
+
+        /** A schema name: letters, then a level suffix (`Submit12`) when a level changed its type. */
+        private val SCHEMA_NAME = Regex("[A-Za-z]+[0-9]*")
 
         /** Contract bundled with this backend build. */
         val bundled: ProcessContract by lazy { load(ProcessContract::class.java.classLoader) }

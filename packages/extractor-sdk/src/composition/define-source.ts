@@ -3,11 +3,28 @@ import type { Source } from '../application/ports/source.js';
 import type { SourceFactory } from '../application/ports/source-factory.js';
 import type { SourceMethods } from '../application/ports/source-methods.js';
 import type { SourceContext } from '../application/ports/source-context.js';
+import type { BrowserCapability } from '../application/ports/browser-capability.js';
 import type { SourceManifest } from '../domain/models/source/source-manifest.js';
 import { createDefaultContext } from './context.js';
 import { SourceError } from '../domain/models/source/source-error.js';
 import { UnsupportedCapabilityError } from '../domain/models/source/unsupported-capability-error.js';
 import { readImageResponse } from '../application/services/images.js';
+
+/** The context a source sees: automatic browser tasks only when its manifest declares `browserAutomation`. */
+function withDeclaredBrowser(manifest: SourceManifest, context: SourceContext): SourceContext {
+  const browser = context.browser;
+
+  if (!browser?.run || manifest.capabilities.browserAutomation) {
+    return context;
+  }
+
+  const verification: BrowserCapability = {
+    resolve: (request) => browser.resolve(request),
+    ...(browser.getResult ? { getResult: (operationId, reference) => browser.getResult!(operationId, reference) } : {}),
+  };
+
+  return { ...context, browser: verification };
+}
 
 export function defineSource(manifest: SourceManifest, create: (context: SourceContext) => SourceMethods): SourceFactory {
   return (context = createDefaultContext()): Source => {
@@ -15,7 +32,7 @@ export function defineSource(manifest: SourceManifest, create: (context: SourceC
       throw new SourceError('IDENTITY_CONFLICT', 'Source factory does not match this session context');
     }
 
-    const methods = create(context);
+    const methods = create(withDeclaredBrowser(manifest, context));
     const identity = methods.upstreamIdentity;
 
     if (manifest.capabilities.upstreamIdentity && (typeof identity?.toLocal !== 'function' || typeof identity.toUpstream !== 'function')) {
@@ -76,6 +93,36 @@ export function defineSource(manifest: SourceManifest, create: (context: SourceC
           headers: { Referer: manga.url },
           destination: 'image',
           initiator: manga.url,
+          ...(opts.signal ? { signal: opts.signal } : {}),
+        });
+
+        return readImageResponse(response, url.href);
+      },
+      getChapterThumbnail: async (chapter, opts = {}) => {
+        if (chapter.sourceId !== manifest.id) {
+          throw new SourceError('INVALID_ARGUMENT', 'Chapter belongs to another source');
+        }
+
+        if (methods.getChapterThumbnail) {
+          return methods.getChapterThumbnail(chapter, opts);
+        }
+
+        if (!chapter.thumbnailUrl) {
+          throw new SourceError('INVALID_ARGUMENT', 'Chapter has no thumbnail');
+        }
+
+        const url = URL.parse(chapter.thumbnailUrl);
+
+        if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+          throw new SourceError('INVALID_ARGUMENT', 'Chapter thumbnail URL is invalid');
+        }
+
+        // As the chapter's page shows its thumbnail, like the default cover.
+        const response = await context.http.request({
+          url: url.href,
+          headers: { Referer: chapter.url },
+          destination: 'image',
+          initiator: chapter.url,
           ...(opts.signal ? { signal: opts.signal } : {}),
         });
 

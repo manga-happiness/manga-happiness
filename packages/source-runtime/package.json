@@ -1,6 +1,6 @@
 {
   "name": "@manga-happiness/source-runtime",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Shared runtime for Manga Happiness sources and standalone tools",
   "type": "module",
   "license": "MIT",
@@ -35,7 +35,7 @@
     "lint:fix": "eslint . --fix"
   },
   "dependencies": {
-    "@manga-happiness/extractor-sdk": "1.1.0",
+    "@manga-happiness/extractor-sdk": "1.2.0",
     "impit": "0.14.10",
     "playwright": "1.65.1"
   }

@@ -194,6 +194,8 @@ async function invoke(source: Source, request: ExecutionRequest, options: Operat
       return source.getImage(input.page as unknown as Page, options);
     case 'getCover':
       return source.getCover(input.manga as unknown as Manga, options);
+    case 'getChapterThumbnail':
+      return source.getChapterThumbnail(input.chapter as unknown as Chapter, options);
     case 'getFilters':
       return source.getFilters(options);
     case 'getPreferences':
@@ -262,7 +264,7 @@ rpc.handle('run', async (value, signal) => {
     const source = request.offline ? await offlineInstance(request.binding) : await instance(request.binding);
     const result = await invoke(source, request, { signal, operationId: request.operationId });
 
-    if (request.method === 'getImage' || request.method === 'getCover') {
+    if (request.method === 'getImage' || request.method === 'getCover' || request.method === 'getChapterThumbnail') {
       const { image, transfer } = describeImage(result as ImageResponse);
 
       return new Transfer({ image, references: recording.changes() }, transfer);

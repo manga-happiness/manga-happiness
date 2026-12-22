@@ -56,7 +56,13 @@ const withComments = (list, control) =>
           : `https://fixture.invalid/comments/${item.id}`,
       }))
     : list;
+/** Thumbnails (`thumbnails`) per chapter, at an address that changes with `thumbnailVariant`. */
+const withThumbnails = (list, control) =>
+  control.thumbnails
+    ? list.map((item) => ({ ...item, thumbnailUrl: `https://fixture.invalid/thumbnails/${item.id}${control.thumbnailVariant ?? ''}.png` }))
+    : list;
 const calls = {
+  thumbnails: 0,
   search: 0,
   details: 0,
   mangaDetails: 0,
@@ -139,6 +145,27 @@ export const createSource = defineSource(manifest, (context) => ({
       cancel: (reason) => response.body.cancel(reason),
     };
   },
+  async getChapterThumbnail(chapter) {
+    // Tests block thumbnails (`thumbnailFails`); a served thumbnail is the cover image with the chapter ID after it.
+    const control = await readControl();
+
+    await count('thumbnails');
+
+    if (control.thumbnailFails) {
+      throw new Error('Fixture thumbnail blocked');
+    }
+
+    const bytes = Buffer.concat([await tallImage(), Buffer.from(chapter.id)]);
+    const response = new Response(bytes);
+
+    return {
+      body: response.body,
+      contentType: 'image/png',
+      contentLength: bytes.length,
+      url: chapter.thumbnailUrl,
+      cancel: (reason) => response.body.cancel(reason),
+    };
+  },
   async getSearchManga() {
     await count('search');
 
@@ -175,7 +202,8 @@ export const createSource = defineSource(manifest, (context) => ({
       throw new SourceError('CHALLENGE', 'Fixture challenge');
     }
 
-    const listed = input.fetchChapters && !control.emptyChapters ? withComments(chapters(control.chapterCount), control) : [];
+    const listed =
+      input.fetchChapters && !control.emptyChapters ? withThumbnails(withComments(chapters(control.chapterCount), control), control) : [];
     const mangaId = control.chapterMangaId ?? input.manga.id;
 
     if (control.duplicateChapter && listed.length > 0) {

@@ -1,8 +1,13 @@
 /** Major version of the private process contract; levels refine it inside the major. */
 export const PROTOCOL_MAJOR = 1 as const;
 /** Contract levels this definition declares, oldest first. The handshake picks one of them. */
-export const CONTRACT_LEVELS = ['1.0', '1.1'] as const;
+export const CONTRACT_LEVELS = ['1.0', '1.1', '1.2'] as const;
 export type ContractLevel = (typeof CONTRACT_LEVELS)[number];
+/**
+ * First level of the chapter thumbnail (`Chapter.thumbnailUrl`, `getChapterThumbnail`), the automatic
+ * browser task, `evaluate` and the `browserAutomation` capability. Earlier levels never carry them.
+ */
+export const LEVEL_1_2 = '1.2' as const satisfies ContractLevel;
 /** Largest binary payload a single `chunk` frame may carry. */
 export const CHUNK_MAX_BYTES = 256 * 1024;
 /** Largest frame, header and payload together. */
@@ -54,8 +59,20 @@ export const METHODS = [
   'getFilters',
   'getPreferences',
   'upstream-identity',
+  'getChapterThumbnail',
 ] as const;
 export type SourceMethod = (typeof METHODS)[number];
+/** Methods a level added after `1.0`; a level below it never submits them. */
+export const METHOD_LEVELS: Readonly<Partial<Record<SourceMethod, ContractLevel>>> = { getChapterThumbnail: LEVEL_1_2 };
+/** Largest `evaluate` script, in UTF-8 bytes. */
+export const EVALUATE_SCRIPT_MAX_BYTES = 64 * 1024;
+/** Largest `evaluate` argument, as UTF-8 JSON. */
+export const EVALUATE_ARGUMENT_MAX_BYTES = 64 * 1024;
+/** Largest `evaluate` result, as UTF-8 JSON. */
+export const EVALUATE_RESULT_MAX_BYTES = 1024 * 1024;
+/** Why an `evaluate` call failed; the page's own error text never leaves the solver. */
+export const EVALUATE_FAILURES = ['SCRIPT_ERROR', 'NOT_JSON', 'RESULT_TOO_LARGE', 'TIMEOUT'] as const;
+export type EvaluateFailure = (typeof EVALUATE_FAILURES)[number];
 /** Who waits for an operation: a user on screen (bounded) or asynchronous work (unbounded). */
 export const WAIT_CLASSES = ['interactive', 'background'] as const;
 export type WaitClass = (typeof WAIT_CLASSES)[number];
@@ -197,6 +214,8 @@ export interface PackageManifest {
     browserVerification: boolean;
     imageUrlResolution: boolean;
     upstreamIdentity?: 'offline' | 'online';
+    /** Since level 1.2: the source runs automatic browser tasks. */
+    browserAutomation?: boolean;
   };
   upstream?: {
     repository: string;
@@ -230,7 +249,17 @@ export type BrowserCall =
   | { action: 'unobserve'; observer: string }
   | { action: 'cookies' }
   /** Whether the open page shows a challenge: the Cloudflare interstitial or a Turnstile widget. */
-  | { action: 'challenge' };
+  | { action: 'challenge' }
+  /** Since level 1.2: evaluates a function expression in the page's main world with an optional JSON argument. */
+  | { action: 'evaluate'; script: string; argument?: JsonValue; timeoutMs: number };
+/** What a browser call answers; `value` and `failure` answer `evaluate` (since level 1.2). */
+export type BrowserCallResult = {
+  urls?: string[];
+  delivery?: string;
+  challenge?: boolean;
+  value?: JsonValue;
+  failure?: EvaluateFailure;
+};
 export type BrowserObservationMessage =
   | { kind: 'resource'; url: string; resourceType: string }
   | {
@@ -243,7 +272,8 @@ export type BrowserObservationMessage =
       json?: JsonValue;
       error?: 'BODY_TOO_LARGE' | 'INVALID_JSON' | 'NOT_JSON' | 'UNAVAILABLE' | 'RESPONSE_LIMIT';
     };
-export interface BrowserSessionRequest {
+/** A browser for an intervention: a person may drive it (`human`). */
+export interface InterventionBrowserRequest {
   browser: string;
   sourceId: string;
   sessionId: string;
@@ -255,6 +285,22 @@ export interface BrowserSessionRequest {
   timeoutMs: number;
   seed?: string;
 }
+/**
+ * Since level 1.2: a browser for an automatic task of a source. Nobody drives it, it belongs to no
+ * intervention and waits for its solver slot by the wait class of the operation that asked for it.
+ */
+export interface AutomaticBrowserRequest {
+  browser: string;
+  sourceId: string;
+  sessionId: string;
+  sessionGeneration: number;
+  url: string;
+  identity: SolverIdentity;
+  human: false;
+  timeoutMs: number;
+  seed?: string;
+}
+export type BrowserSessionRequest = InterventionBrowserRequest | AutomaticBrowserRequest;
 
 /** Backend → runner requests, answered by one `reply` or `error` frame with the same `rid`. */
 export type RunnerRequest = { t: 'request'; rid: number } & (
@@ -296,10 +342,11 @@ export type RunnerDownMessage =
   | { t: 'solver-granted'; request: string; userAgent: string; delivery: string; challenge?: boolean }
   | { t: 'solver-failed'; request: string; error: WireError }
   | { t: 'browser-opened'; browser: string }
-  | { t: 'browser-result'; call: string; result: { urls?: string[]; delivery?: string; challenge?: boolean } }
+  | { t: 'browser-result'; call: string; result: BrowserCallResult }
   | { t: 'browser-error'; call: string; error: WireError }
   | { t: 'browser-observation'; browser: string; observer: string; observation: BrowserObservationMessage; decision?: string }
-  | { t: 'browser-closed'; browser: string; delivery: string | null; lost: boolean };
+  /** `error` (since level 1.2) says why an automatic browser never opened: no slot in time or no solver. */
+  | { t: 'browser-closed'; browser: string; delivery: string | null; lost: boolean; error?: WireError };
 
 /** Every JSON frame header the runner writes to the backend. */
 export type RunnerUpMessage =
@@ -327,7 +374,9 @@ export type RunnerUpMessage =
       seed?: string;
     }
   | { t: 'release-solver'; request: string }
-  | ({ t: 'open-browser' } & BrowserSessionRequest)
+  | ({ t: 'open-browser' } & InterventionBrowserRequest)
+  /** Since level 1.2; `deadline` bounds an interactive wait for the slot (epoch milliseconds). */
+  | ({ t: 'open-browser' } & AutomaticBrowserRequest & { wait: WaitClass; deadline?: number })
   | { t: 'browser-call'; call: string; browser: string; request: BrowserCall }
   | { t: 'close-browser'; browser: string }
   | { t: 'browser-decision'; browser: string; decision: string; abort: boolean };

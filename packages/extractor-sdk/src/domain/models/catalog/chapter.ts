@@ -13,4 +13,9 @@ export interface Chapter extends SourceReference {
    * that are not absolute HTTP(S) URLs with a host and without embedded credentials.
    */
   commentsUrl?: string;
+  /**
+   * Public HTTP(S) address of this chapter's thumbnail (since SDK 1.2.0). Consumers drop values that
+   * are not absolute HTTP(S) URLs with a host and without embedded credentials.
+   */
+  thumbnailUrl?: string;
 }

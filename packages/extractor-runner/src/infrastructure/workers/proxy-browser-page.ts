@@ -1,4 +1,10 @@
-import type { BrowserObservation, BrowserPage, BrowserResponseFilter, BrowserResponseObservation } from '@manga-happiness/extractor-sdk';
+import type {
+  BrowserObservation,
+  BrowserPage,
+  BrowserResponseFilter,
+  BrowserResponseObservation,
+  JsonValue,
+} from '@manga-happiness/extractor-sdk';
 import type { RpcPort } from './rpc-port.js';
 import type { WorkerCallbacks } from './worker-callbacks.js';
 
@@ -23,6 +29,16 @@ export class ProxyBrowserPage implements BrowserPage {
     const result = await this.rpc.call<{ urls?: string[] }>('page.call', { page: this.page, call: { action: 'imageUrls' } });
 
     return result.urls ?? [];
+  }
+
+  async evaluate<T extends JsonValue>(script: string, argument?: JsonValue, signal?: AbortSignal): Promise<T> {
+    const result = await this.rpc.call<{ value: JsonValue }>(
+      'page.call',
+      { page: this.page, call: { action: 'evaluate', script, ...(argument !== undefined ? { argument } : {}) } },
+      signal,
+    );
+
+    return result.value as T;
   }
 
   observeResources(listener: (resource: BrowserObservation) => boolean | void): () => void {

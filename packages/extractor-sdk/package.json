@@ -1,6 +1,6 @@
 {
   "name": "@manga-happiness/extractor-sdk",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "SDK for authoring Manga Happiness sources",
   "type": "module",
   "license": "MIT",

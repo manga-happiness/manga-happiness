@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
-import { CONTRACT_LEVELS, validateMessage } from '@manga-happiness/runtime-protocol';
+import { CONTRACT_LEVELS, EVALUATE_FAILURES, validateMessage } from '@manga-happiness/runtime-protocol';
+import { SourceError } from '@manga-happiness/extractor-sdk';
 import type {
   BrowserCall,
+  BrowserCallResult,
   ContractLevel,
+  EvaluateFailure,
   SolverIdentity,
   SolverDownMessage,
   SolverRequestMessage,
@@ -243,7 +246,7 @@ export class SolverHost {
     }
   }
 
-  private async call(id: string, call: BrowserCall) {
+  private async call(id: string, call: BrowserCall): Promise<BrowserCallResult> {
     const browser = this.browsers.get(id);
 
     if (!browser) {
@@ -292,6 +295,30 @@ export class SolverHost {
         return { delivery: await this.deliveries.write(await browser.handle.cookies()) };
       case 'challenge':
         return { challenge: await browser.handle.showsChallenge() };
+      case 'evaluate':
+        return this.evaluate(page, call);
+    }
+  }
+
+  /**
+   * Evaluates a source script in the page's main world within [call]'s time. A failure of the script answers
+   * its reason only: the page's own error text never leaves this process.
+   */
+  private async evaluate(page: RuntimeBrowser['page'], call: Extract<BrowserCall, { action: 'evaluate' }>): Promise<BrowserCallResult> {
+    if (!page.evaluate) {
+      throw new RunnerError('UNSUPPORTED_CAPABILITY', 422, 'Page scripts are unavailable');
+    }
+
+    try {
+      return { value: await page.evaluate(call.script, call.argument, AbortSignal.timeout(call.timeoutMs)) };
+    } catch (error) {
+      const reason = error instanceof SourceError && error.code === 'BROWSER_FAILED' ? error.details.reason : undefined;
+
+      if (typeof reason === 'string' && (EVALUATE_FAILURES as readonly string[]).includes(reason)) {
+        return { failure: reason as EvaluateFailure };
+      }
+
+      throw error;
     }
   }
 

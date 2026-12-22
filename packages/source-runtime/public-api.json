@@ -3,6 +3,7 @@
   "exports": {
     "assertPrivateCdpEndpoint": "value",
     "AtomicFileSessionStore": "value",
+    "AutomaticBrowserOpening": "type",
     "AutomaticRecovery": "value",
     "AutomaticRecoveryResult": "type",
     "BrowserAdmission": "value",

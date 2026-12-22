@@ -3,6 +3,7 @@ import type { RuntimeEventPublisher } from '../application/ports/runtime-event-p
 import type { ImageSink } from '../application/ports/image-sink.js';
 import type { ProcessLog } from '../application/ports/process-log.js';
 import type { BackendRelay } from '../infrastructure/relay/backend-relay.js';
+import type { ContractLevel } from '@manga-happiness/runtime-protocol';
 
 export interface RunnerOptions {
   packagesRoot: string;
@@ -29,4 +30,6 @@ export interface RunnerOptions {
   maxOperations?: number;
   retentionMs?: number;
   defaultTimeoutMs?: number;
+  /** The contract level agreed in the handshake; defaults to the newest this runner declares. */
+  level?: ContractLevel;
 }

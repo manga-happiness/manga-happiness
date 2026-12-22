@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   BrowserCapability,
   BrowserRequest,
+  BrowserTask,
   Clock,
   JsonObject,
   JsonValue,
@@ -58,7 +59,6 @@ interface RecoveryEntry {
 interface BrowserWaiter {
   grant(): void;
   reject(error: unknown): void;
-  entry: RecoveryEntry;
 }
 
 async function discard(value: unknown): Promise<void> {
@@ -159,6 +159,7 @@ export class StandaloneRecovery {
   browserCapability(session: RuntimeSession): BrowserCapability {
     return {
       resolve: (request) => this.collect(session, request),
+      ...(this.browser.openAutomatic ? { run: <T extends JsonValue>(task: BrowserTask<T>) => this.runTask(session, task) } : {}),
       getResult: async <T extends JsonValue>(operationId: string, reference: JsonObject) =>
         this.operationResult(operationId, {
           sessionId: session.id,
@@ -220,6 +221,94 @@ export class StandaloneRecovery {
       request,
       request,
     ) as Promise<T>;
+  }
+
+  /**
+   * Runs an automatic browser task of [session]'s source. It opens no verification and publishes no snapshot:
+   * the browser waits for its slot by the wait class of the task's operation (in the backend's solver queue
+   * for a relayed browser, otherwise in this recovery's own browser queue), starts with the session's identity
+   * and cookies and closes without handing them back. It ends with [task]'s result, `BROWSER_FAILED` (reason
+   * `TIMEOUT`) past `timeoutMs`, or the task's cancellation, and always closes the browser and frees its slot.
+   */
+  async runTask<T extends JsonValue>(session: RuntimeSession, task: BrowserTask<T>): Promise<T> {
+    task.signal?.throwIfAborted();
+    const url = URL.parse(task.url);
+
+    if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== task.origin) {
+      throw new SourceError('INVALID_ARGUMENT', 'Browser task origin does not match its URL');
+    }
+
+    if (!Number.isSafeInteger(task.timeoutMs) || task.timeoutMs < 1000 || task.timeoutMs > 3600000) {
+      throw new SourceError('INVALID_ARGUMENT', 'Browser task timeout must be between 1 and 3600 seconds');
+    }
+
+    const open = this.browser.openAutomatic?.bind(this.browser);
+
+    if (!open) {
+      throw new SourceError('BROWSER_UNAVAILABLE', 'This host cannot run automatic browser tasks');
+    }
+
+    const wait = (task.operationId ? this.waitOf(task.operationId) : undefined) ?? { wait: 'interactive' as const };
+    const controller = new AbortController();
+    const signal = task.signal ? AbortSignal.any([task.signal, controller.signal]) : controller.signal;
+    const timer = setTimeout(
+      () => controller.abort(new SourceError('BROWSER_FAILED', 'The browser task did not finish in time', { reason: 'TIMEOUT' })),
+      task.timeoutMs,
+    );
+    let release: (() => void) | undefined;
+    let browser: RuntimeBrowser | undefined;
+
+    try {
+      if (!this.browser.queuesAutomatic) {
+        release = await this.acquireSlot(signal);
+      }
+
+      try {
+        browser = await open(session, signal, { url: url.href, timeoutMs: task.timeoutMs, wait });
+      } catch (error) {
+        signal.throwIfAborted();
+
+        if (
+          error instanceof SourceError &&
+          ['BROWSER_LOST', 'BROWSER_UNAVAILABLE', 'CHALLENGE_SOLVER_TIMEOUT', 'CANCELLED'].includes(error.code)
+        ) {
+          throw error;
+        }
+
+        throw new SourceError('BROWSER_UNAVAILABLE', 'Could not start the task browser', {}, { cause: error });
+      }
+
+      const lost = new Promise<never>((_, reject) => {
+        browser!.onLost(() => reject(new SourceError('BROWSER_LOST', 'The task browser was lost')));
+      });
+      const aborted = new Promise<never>((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+
+      lost.catch(() => {});
+      aborted.catch(() => {});
+      const result = await Promise.race([task.run(browser.page, signal), lost, aborted]);
+
+      signal.throwIfAborted();
+
+      try {
+        assertJson(result);
+      } catch {
+        throw new SourceError('BROWSER_FAILED', 'The browser task did not return JSON', { reason: 'NOT_JSON' });
+      }
+
+      return structuredClone(result);
+    } catch (error) {
+      throw signal.aborted ? signal.reason : error;
+    } finally {
+      clearTimeout(timer);
+
+      try {
+        await browser?.close();
+      } finally {
+        release?.();
+      }
+    }
   }
 
   snapshot(id?: string): InterventionSnapshot[] {
@@ -481,11 +570,14 @@ export class StandaloneRecovery {
   }
 
   private acquireBrowser(entry: RecoveryEntry): Promise<() => void> {
-    if (this.sharedAdmission) {
-      return this.sharedAdmission.acquire(entry.controller.signal);
-    }
+    return this.acquireSlot(entry.controller.signal);
+  }
 
-    const signal = entry.controller.signal;
+  /** One of this host's browser slots: the shared admission, or this recovery's own FIFO queue. */
+  private acquireSlot(signal: AbortSignal): Promise<() => void> {
+    if (this.sharedAdmission) {
+      return this.sharedAdmission.acquire(signal);
+    }
 
     signal.throwIfAborted();
     let released = false;
@@ -512,7 +604,6 @@ export class StandaloneRecovery {
 
     return new Promise((resolve, reject) => {
       const waiter: BrowserWaiter = {
-        entry,
         grant: () => {
           signal.removeEventListener('abort', abort);
           resolve(release);

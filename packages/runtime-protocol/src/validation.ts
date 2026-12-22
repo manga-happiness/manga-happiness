@@ -1,6 +1,6 @@
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { messages, schemas } from './schemas.js';
-import { CONTRACT_LEVELS } from './types.js';
+import { CONTRACT_LEVELS, FRAME_MAX_BYTES } from './types.js';
 import type { ContractLevel, OperationCommand, OperationSnapshot } from './types.js';
 
 export class ProtocolError extends Error {
@@ -55,7 +55,8 @@ function safeJson(value: unknown, depth = 0, seen = new Set<object>()): void {
 export function validate<T>(name: string, value: unknown): T {
   safeJson(value);
 
-  if (new TextEncoder().encode(JSON.stringify(value)).byteLength > 1024 * 1024) {
+  // An `evaluate` result of up to 1 MiB travels with its envelope, so the bound is the frame's.
+  if (new TextEncoder().encode(JSON.stringify(value)).byteLength > FRAME_MAX_BYTES) {
     throw new ProtocolError('INVALID_PAYLOAD', 'Payload exceeds protocol size limit');
   }
 
@@ -105,4 +106,12 @@ export function agreeLevel(offered: readonly string[]): ContractLevel | undefine
 /** Validates a submission by the newest level: frames were already checked against the agreed one. */
 export const parseCommand = (value: unknown) =>
   validate<OperationCommand>(messages[CONTRACT_LEVELS[CONTRACT_LEVELS.length - 1]!].runner.down.submit, value);
-export const parseOperation = (value: unknown) => validate<OperationSnapshot>('Operation', value);
+/** Validates an operation snapshot by the newest level, whose methods include every earlier one. */
+export const parseOperation = (value: unknown) => validate<OperationSnapshot>('Operation12', value);
+
+/** Whether [level] is [minimum] or a later level this definition declares; an unknown level is not. */
+export function levelAtLeast(level: string, minimum: ContractLevel): boolean {
+  const index = (CONTRACT_LEVELS as readonly string[]).indexOf(level);
+
+  return index >= 0 && index >= CONTRACT_LEVELS.indexOf(minimum);
+}

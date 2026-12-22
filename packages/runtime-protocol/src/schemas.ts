@@ -1,6 +1,8 @@
 import {
   CHUNK_MAX_BYTES,
   CONTRACT_LEVELS,
+  EVALUATE_FAILURES,
+  EVALUATE_SCRIPT_MAX_BYTES,
   INTERVENTION_END_REASONS,
   LOG_CONTEXT_KEYS,
   LOG_CONTEXT_VALUE_MAX,
@@ -10,6 +12,7 @@ import {
   LOG_MESSAGE_MAX,
   LOG_TAG_VALUE_MAX,
   LOG_TAGS_MAX,
+  METHOD_LEVELS,
   METHODS,
   OPERATION_STATES,
   PROTOCOL_MAJOR,
@@ -19,6 +22,16 @@ import {
 } from './types.js';
 
 type Schema = Record<string, unknown>;
+
+/**
+ * Whether the definitions being built are those of level 1.2 or later. Levels 1.0 and 1.1 keep the
+ * schemas they always had, byte for byte; a type that changes at 1.2 gets a schema of its own, named
+ * with the `12` suffix, and only `messages['1.2']` points to it.
+ */
+type Next = boolean;
+
+/** The name of [name]'s schema at the level being built: suffixed with `12` from level 1.2. */
+const named = (name: string, next: Next) => (next ? `${name}12` : name);
 
 const text = { type: 'string', minLength: 1, maxLength: 8192 };
 const id = { type: 'string', minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_.:-]+$' };
@@ -62,18 +75,21 @@ const manga = object(
   },
   ['sourceId', 'id', 'url', 'metadata', 'title'],
 );
-const chapter = object(
-  {
-    ...reference,
-    mangaId: text,
-    name: { type: 'string' },
-    number: text,
-    scanlator: { type: 'string' },
-    uploadedAt: text,
-    commentsUrl: url,
-  },
-  ['sourceId', 'id', 'url', 'metadata', 'mangaId', 'name'],
-);
+/** Since level 1.2 a chapter may carry the address of its thumbnail. */
+const chapterSchema = (next: Next) =>
+  object(
+    {
+      ...reference,
+      mangaId: text,
+      name: { type: 'string' },
+      number: text,
+      scanlator: { type: 'string' },
+      uploadedAt: text,
+      commentsUrl: url,
+      ...(next ? { thumbnailUrl: url } : {}),
+    },
+    ['sourceId', 'id', 'url', 'metadata', 'mangaId', 'name'],
+  );
 const page = object({ ...reference, chapterId: text, index: uint, imageUrl: url }, [
   'sourceId',
   'id',
@@ -85,7 +101,7 @@ const page = object({ ...reference, chapterId: text, index: uint, imageUrl: url 
 const upstreamIdentityMode = { enum: ['offline', 'online'] };
 const upstreamChapter = object({ url: text, name: text, number: text, scanlator: text }, ['url']);
 const upstreamWork = object({ key: text, url: text, title: text, chapters: list(upstreamChapter) }, ['key', 'url', 'chapters']);
-const localWork = object({ key: text, manga: ref('Manga'), chapters: list(ref('Chapter')) });
+const localWork = (next: Next) => object({ key: text, manga: ref('Manga'), chapters: list(ref(named('Chapter', next))) });
 /** Tachiyomi/Mihon source ID: the canonical decimal of a signed 64-bit integer. */
 const upstreamSourceId = { type: 'string', maxLength: 20, pattern: '^(0|-?[1-9][0-9]{0,18})$' };
 
@@ -93,7 +109,7 @@ const upstreamSourceId = { type: 'string', maxLength: 20, pattern: '^(0|-?[1-9][
  * Input of `upstream-identity`. Since level 4.1 `toLocal` may carry the backup's `upstreamSourceId`, the
  * Tachiyomi/Mihon ID of the works it converts, so a source can read the URL layout of that ID.
  */
-function upstreamIdentityInput(): Schema {
+function upstreamIdentityInput(next: Next): Schema {
   return {
     oneOf: ['toLocal', 'toUpstream'].map((direction) =>
       object(
@@ -101,7 +117,7 @@ function upstreamIdentityInput(): Schema {
           mode: upstreamIdentityMode,
           direction: { const: direction },
           ...(direction === 'toLocal' ? { upstreamSourceId } : {}),
-          works: list(direction === 'toLocal' ? upstreamWork : localWork, 500),
+          works: list(direction === 'toLocal' ? upstreamWork : localWork(next), 500),
         },
         ['mode', 'direction', 'works'],
       ),
@@ -139,27 +155,30 @@ const commandBase = {
   timeoutMs: { type: 'integer', minimum: 100, maximum: 300000 },
   wait: { enum: WAIT_CLASSES },
 };
-const inputs: Record<string, Schema> = {
+const inputs = (next: Next): Record<string, Schema> => ({
   getSearchManga: object({ page: positive, query: { type: 'string', maxLength: 4096 }, filters: metadata }, ['page']),
   getPopularManga: object({ page: positive }),
   getLatestUpdates: object({ page: positive }),
   getMangaUpdate: object(
     {
       manga: ref('Manga'),
-      chapters: list(ref('Chapter')),
+      chapters: list(ref(named('Chapter', next))),
       fetchDetails: boolean,
       fetchChapters: boolean,
     },
     ['manga', 'fetchDetails', 'fetchChapters'],
   ),
-  getPageList: object({ chapter: ref('Chapter') }),
+  getPageList: object({ chapter: ref(named('Chapter', next)) }),
   getImage: object({ page: ref('Page') }),
   getCover: object({ manga: ref('Manga') }),
   getFilters: object({}),
   getPreferences: object({}),
-};
+  ...(next ? { getChapterThumbnail: object({ chapter: ref('Chapter12') }) } : {}),
+});
 const requiredCommand = ['operationId', 'sourceId', 'sourceRevision', 'method', 'input', 'wait'];
-const regularMethods = METHODS.filter((method) => method !== 'upstream-identity');
+/** Methods of the level being built, without `upstream-identity`, whose schemas differ. */
+const regularMethods = (next: Next) =>
+  METHODS.filter((method) => method !== 'upstream-identity' && (next || METHOD_LEVELS[method] === undefined));
 const sessionlessCommand = withoutSession(commandBase);
 const error = object(
   {
@@ -205,7 +224,7 @@ const sessionlessOperation = withoutSession(operationProperties);
 const requireNoSession = operationRequired.filter((field) => field !== 'sessionId' && field !== 'generation');
 
 /** Operation state as the runner publishes it: summaries carry no result. */
-function operationSchema(includeResult: boolean): Schema {
+function operationSchema(includeResult: boolean, next: Next = false): Schema {
   const result = includeResult ? { result: ref('Json') } : {};
   const identity = {
     method: { const: 'upstream-identity' },
@@ -215,7 +234,7 @@ function operationSchema(includeResult: boolean): Schema {
 
   return {
     oneOf: [
-      object({ ...operationProperties, ...result, method: { enum: regularMethods } }, operationRequired),
+      object({ ...operationProperties, ...result, method: { enum: regularMethods(next) } }, operationRequired),
       object({ ...operationProperties, ...identity }, operationRequired),
       object(
         { ...sessionlessOperation, ...identity, state: { enum: ['RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'EXPIRED'] } },
@@ -295,7 +314,13 @@ const booleanCapabilities = Object.fromEntries(
     boolean,
   ]),
 );
-const capabilities = object({ ...booleanCapabilities, upstreamIdentity: upstreamIdentityMode }, Object.keys(booleanCapabilities));
+/** Since level 1.2 a source may declare `browserAutomation`, optional like `upstreamIdentity`. */
+const capabilitiesSchema = (next: Next) =>
+  object(
+    { ...booleanCapabilities, upstreamIdentity: upstreamIdentityMode, ...(next ? { browserAutomation: boolean } : {}) },
+    Object.keys(booleanCapabilities),
+  );
+const capabilities = capabilitiesSchema(false);
 const proxy = object(
   {
     host: { ...text, maxLength: 255 },
@@ -319,14 +344,14 @@ const solverIdentity = object(
   },
   ['userAgent', 'policy'],
 );
-const revisionLoad = {
+const revisionLoadOf = (next: Next) => ({
   operationId: id,
   sourceId,
   revision: sourceRevision,
   hash,
   packageVersion: positive,
-  manifest: ref('PackageManifest'),
-};
+  manifest: ref(named('PackageManifest', next)),
+});
 const runnerSettings = object(
   {
     /** Worker threads in use, already clamped by the backend to the processors available. */
@@ -350,7 +375,8 @@ const solverSettings = object(
   },
   ['flareSolverrTimeoutMs'],
 );
-const browserCall = {
+/** Since level 1.2 a page also evaluates a source script (`evaluate`). */
+const browserCallSchema = (next: Next) => ({
   oneOf: [
     object({ action: { const: 'goto' }, url }),
     object({ action: { const: 'imageUrls' } }),
@@ -372,8 +398,26 @@ const browserCall = {
     object({ action: { const: 'cookies' } }),
     /** Whether the open page shows a challenge: the Cloudflare interstitial or a Turnstile widget. */
     object({ action: { const: 'challenge' } }),
+    ...(next
+      ? [
+          /**
+           * A function expression the page's main world calls with `argument`; its JSON result answers.
+           * `timeoutMs` is what is left of the task or verification that asks.
+           */
+          object(
+            {
+              action: { const: 'evaluate' },
+              script: { type: 'string', minLength: 1, maxLength: EVALUATE_SCRIPT_MAX_BYTES },
+              argument: ref('Json'),
+              timeoutMs: { type: 'integer', minimum: 1, maximum: 3600000 },
+            },
+            ['action', 'script', 'timeoutMs'],
+          ),
+        ]
+      : []),
   ],
-};
+});
+const browserCall = browserCallSchema(false);
 const browserObservation = {
   oneOf: [
     object({ kind: { const: 'resource' }, url: text, resourceType: { ...text, maxLength: 64 } }),
@@ -408,32 +452,59 @@ const browserSession = {
   seed: delivery,
 };
 const browserSessionRequired = Object.keys(browserSession).filter((key) => key !== 'seed');
+/**
+ * Since level 1.2: the browser of an automatic task of a source. Nobody drives it, so it has no
+ * intervention, display or remote desktop.
+ */
+const automaticBrowserSession = {
+  browser: id,
+  sourceId,
+  sessionId: id,
+  sessionGeneration: positive,
+  url,
+  identity: solverIdentity,
+  human: { const: false },
+  timeoutMs: { type: 'integer', minimum: 1000, maximum: 3600000 },
+  seed: delivery,
+};
+const automaticBrowserSessionRequired = Object.keys(automaticBrowserSession).filter((key) => key !== 'seed');
 
-const replies: Record<(typeof REQUEST_KINDS)[number], Schema> = {
+const repliesOf = (next: Next): Record<(typeof REQUEST_KINDS)[number], Schema> => ({
   preferences: ref('Preferences'),
   'save-preferences': ref('Preferences'),
   'configure-session': ref('Session'),
   'retry-session': ref('Session'),
   'retry-source': ref('Session'),
-  'load-revision': object({ sourceId, revision: sourceRevision, source: ref('Source') }),
+  'load-revision': object({ sourceId, revision: sourceRevision, source: ref(named('Source', next)) }),
   'revoke-revision': object({ sourceId, revision: sourceRevision }),
   usage: object({ revisions: list(object({ sourceId, sourceRevision, activeLeases: uint, draining: boolean })) }),
   configure: runnerSettings,
   'configure-network': object({}),
-};
+});
+const replies = repliesOf(false);
 
-const solverReplies: Record<(typeof SOLVER_REQUEST_KINDS)[number], Schema> = {
+const solverRepliesOf = (next: Next): Record<(typeof SOLVER_REQUEST_KINDS)[number], Schema> => ({
   /** `challenge`: whether FlareSolverr met a challenge, which its solution shows with `cf_clearance`. */
   solve: object({ userAgent: { ...text, maxLength: 1024 }, delivery, challenge: boolean }, ['userAgent', 'delivery']),
   'open-browser': object({ browser: id, vnc: boolean }),
   'close-browser': object({ browser: id, delivery: { anyOf: [delivery, { type: 'null' }] } }),
-  browser: object({ urls: list(text, 2000), delivery, challenge: boolean }, []),
+  /** Since level 1.2 `evaluate` answers with its `value`, or why it failed. */
+  browser: object(
+    {
+      urls: list(text, 2000),
+      delivery,
+      challenge: boolean,
+      ...(next ? { value: ref('Json'), failure: { enum: [...EVALUATE_FAILURES] } } : {}),
+    },
+    [],
+  ),
   /** FlareSolverr's own User-Agent, or the challenge browser's when FlareSolverr is not configured or not reachable. */
   'user-agent': object({ userAgent: { ...text, maxLength: 1024 }, origin: { enum: ['flaresolverr', 'browser'] } }),
-};
+});
+const solverReplies = solverRepliesOf(false);
 
 /** Manifest of a revision to load. Since level 4.1 it may declare `acceptedUpstreamSourceIds`. */
-function packageManifest(): Schema {
+function packageManifest(next: Next = false): Schema {
   return object(
     {
       manifestVersion: positive,
@@ -444,7 +515,7 @@ function packageManifest(): Schema {
       name: text,
       language: text,
       version: text,
-      capabilities,
+      capabilities: capabilitiesSchema(next),
       upstream: object({ repository: text, revision: text, path: text, sourceId: text, license: text }, [
         'repository',
         'revision',
@@ -458,11 +529,13 @@ function packageManifest(): Schema {
 }
 
 /** Operation submissions; level 4.1 lets `toLocal` carry the backup's upstream source ID. */
-function submit(): Schema {
+function submit(next: Next = false): Schema {
+  const input = inputs(next);
+
   return {
     oneOf: [
-      ...regularMethods.map((method) =>
-        message('submit', { ...commandBase, method: { const: method }, input: inputs[method]! }, requiredCommand),
+      ...regularMethods(next).map((method) =>
+        message('submit', { ...commandBase, method: { const: method }, input: input[method]! }, requiredCommand),
       ),
       ...['offline', 'online'].map((mode) =>
         message(
@@ -470,7 +543,7 @@ function submit(): Schema {
           {
             ...(mode === 'offline' ? sessionlessCommand : commandBase),
             method: { const: 'upstream-identity' },
-            input: { ...upstreamIdentityInput(), type: 'object', properties: { mode: { const: mode } } },
+            input: { ...upstreamIdentityInput(next), type: 'object', properties: { mode: { const: mode } } },
           },
           requiredCommand,
         ),
@@ -480,7 +553,9 @@ function submit(): Schema {
 }
 
 /** Backend requests to the runner; level 4.1 loads manifests that declare accepted upstream source IDs. */
-function request(): Schema {
+function request(next: Next = false): Schema {
+  const revisionLoad = revisionLoadOf(next);
+
   return {
     oneOf: [
       message('request', { rid, of: { const: 'preferences' }, sourceId, revision: sourceRevision }),
@@ -520,7 +595,8 @@ function request(): Schema {
   };
 }
 
-export const definitions: Record<string, Schema> = {
+/** Definitions of levels 1.0 and 1.1. */
+const baseDefinitions: Record<string, Schema> = {
   PackageManifest: packageManifest(),
   Json: {
     anyOf: [
@@ -533,7 +609,7 @@ export const definitions: Record<string, Schema> = {
     ],
   },
   Manga: manga,
-  Chapter: chapter,
+  Chapter: chapterSchema(false),
   Page: page,
   Error: error,
   Source: object({ id: sourceId, name: text, language: text, version: text, capabilities, sourceRevision }),
@@ -692,6 +768,76 @@ export const definitions: Record<string, Schema> = {
   ),
 };
 
+/** Definitions that level 1.2 adds: the new schemas of the types it changes. */
+const levelOneTwoDefinitions: Record<string, Schema> = {
+  PackageManifest12: packageManifest(true),
+  Chapter12: chapterSchema(true),
+  Source12: object({ id: sourceId, name: text, language: text, version: text, capabilities: capabilitiesSchema(true), sourceRevision }),
+  Operation12: operationSchema(true, true),
+  OperationMessage12: message('operation', { operation: ref('Operation12') }),
+  Reply12: {
+    oneOf: Object.entries(repliesOf(true)).map(([kind, data]) => message('reply', { rid, of: { const: kind }, data })),
+  },
+  /** An intervention browser as before, or the browser of an automatic task, which waits for its slot by `wait`. */
+  OpenBrowser12: {
+    oneOf: [
+      message('open-browser', browserSession, browserSessionRequired),
+      message(
+        'open-browser',
+        {
+          ...automaticBrowserSession,
+          wait: { enum: WAIT_CLASSES },
+          /** Epoch milliseconds after which an interactive wait no longer accepts a slot. */
+          deadline: uint,
+        },
+        [...automaticBrowserSessionRequired, 'wait'],
+      ),
+    ],
+  },
+  BrowserCall12: message('browser-call', { call: id, browser: id, request: browserCallSchema(true) }),
+  Submit12: submit(true),
+  Request12: request(true),
+  BrowserResult12: message('browser-result', { call: id, result: solverRepliesOf(true).browser }),
+  /** `error` says why an automatic browser never opened: no slot in time (`CHALLENGE_SOLVER_TIMEOUT`) or no solver. */
+  BrowserClosed12: message(
+    'browser-closed',
+    { browser: id, delivery: { anyOf: [delivery, { type: 'null' }] }, lost: boolean, error: ref('Error') },
+    ['browser', 'delivery', 'lost'],
+  ),
+  SolverRequest12: {
+    oneOf: [
+      message(
+        'request',
+        {
+          rid,
+          of: { const: 'solve' },
+          sourceId,
+          url,
+          identity: solverIdentity,
+          timeoutMs: { type: 'integer', minimum: 1000, maximum: 600000 },
+          seed: delivery,
+        },
+        ['rid', 'of', 'sourceId', 'url', 'identity', 'timeoutMs'],
+      ),
+      message('request', { rid, of: { const: 'open-browser' }, ...browserSession }, ['rid', 'of', ...browserSessionRequired]),
+      message('request', { rid, of: { const: 'open-browser' }, ...automaticBrowserSession }, [
+        'rid',
+        'of',
+        ...automaticBrowserSessionRequired,
+      ]),
+      message('request', { rid, of: { const: 'close-browser' }, browser: id, collectCookies: boolean }),
+      message('request', { rid, of: { const: 'browser' }, browser: id, request: browserCallSchema(true) }),
+      message('request', { rid, of: { const: 'user-agent' } }),
+    ],
+  },
+  SolverReply12: {
+    oneOf: Object.entries(solverRepliesOf(true)).map(([kind, data]) => message('reply', { rid, of: { const: kind }, data })),
+  },
+};
+
+/** Every definition of every level, by schema name. */
+export const definitions: Record<string, Schema> = { ...baseDefinitions, ...levelOneTwoDefinitions };
+
 /**
  * Message catalogue by contract level and direction: `up` is what a process writes, `down` what
  * the backend writes to it. The backend validates every JSON header by its `t` against this table.
@@ -754,28 +900,63 @@ const levelOneZero = {
  * Message catalogue by contract level and direction: `up` is what a process writes, `down` what
  * the backend writes to it. The backend validates every JSON header by its `t` against this table.
  */
-export const messages = {
-  [CONTRACT_LEVELS[0]]: levelOneZero,
-  [CONTRACT_LEVELS[1]]: {
-    ...levelOneZero,
-    runner: {
-      ...levelOneZero.runner,
-      down: { ...levelOneZero.runner.down, 'cancel-intervention': 'CancelIntervention' },
+const levelOneOne = {
+  ...levelOneZero,
+  runner: {
+    ...levelOneZero.runner,
+    down: { ...levelOneZero.runner.down, 'cancel-intervention': 'CancelIntervention' },
+  },
+} as const;
+
+/** Level 1.2: chapter thumbnails, automatic browser tasks, `evaluate` and the `browserAutomation` capability. */
+const levelOneTwo = {
+  runner: {
+    up: {
+      ...levelOneOne.runner.up,
+      operation: 'OperationMessage12',
+      reply: 'Reply12',
+      'open-browser': 'OpenBrowser12',
+      'browser-call': 'BrowserCall12',
+    },
+    down: {
+      ...levelOneOne.runner.down,
+      submit: 'Submit12',
+      request: 'Request12',
+      'browser-result': 'BrowserResult12',
+      'browser-closed': 'BrowserClosed12',
     },
   },
+  solver: {
+    up: { ...levelOneOne.solver.up, reply: 'SolverReply12' },
+    down: { ...levelOneOne.solver.down, request: 'SolverRequest12' },
+  },
+} as const;
+
+/**
+ * Message catalogue by contract level and direction: `up` is what a process writes, `down` what
+ * the backend writes to it. The backend validates every JSON header by its `t` against this table.
+ */
+export const messages = {
+  [CONTRACT_LEVELS[0]]: levelOneZero,
+  [CONTRACT_LEVELS[1]]: levelOneOne,
+  [CONTRACT_LEVELS[2]]: levelOneTwo,
 } as const satisfies Record<string, Record<'runner' | 'solver', Record<'up' | 'down', Record<string, string>>>>;
 
-export const schemas = Object.fromEntries(
-  Object.keys(definitions).map((name) => [
-    name,
-    {
-      $schema: 'https://json-schema.org/draft/2020-12/schema',
-      $id: `https://manga-happiness.local/protocol/v${PROTOCOL_MAJOR}/${name}.json`,
-      $ref: `#/$defs/${name}`,
-      $defs: definitions,
-    },
-  ]),
-) as Record<string, Schema>;
+/**
+ * One self-contained document per schema. A schema of levels 1.0 and 1.1 embeds only their
+ * definitions, so adding a level never changes its bytes; a level 1.2 schema embeds them all.
+ */
+const document = (name: string, defs: Record<string, Schema>): Schema => ({
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: `https://manga-happiness.local/protocol/v${PROTOCOL_MAJOR}/${name}.json`,
+  $ref: `#/$defs/${name}`,
+  $defs: defs,
+});
+
+export const schemas = Object.fromEntries([
+  ...Object.keys(baseDefinitions).map((name) => [name, document(name, baseDefinitions)]),
+  ...Object.keys(levelOneTwoDefinitions).map((name) => [name, document(name, definitions)]),
+]) as Record<string, Schema>;
 
 /** The properties of [value] without the session binding (`sessionId` and `generation`). */
 function withoutSession<T extends Record<string, unknown>>(value: T): Omit<T, 'sessionId' | 'generation'> {

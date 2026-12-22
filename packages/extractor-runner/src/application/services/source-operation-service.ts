@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { OperationWait } from '@manga-happiness/source-runtime';
-import { parseCommand, parseOperation } from '@manga-happiness/runtime-protocol';
+import { CONTRACT_LEVELS, LEVEL_1_2, levelAtLeast, parseCommand, parseOperation } from '@manga-happiness/runtime-protocol';
 import type { InterventionSnapshot, JsonValue, OperationSnapshot } from '@manga-happiness/runtime-protocol';
 import { UnsupportedCapabilityError } from '@manga-happiness/extractor-sdk';
 import type { MangaUpdate } from '@manga-happiness/extractor-sdk';
@@ -13,9 +13,9 @@ import { canonicalCommand, isOfflineIdentity, isTerminalOperationState } from '.
 import { RunnerError } from '../../domain/models/runtime/runner-error.js';
 import { publicError } from '../../domain/services/public-error.js';
 import { errorOrigin } from '../../domain/services/wire-errors.js';
-import { withPublicCommentsUrls } from '../../domain/services/chapter-comments.js';
+import { withPublicChapterUrls } from '../../domain/services/chapter-urls.js';
 
-const IMAGE_METHODS = new Set(['getImage', 'getCover']);
+const IMAGE_METHODS = new Set(['getImage', 'getCover', 'getChapterThumbnail']);
 
 /**
  * Admission, deadlines and bounded retention of source operations in one generation. Source code
@@ -341,7 +341,10 @@ export class SourceOperationService {
     const { command } = record;
 
     if (command.method === 'getMangaUpdate') {
-      return withPublicCommentsUrls(value as unknown as MangaUpdate) as unknown as JsonValue;
+      // A level before 1.2 has no chapter thumbnails, so they never reach it.
+      const thumbnails = levelAtLeast(this.options.level ?? CONTRACT_LEVELS[CONTRACT_LEVELS.length - 1]!, LEVEL_1_2);
+
+      return withPublicChapterUrls(value as unknown as MangaUpdate, thumbnails) as unknown as JsonValue;
     }
 
     if (command.method === 'upstream-identity') {

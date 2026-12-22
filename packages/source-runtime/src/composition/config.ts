@@ -272,6 +272,15 @@ export async function createEphemeralStandaloneContextFromFile(
 
               return context.browser!.getResult?.<T>(operationId, reference);
             },
+            ...(context.browser.run
+              ? {
+                  run: <T extends JsonValue>(task: import('@manga-happiness/extractor-sdk').BrowserTask<T>) => {
+                    assertOpen();
+
+                    return context.browser!.run!<T>(task);
+                  },
+                }
+              : {}),
           },
         }
       : {}),

@@ -1,5 +1,5 @@
 import { SourceError, UnsupportedCapabilityError } from '@manga-happiness/extractor-sdk';
-import type { BrowserPage, FetchDestination, JsonObject } from '@manga-happiness/extractor-sdk';
+import type { BrowserPage, FetchDestination, JsonObject, JsonValue } from '@manga-happiness/extractor-sdk';
 import { RunnerError } from '../../domain/models/runtime/runner-error.js';
 import { fromThreadError } from '../../domain/services/wire-errors.js';
 import type { ThreadError } from '../../domain/models/runtime/thread-error.js';
@@ -54,6 +54,7 @@ export class SourceWorkerHost implements WorkerHost {
     rpc.handle('body.read', (value) => this.read((value as { body: number }).body));
     rpc.handle('body.cancel', (value) => this.cancel((value as { body: number }).body));
     rpc.handle('browser.resolve', (value, signal) => this.resolve(worker, rpc, value, signal));
+    rpc.handle('browser.run', (value, signal) => this.run(worker, rpc, value, signal));
     rpc.handle('browser.result', (value) => this.result(value));
     rpc.handle('recovery.recover', (value, signal) => this.recover(rpc, value, signal));
     rpc.handle('page.call', (value, signal) => this.pageCall(worker, rpc, value, signal));
@@ -236,6 +237,49 @@ export class SourceWorkerHost implements WorkerHost {
     });
   }
 
+  /**
+   * An automatic browser task of a source that declares `browserAutomation`: the session's browser
+   * capability queues and opens the browser, and the worker runs the source's function with its page.
+   */
+  private async run(worker: number, rpc: RpcPort, value: unknown, signal: AbortSignal): Promise<unknown> {
+    const {
+      binding: key,
+      task,
+      run,
+    } = value as {
+      binding: string;
+      task: { url: string; origin: string; reason: string; timeoutMs: number; operationId?: string };
+      run: number;
+    };
+    const binding = this.binding(key);
+
+    if (binding.worker.manifest.capabilities.browserAutomation !== true) {
+      throw new UnsupportedCapabilityError('browserAutomation');
+    }
+
+    const browser = binding.context.browser;
+
+    if (!browser?.run) {
+      throw new SourceError('BROWSER_UNAVAILABLE', 'This runner cannot open automatic browsers');
+    }
+
+    return browser.run({
+      ...task,
+      signal,
+      run: async (page, running) => {
+        const id = this.nextPage++;
+
+        this.pages.set(id, { worker, page, observers: new Map() });
+
+        try {
+          return (await rpc.call('callback', { id: run, args: [id] }, running)) as JsonValue;
+        } finally {
+          this.releasePage(id);
+        }
+      },
+    });
+  }
+
   private async result(value: unknown): Promise<unknown> {
     const { binding: key, operationId, reference } = value as { binding: string; operationId: string; reference: JsonObject };
 
@@ -293,6 +337,8 @@ export class SourceWorkerHost implements WorkerHost {
       call: {
         action: string;
         url?: string;
+        script?: string;
+        argument?: JsonValue;
         observer?: string;
         filter?: { urlPrefix: string; maxBodyBytes?: number; maxResponses?: number };
       };
@@ -310,6 +356,12 @@ export class SourceWorkerHost implements WorkerHost {
         return {};
       case 'imageUrls':
         return { urls: await open.page.imageUrls() };
+      case 'evaluate':
+        if (!open.page.evaluate || typeof call.script !== 'string') {
+          throw new UnsupportedCapabilityError('evaluate');
+        }
+
+        return { value: await open.page.evaluate(call.script, call.argument, signal) };
       case 'observeResources':
         open.observers.set(
           call.observer!,

@@ -160,6 +160,20 @@ export function parseSourceManifest(input: unknown, options: ContractParseOption
     throw new SourceError(code, 'Invalid upstreamIdentity mode');
   }
 
+  if ('browserAutomation' in capabilities) {
+    if (typeof capabilities.browserAutomation !== 'boolean') {
+      throw new SourceError(code, 'browserAutomation must be a boolean when declared');
+    }
+
+    // Hosts before SDK 1.2.0 cannot run automatic browser tasks; the minimum blocks installing there.
+    if (
+      capabilities.browserAutomation &&
+      (typeof minimumSdk !== 'string' || compareSourceVersions(minimumSdk, BROWSER_AUTOMATION_SDK) < 0)
+    ) {
+      throw new SourceError(code, `browserAutomation requires a minimumSdk of at least ${BROWSER_AUTOMATION_SDK}`);
+    }
+  }
+
   if (value.upstream !== undefined) {
     const upstream = object(value.upstream, code);
 
@@ -179,6 +193,8 @@ export function parseSourceManifest(input: unknown, options: ContractParseOption
   return structuredClone(value) as unknown as SourceManifest;
 }
 
+/** First SDK version whose hosts run automatic browser tasks (`browserAutomation`). */
+export const BROWSER_AUTOMATION_SDK = '1.2.0';
 const MAX_ACCEPTED_UPSTREAM_SOURCE_IDS = 16;
 const SIGNED_64_BIT_DECIMAL = /^(0|-?[1-9][0-9]{0,18})$/;
 const SIGNED_64_BIT_MIN = -(2n ** 63n);

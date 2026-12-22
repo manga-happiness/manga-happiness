@@ -2,6 +2,7 @@ export type { AcquisitionReferences } from './application/stores/acquisition-ref
 export type { BrowserCapability } from './application/ports/browser-capability.js';
 export type { BrowserPage } from './application/ports/browser-page.js';
 export type { BrowserRequest } from './application/ports/browser-request.js';
+export type { BrowserTask } from './application/ports/browser-task.js';
 export type { Clock } from './application/ports/clock.js';
 export type { HttpPolicies } from './application/ports/http-policies.js';
 export type { HttpTransport } from './application/ports/http-transport.js';
@@ -29,6 +30,7 @@ export type { BrowserResponseFilter } from './domain/models/browser/browser-resp
 export type { BrowserResponseObservation } from './domain/models/browser/browser-response-observation.js';
 export { inspectChallenge, isChallengeInterstitial } from './domain/services/challenges.js';
 export {
+  BROWSER_AUTOMATION_SDK,
   compareSourceVersions,
   isNativeAddonPath,
   isSourcePackagePath,

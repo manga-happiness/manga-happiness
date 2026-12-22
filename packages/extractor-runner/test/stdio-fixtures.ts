@@ -146,6 +146,46 @@ export const createSource = defineSource(manifest, (context) => ({
 export const sources = { [manifest.id]: { manifest, createSource } };`;
 }
 
+export const automationManifest: PackageManifest = {
+  ...manifest,
+  id: 'test.automation',
+  minimumSdk: '1.2.0',
+  capabilities: { ...plainCapabilities, browserAutomation: true },
+};
+
+/**
+ * A source that reads data from a page by an automatic browser task: the query names the task (`title`
+ * evaluates the page title, `hang` never ends, `slow` outlives the task's time).
+ */
+export function automationModule(base: string): string {
+  return `
+import { defineSource } from '@manga-happiness/extractor-sdk';
+export const manifest = ${JSON.stringify(automationManifest)};
+const base = ${JSON.stringify(base)};
+export const createSource = defineSource(manifest, (context) => ({
+  async getSearchManga(input, options) {
+    const value = await context.browser.run({
+      url: base + '/robots.txt',
+      origin: base,
+      reason: 'Controlled keys',
+      timeoutMs: input.query === 'slow' ? 1500 : 30000,
+      operationId: options?.operationId,
+      signal: options?.signal,
+      async run(page, signal) {
+        if (input.query === 'hang' || input.query === 'slow') return new Promise(() => {});
+        await page.goto(base + '/page', signal);
+        return page.evaluate('(prefix) => prefix + document.images.length', 'images:');
+      },
+    });
+    return { page: 1, hasNextPage: false, items: [{ sourceId: manifest.id, id: 'w1', title: value, url: base + '/manga', metadata: {} }] };
+  },
+  async getMangaUpdate(input) { return { manga: input.manga }; },
+  async getPageList() { return []; },
+  async getImage() { throw new Error('unused'); },
+}));
+export const sources = { [manifest.id]: { manifest, createSource } };`;
+}
+
 /** Writes a package into `<root>/<hash>/files` as the backend store does. */
 export async function storePackage(root: string, module: string, declared: PackageManifest = manifest): Promise<string> {
   const hash = createHash('sha256').update(module).update(JSON.stringify(declared)).digest('hex');

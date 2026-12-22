@@ -1,4 +1,12 @@
-import type { BrowserObservation, BrowserPage, BrowserResponseFilter, BrowserResponseObservation } from '@manga-happiness/extractor-sdk';
+import { SourceError } from '@manga-happiness/extractor-sdk';
+import type {
+  BrowserObservation,
+  BrowserPage,
+  BrowserResponseFilter,
+  BrowserResponseObservation,
+  JsonValue,
+} from '@manga-happiness/extractor-sdk';
+import { EVALUATE_ARGUMENT_MAX_BYTES, EVALUATE_SCRIPT_MAX_BYTES, LEVEL_1_2 } from '@manga-happiness/runtime-protocol';
 import type { BrowserObservationMessage } from '@manga-happiness/runtime-protocol';
 import type { BackendRelay } from './backend-relay.js';
 
@@ -16,6 +24,9 @@ export class RelayPage implements BrowserPage {
   constructor(
     private readonly relay: BackendRelay,
     private readonly browser: string,
+    /** When the task or verification this page serves ends (epoch milliseconds); bounds every `evaluate`. */
+    private readonly deadline: number = Number.POSITIVE_INFINITY,
+    private readonly now: () => number = Date.now,
   ) {}
 
   async goto(url: string, signal?: AbortSignal): Promise<void> {
@@ -24,6 +35,47 @@ export class RelayPage implements BrowserPage {
 
   async imageUrls(): Promise<string[]> {
     return (await this.relay.call(this.browser, { action: 'imageUrls' })).urls ?? [];
+  }
+
+  /** Since level 1.2: the solver evaluates the script within what is left of the task or verification. */
+  async evaluate<T extends JsonValue>(script: string, argument?: JsonValue, signal?: AbortSignal): Promise<T> {
+    if (!this.relay.supports(LEVEL_1_2)) {
+      throw new SourceError('BROWSER_UNAVAILABLE', 'The backend cannot evaluate page scripts');
+    }
+
+    const size = (text: string) => new TextEncoder().encode(text).byteLength;
+    const encoded = argument === undefined ? undefined : JSON.stringify(argument);
+
+    if (
+      !script.trim() ||
+      size(script) > EVALUATE_SCRIPT_MAX_BYTES ||
+      (encoded !== undefined && size(encoded) > EVALUATE_ARGUMENT_MAX_BYTES)
+    ) {
+      throw new SourceError('INVALID_ARGUMENT', 'The page script or its argument is empty or too large');
+    }
+
+    const remaining = this.deadline - this.now();
+
+    if (remaining < 1) {
+      throw new SourceError('BROWSER_FAILED', 'No time is left for the page script', { reason: 'TIMEOUT' });
+    }
+
+    const result = await this.relay.call(
+      this.browser,
+      {
+        action: 'evaluate',
+        script,
+        ...(argument !== undefined ? { argument } : {}),
+        timeoutMs: Math.min(3600000, Math.ceil(remaining)),
+      },
+      signal,
+    );
+
+    if (result.failure) {
+      throw new SourceError('BROWSER_FAILED', 'The page script did not produce a usable result', { reason: result.failure });
+    }
+
+    return (result.value ?? null) as T;
   }
 
   observeResources(listener: ResourceListener): () => void {

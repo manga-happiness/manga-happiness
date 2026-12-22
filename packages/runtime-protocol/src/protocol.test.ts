@@ -72,6 +72,7 @@ describe('runtime protocol v4', () => {
       getCover: { manga },
       getFilters: {},
       getPreferences: {},
+      getChapterThumbnail: { chapter: { ...chapter, thumbnailUrl: 'https://example.test/thumbnails/1.webp' } },
       'upstream-identity': {
         mode: 'offline',
         direction: 'toLocal',

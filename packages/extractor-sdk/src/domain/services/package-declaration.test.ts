@@ -58,6 +58,31 @@ describe('package declarations', () => {
     );
   });
 
+  it('requires a minimum SDK of at least 1.2.0 with browser automation', () => {
+    const automated = { ...english, capabilities: { ...english.capabilities, browserAutomation: true } };
+
+    for (const minimumSdk of [undefined, '1.1.0', '1.1.9']) {
+      const manifest = minimumSdk === undefined ? automated : { ...automated, minimumSdk };
+
+      expect(() => parseSourcePackageDeclaration({ sources: [manifest] })).toThrowError(
+        expect.objectContaining({ code: 'INVALID_SOURCE_MANIFEST' }),
+      );
+    }
+
+    for (const minimumSdk of ['1.2.0', '1.3.0', '2.0.0+build']) {
+      expect(parseSourcePackageDeclaration({ sources: [{ ...automated, minimumSdk }] }).sources[0]?.capabilities.browserAutomation).toBe(
+        true,
+      );
+    }
+
+    const declined = { ...english, capabilities: { ...english.capabilities, browserAutomation: false } };
+
+    expect(parseSourcePackageDeclaration({ sources: [declined] }).sources).toEqual([declined]);
+    expect(() =>
+      parseSourcePackageDeclaration({ sources: [{ ...english, capabilities: { ...english.capabilities, browserAutomation: 'yes' } }] }),
+    ).toThrowError(expect.objectContaining({ code: 'INVALID_SOURCE_MANIFEST' }));
+  });
+
   it.each([
     ['an empty list', { sources: [] }],
     ['a repeated ID', { sources: [english, english] }],

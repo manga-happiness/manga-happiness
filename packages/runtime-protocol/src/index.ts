@@ -3,7 +3,12 @@ export {
   CHALLENGE_SOLVER_MAX_CONCURRENT,
   CHUNK_MAX_BYTES,
   CONTRACT_LEVELS,
+  EVALUATE_ARGUMENT_MAX_BYTES,
+  EVALUATE_FAILURES,
+  EVALUATE_RESULT_MAX_BYTES,
+  EVALUATE_SCRIPT_MAX_BYTES,
   FRAME_MAX_BYTES,
+  LEVEL_1_2,
   INTERVENTION_END_REASONS,
   LOG_CONTEXT_KEYS,
   LOG_CONTEXT_VALUE_MAX,
@@ -13,6 +18,7 @@ export {
   LOG_MESSAGE_MAX,
   LOG_TAG_VALUE_MAX,
   LOG_TAGS_MAX,
+  METHOD_LEVELS,
   METHODS,
   OPERATION_STATES,
   PROTOCOL_MAJOR,
@@ -21,10 +27,14 @@ export {
   WAIT_CLASSES,
 } from './types.js';
 export type {
+  AutomaticBrowserRequest,
   BrowserCall,
+  BrowserCallResult,
   BrowserObservationMessage,
   BrowserSessionRequest,
   ContractLevel,
+  EvaluateFailure,
+  InterventionBrowserRequest,
   InterventionEndReason,
   InterventionSnapshot,
   JsonObject,
@@ -58,5 +68,14 @@ export type {
   WaitClass,
   WireError,
 } from './types.js';
-export { agreeLevel, messageSchema, parseCommand, parseOperation, ProtocolError, validate, validateMessage } from './validation.js';
+export {
+  agreeLevel,
+  levelAtLeast,
+  messageSchema,
+  parseCommand,
+  parseOperation,
+  ProtocolError,
+  validate,
+  validateMessage,
+} from './validation.js';
 export type { Direction, ProcessRole } from './validation.js';

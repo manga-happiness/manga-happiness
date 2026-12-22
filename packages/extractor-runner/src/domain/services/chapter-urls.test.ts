@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPublicCommentsUrl, withPublicCommentsUrls } from './chapter-comments.js';
+import { isPublicChapterUrl, withPublicChapterUrls } from './chapter-urls.js';
 
 const chapter = (extra: Record<string, unknown> = {}) => ({
   sourceId: 'mangaplus',
@@ -11,10 +11,10 @@ const chapter = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-describe('chapter comments URLs at the runner boundary', () => {
+describe('chapter URLs at the runner boundary', () => {
   it('accepts absolute HTTP(S) URLs with a host', () => {
-    expect(isPublicCommentsUrl('https://mangaplus.shueisha.co.jp/comments/5011')).toBe(true);
-    expect(isPublicCommentsUrl('http://example.test/c?id=1#top')).toBe(true);
+    expect(isPublicChapterUrl('https://mangaplus.shueisha.co.jp/comments/5011')).toBe(true);
+    expect(isPublicChapterUrl('http://example.test/c?id=1#top')).toBe(true);
   });
 
   it.each([
@@ -31,7 +31,7 @@ describe('chapter comments URLs at the runner boundary', () => {
     ['too long', 'https://example.test/' + 'a'.repeat(8192)],
     ['not text', 42],
   ])('rejects %s addresses', (_name, value) => {
-    expect(isPublicCommentsUrl(value)).toBe(false);
+    expect(isPublicChapterUrl(value)).toBe(false);
   });
 
   it('keeps valid links, leaves absent ones absent and drops only invalid fields', () => {
@@ -40,16 +40,25 @@ describe('chapter comments URLs at the runner boundary', () => {
     const invalid = chapter({ id: '5013', commentsUrl: 'https://user:pw@example.test/c', number: '3' });
     const manga = { sourceId: 'mangaplus', id: '100', url: 'https://x.test', metadata: {}, title: 'T' };
 
-    expect(withPublicCommentsUrls({ manga, chapters: [valid, absent, invalid] })).toEqual({
+    expect(withPublicChapterUrls({ manga, chapters: [valid, absent, invalid] }, true)).toEqual({
       manga,
       chapters: [valid, absent, chapter({ id: '5013', number: '3' })],
     });
   });
 
+  it('keeps a public thumbnail only at a level that carries it', () => {
+    const thumbnailUrl = 'https://mangaplus.shueisha.co.jp/thumbnails/5011.jpg';
+    const manga = { sourceId: 'mangaplus', id: '100', url: 'https://x.test', metadata: {}, title: 'T' };
+    const result = { manga, chapters: [chapter({ thumbnailUrl }), chapter({ id: '5012', thumbnailUrl: '/relative.jpg' })] };
+
+    expect(withPublicChapterUrls(result, true)).toEqual({ manga, chapters: [chapter({ thumbnailUrl }), chapter({ id: '5012' })] });
+    expect(withPublicChapterUrls(result, false)).toEqual({ manga, chapters: [chapter(), chapter({ id: '5012' })] });
+  });
+
   it('leaves results without chapters untouched', () => {
     const result = { manga: { id: '1' } };
 
-    expect(withPublicCommentsUrls(result)).toBe(result);
-    expect(withPublicCommentsUrls(null)).toBeNull();
+    expect(withPublicChapterUrls(result, true)).toBe(result);
+    expect(withPublicChapterUrls(null, true)).toBeNull();
   });
 });

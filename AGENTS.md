@@ -318,7 +318,11 @@ add APK execution, Suwayomi, or automatic source updates.
   `rtk proxy npm run runner-contract:check` must pass. Declare every message type
   either side writes in `schemas.ts`; the backend coverage test fails for a type
   the contract lacks, and a level only grows by additions. The current
-  supported levels are `1.0` and `1.1`. Validate outgoing
+  supported levels are `1.0`, `1.1` and `1.2`. A field or browser action a level adds to an
+  existing message gets a level-suffixed schema (`Chapter12`) that only that level's catalogue
+  names, so earlier schemas keep their bytes except for the levels a `welcome` may name; whoever
+  writes at an earlier level drops those fields (stored chapter references included) and never
+  asks for methods or actions it lacks. Validate outgoing
   messages before writing and incoming ones before use; image bytes travel only
   in `chunk` frames bounded by the contract, outside schema validation but with a
   validated header. A violation is the non-retryable `RUNNER_CONTRACT_VIOLATION`;

@@ -9,9 +9,11 @@ import type {
   BrowserPage,
   BrowserResponseFilter,
   BrowserResponseObservation,
+  JsonValue,
   SessionCookieInput,
 } from '@manga-happiness/extractor-sdk';
 import { BrowserResponseMonitor } from './browser-response-monitor.js';
+import { evaluateInPage } from './page-evaluation.js';
 import { browserCookieInput } from './browser-cookies.js';
 import type { RuntimeBrowser } from '../../application/ports/runtime-browser.js';
 import type { RuntimeSession } from '../../domain/models/session/runtime-session.js';
@@ -132,6 +134,10 @@ class SourceBrowserPage implements BrowserPage {
 
   observeResponses(filter: BrowserResponseFilter, listener: (response: BrowserResponseObservation) => void): () => void {
     return this.responses.observe(filter, listener);
+  }
+
+  evaluate<T extends JsonValue>(script: string, argument?: JsonValue, signal?: AbortSignal): Promise<T> {
+    return evaluateInPage<T>(this.page, script, argument, signal);
   }
 
   async imageUrls(): Promise<string[]> {
@@ -337,7 +343,15 @@ export class PlaywrightBrowserController implements BrowserController, BrowserId
     }
   }
 
-  private async launch(session: RuntimeSession, signal?: AbortSignal): Promise<RuntimeBrowser> {
+  /**
+   * A browser for an automatic task: headless, with a temporary profile seeded from the session, never
+   * shared with verifications and never kept, so whatever the site stores dies with it.
+   */
+  openAutomatic(session: RuntimeSession, signal?: AbortSignal): Promise<RuntimeBrowser> {
+    return this.launch(session, signal, true);
+  }
+
+  private async launch(session: RuntimeSession, signal?: AbortSignal, automatic = false): Promise<RuntimeBrowser> {
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(session.id)) {
       throw new SourceError('INVALID_RESPONSE', 'Invalid session profile identifier');
     }
@@ -355,7 +369,7 @@ export class PlaywrightBrowserController implements BrowserController, BrowserId
     let cleanup = async () => {};
 
     try {
-      if (this.options.cdpEndpoint) {
+      if (this.options.cdpEndpoint && !automatic) {
         await assertPrivateCdpEndpoint(this.options.cdpEndpoint);
         connected = await abortable(
           (await import('playwright')).chromium.connectOverCDP(this.options.cdpEndpoint, {
@@ -366,11 +380,12 @@ export class PlaywrightBrowserController implements BrowserController, BrowserId
         );
         context = await abortable(connected.newContext(settings), signal, (context) => context.close());
       } else {
-        const profile = this.options.profileDirectory
-          ? join(this.options.profileDirectory, session.id)
-          : await mkdtemp(join(tmpdir(), 'manga-happiness-browser-'));
+        const temporary = automatic || !this.options.profileDirectory;
+        const profile = temporary
+          ? await mkdtemp(join(tmpdir(), 'manga-happiness-browser-'))
+          : join(this.options.profileDirectory!, session.id);
 
-        if (!this.options.profileDirectory) {
+        if (temporary) {
           cleanup = async () => {
             if (!resolve(profile).startsWith(`${resolve(tmpdir())}${sep}manga-happiness-browser-`)) {
               throw new Error('Unexpected temporary browser profile');
@@ -386,7 +401,7 @@ export class PlaywrightBrowserController implements BrowserController, BrowserId
         context = await abortable(
           (await import('playwright')).chromium.launchPersistentContext(profile, {
             ...settings,
-            headless: this.options.headless ?? false,
+            headless: automatic || (this.options.headless ?? false),
             timeout: this.options.launchTimeoutMs ?? 30000,
             ...(executablePath ? { executablePath } : {}),
           }),

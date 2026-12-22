@@ -6,12 +6,35 @@ import app.mangahappiness.infrastructure.runtime.channel.ProcessRole
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /** Every message type the runner client sends or accepts is declared by every contract level it may agree on. */
 class RunnerContractCoverageTest {
     private val contract = ProcessContract.bundled
+
+    @Test
+    fun `the contract declares every supported level`() {
+        assertEquals(listOf("1.0", "1.1", "1.2"), contract.levels)
+    }
+
+    @Test
+    fun `fields added at level 1_2 are refused at earlier levels`() {
+        val chapter =
+            """{"sourceId":"s","id":"c","url":"https://fixture.invalid/c","metadata":{},"mangaId":"m","name":"1",""" +
+                """"thumbnailUrl":"https://fixture.invalid/c.jpg"}"""
+        val submit =
+            Json.parseToJsonElement(
+                """{"t":"submit","operationId":"o","sourceId":"s","sourceRevision":"r","method":"getPageList",""" +
+                    """"input":{"chapter":$chapter},"wait":"interactive"}""",
+            ) as JsonObject
+        assertTrue(contract.validate("1.2", ProcessRole.RUNNER, ProcessDirection.DOWN, submit).isEmpty())
+        for (level in listOf("1.0", "1.1")) {
+            assertFalse(contract.validate(level, ProcessRole.RUNNER, ProcessDirection.DOWN, submit).isEmpty(), level)
+        }
+    }
 
     @Test
     fun `the client sends only message types the contract declares`() {

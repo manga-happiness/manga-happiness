@@ -3,6 +3,9 @@
   "exports": {
     "CapturedLog": "type",
     "CapturingSourceLogger": "value",
+    "FakeBrowserCapability": "value",
+    "FakeBrowserPage": "value",
+    "FakeEvaluation": "type",
     "invokeSource": "value",
     "loadSource": "value",
     "SourceCatalog": "value",

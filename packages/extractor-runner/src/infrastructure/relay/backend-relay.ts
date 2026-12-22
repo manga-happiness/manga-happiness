@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { SourceError } from '@manga-happiness/extractor-sdk';
+import { CONTRACT_LEVELS, levelAtLeast } from '@manga-happiness/runtime-protocol';
 import type {
+  AutomaticBrowserRequest,
   BrowserCall,
-  BrowserSessionRequest,
+  BrowserCallResult,
+  ContractLevel,
+  InterventionBrowserRequest,
   RunnerDownMessage,
   RunnerUpMessage,
   SolverIdentity,
@@ -22,9 +26,16 @@ export class BackendRelay {
   private solves = new Map<string, Deferred<{ userAgent: string; delivery: string; challenge?: boolean }>>();
   private opening = new Map<string, Deferred<void>>();
   private browsers = new Map<string, RelayedBrowserEvents>();
-  private calls = new Map<string, Deferred<{ urls?: string[]; delivery?: string; challenge?: boolean }>>();
+  private calls = new Map<string, Deferred<BrowserCallResult>>();
+  /** The level agreed in the handshake; until then the newest. */
+  level: ContractLevel = CONTRACT_LEVELS[CONTRACT_LEVELS.length - 1]!;
 
   constructor(private readonly send: (message: RunnerUpMessage) => void) {}
+
+  /** Whether the agreed level declares what [minimum] added (automatic browsers, `evaluate`). */
+  supports(minimum: ContractLevel): boolean {
+    return levelAtLeast(this.level, minimum);
+  }
 
   /** Waits in the backend's solver queue and resolves with the solver's result file. */
   needSolver(
@@ -54,7 +65,16 @@ export class BackendRelay {
     );
   }
 
-  async openBrowser(request: Omit<BrowserSessionRequest, 'browser'>, events: RelayedBrowserEvents, signal?: AbortSignal): Promise<string> {
+  /**
+   * Opens a browser in a solver process: one of an intervention, or (since level 1.2) the browser of an
+   * automatic task, which waits for its slot by `wait` and closes with the reason when none comes in time.
+   */
+  async openBrowser(
+    request:
+      Omit<InterventionBrowserRequest, 'browser'> | (Omit<AutomaticBrowserRequest, 'browser'> & { wait: WaitClass; deadline?: number }),
+    events: RelayedBrowserEvents,
+    signal?: AbortSignal,
+  ): Promise<string> {
     const browser = randomUUID();
 
     this.browsers.set(browser, events);
@@ -78,7 +98,7 @@ export class BackendRelay {
     return browser;
   }
 
-  call(browser: string, request: BrowserCall, signal?: AbortSignal): Promise<{ urls?: string[]; delivery?: string; challenge?: boolean }> {
+  call(browser: string, request: BrowserCall, signal?: AbortSignal): Promise<BrowserCallResult> {
     const call = randomUUID();
 
     return this.pending(this.calls, call, signal, () => this.send({ t: 'browser-call', call, browser, request }));
@@ -128,7 +148,9 @@ export class BackendRelay {
 
         return true;
       case 'browser-closed': {
-        this.settle(this.opening, message.browser, (call) => call.reject(new SourceError('BROWSER_LOST', 'Browser could not be opened')));
+        this.settle(this.opening, message.browser, (call) =>
+          call.reject(message.error ? openingFailure(message.error) : new SourceError('BROWSER_LOST', 'Browser could not be opened')),
+        );
         const events = this.browsers.get(message.browser);
 
         this.browsers.delete(message.browser);
@@ -200,6 +222,13 @@ export class BackendRelay {
       action(call);
     }
   }
+}
+
+/** Why an automatic browser never opened: no slot before the operation's deadline, or no solver or Chromium. */
+function openingFailure(error: WireError): SourceError {
+  return error.code === 'CHALLENGE_SOLVER_TIMEOUT'
+    ? new SourceError('CHALLENGE_SOLVER_TIMEOUT', 'No browser slot came before the operation deadline')
+    : new SourceError('BROWSER_UNAVAILABLE', 'The task browser could not be opened', { reason: error.code });
 }
 
 function failure(error: WireError): SourceError {

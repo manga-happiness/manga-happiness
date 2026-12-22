@@ -2,6 +2,7 @@ import type { SourceBindings } from '../ports/source-bindings.js';
 import type { RuntimeEventPublisher } from '../ports/runtime-event-publisher.js';
 import type { SourceExecutor } from '../ports/source-executor.js';
 import type { ImageSink } from '../ports/image-sink.js';
+import type { ContractLevel } from '@manga-happiness/runtime-protocol';
 
 export interface SourceOperationOptions {
   bindings: SourceBindings;
@@ -18,4 +19,6 @@ export interface SourceOperationOptions {
   retention: number;
   maximum: number;
   defaultTimeoutMs?: number;
+  /** The contract level agreed with the backend; results carry only what it declares. Defaults to the newest. */
+  level?: ContractLevel;
 }

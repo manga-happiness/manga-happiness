@@ -1,6 +1,7 @@
 export type { BrowserController } from './application/ports/browser-controller.js';
 export type { BrowserIdentityBinding } from './application/ports/browser-identity-binding.js';
 export type { BrowserOpening } from './application/models/browser-opening.js';
+export type { AutomaticBrowserOpening } from './application/models/automatic-browser-opening.js';
 export type { RuntimeBrowser } from './application/ports/runtime-browser.js';
 export type { SessionStore } from './application/stores/session-store.js';
 export type { SolverClient } from './application/ports/solver-client.js';

@@ -90,3 +90,108 @@ describe('operation deadlines', () => {
     expect(cancelled).toEqual(['search']);
   });
 });
+
+/** A source that answers at once: a chapter list, or a thumbnail image streamed from its worker. */
+function answering(level: '1.1' | '1.2', answer: unknown) {
+  const operations = new Map<string, OperationSnapshot>();
+  const streamed: Uint8Array[] = [];
+  const binding = {
+    key: 'test.source@rev-1',
+    sourceId: 'test.source',
+    revision: 'rev-1',
+    context: { session: { id: 'session-1', generation: 1 }, controls: { cancelOperation: () => {} } },
+    leases: { acquire: () => () => {} },
+    references: { entries: () => [], apply: () => {}, clear: () => {} },
+    worker: {},
+  } as unknown as SourceBinding;
+  const chunks = [new Uint8Array([0xff, 0xd8, 0xff]), undefined];
+  const executor = {
+    execute: async () => answer,
+    readStream: async () => chunks.shift(),
+    cancelStream: async () => {},
+  } as unknown as SourceExecutor;
+  const service = new SourceOperationService({
+    bindings: { open: async () => binding, binding: () => binding },
+    executor,
+    events: {
+      publish: (message) => {
+        if (message.t === 'operation') {
+          operations.set(message.operation.operationId, message.operation);
+        }
+      },
+    },
+    images: {
+      stream: async (_operationId, _interactive, next) => {
+        for (let chunk = await next(); chunk; chunk = await next()) {
+          streamed.push(chunk);
+        }
+
+        return streamed.reduce((total, chunk) => total + chunk.byteLength, 0);
+      },
+    },
+    claimBody: () => undefined,
+    onSettled: () => {},
+    now: Date.now,
+    retention: 60000,
+    maximum: 10,
+    level,
+  });
+
+  return { service, operations, streamed };
+}
+
+const chapter = { sourceId: 'test.source', id: 'c1', mangaId: 'm1', url: 'https://source.test/c1', name: '1', metadata: {} };
+const manga = { sourceId: 'test.source', id: 'm1', url: 'https://source.test/m1', title: 'M', metadata: {} };
+const submitCommand = (method: string, input: Record<string, unknown>) => ({
+  t: 'submit',
+  operationId: method,
+  sourceId: 'test.source',
+  sourceRevision: 'rev-1',
+  method,
+  input,
+  wait: 'interactive',
+});
+
+describe('chapter thumbnails', () => {
+  const update = {
+    value: {
+      manga,
+      chapters: [
+        { ...chapter, thumbnailUrl: 'https://cdn.source.test/c1.jpg' },
+        { ...chapter, id: 'c2', thumbnailUrl: 'https://user:secret@cdn.source.test/c2.jpg' },
+      ],
+    },
+    references: { set: [], delete: [] },
+  };
+  const listing = submitCommand('getMangaUpdate', { manga, fetchDetails: false, fetchChapters: true });
+
+  it('keeps public thumbnails and omits invalid ones at level 1.2', async () => {
+    const { service, operations } = answering('1.2', update);
+
+    await service.submit(listing);
+    await expect.poll(() => operations.get('getMangaUpdate')?.state).toBe('SUCCEEDED');
+    expect((operations.get('getMangaUpdate')!.result as { chapters: unknown[] }).chapters).toEqual([
+      { ...chapter, thumbnailUrl: 'https://cdn.source.test/c1.jpg' },
+      { ...chapter, id: 'c2' },
+    ]);
+  });
+
+  it('drops thumbnails at level 1.1', async () => {
+    const { service, operations } = answering('1.1', update);
+
+    await service.submit(listing);
+    await expect.poll(() => operations.get('getMangaUpdate')?.state).toBe('SUCCEEDED');
+    expect((operations.get('getMangaUpdate')!.result as { chapters: unknown[] }).chapters).toEqual([chapter, { ...chapter, id: 'c2' }]);
+  });
+
+  it('streams the thumbnail bytes as an image operation', async () => {
+    const { service, operations, streamed } = answering('1.2', {
+      image: { contentType: 'image/jpeg', url: 'https://cdn.source.test/c1.jpg', body: { stream: 1, owner: 0 } },
+      references: { set: [], delete: [] },
+    });
+
+    await service.submit(submitCommand('getChapterThumbnail', { chapter: { ...chapter, thumbnailUrl: 'https://cdn.source.test/c1.jpg' } }));
+    await expect.poll(() => operations.get('getChapterThumbnail')?.state).toBe('STREAMED');
+    expect(streamed).toEqual([new Uint8Array([0xff, 0xd8, 0xff])]);
+  });
+});

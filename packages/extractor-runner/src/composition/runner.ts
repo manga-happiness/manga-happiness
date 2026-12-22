@@ -1,5 +1,6 @@
 import { resolvePreferences } from '@manga-happiness/extractor-sdk';
 import type { JsonObject, PreferenceDefinition } from '@manga-happiness/extractor-sdk';
+import { CONTRACT_LEVELS, LEVEL_1_2, levelAtLeast } from '@manga-happiness/runtime-protocol';
 import type { JsonValue, OperationSnapshot, RunnerRequest, SourceInfo } from '@manga-happiness/runtime-protocol';
 import type { RunnerOptions } from './runner-options.js';
 import type { ProcessLog } from '../application/ports/process-log.js';
@@ -70,6 +71,7 @@ export class Runner {
       retention: options.retentionMs ?? 300000,
       maximum: options.maxOperations ?? 256,
       ...(options.defaultTimeoutMs !== undefined ? { defaultTimeoutMs: options.defaultTimeoutMs } : {}),
+      ...(options.level ? { level: options.level } : {}),
     });
     this.sessions = new SessionService(options.events, (snapshot) => this.operations.applyIntervention(snapshot), now, 300000);
     this.polling = setInterval(() => {
@@ -149,7 +151,7 @@ export class Runner {
         })) as unknown as JsonValue;
       }
       case 'load-revision': {
-        const source = await this.registry.load(request);
+        const source = this.forLevel(await this.registry.load(request));
 
         return { sourceId: source.id, revision: source.sourceRevision, source } as unknown as JsonValue;
       }
@@ -223,6 +225,19 @@ export class Runner {
     }
 
     return { sourceId, values: resolved, definitions } as unknown as JsonValue;
+  }
+
+  /** [source] as the agreed level knows it: before 1.2 no source declares `browserAutomation`. */
+  private forLevel(source: SourceInfo): SourceInfo {
+    if (levelAtLeast(this.options.level ?? CONTRACT_LEVELS[CONTRACT_LEVELS.length - 1]!, LEVEL_1_2)) {
+      return source;
+    }
+
+    const capabilities = { ...source.capabilities };
+
+    delete capabilities.browserAutomation;
+
+    return { ...source, capabilities };
   }
 
   private assertOpen(): void {

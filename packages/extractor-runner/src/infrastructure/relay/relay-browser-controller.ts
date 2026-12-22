@@ -1,5 +1,7 @@
 import { SourceError } from '@manga-happiness/extractor-sdk';
+import { LEVEL_1_2 } from '@manga-happiness/runtime-protocol';
 import type {
+  AutomaticBrowserOpening,
   BrowserController,
   BrowserIdentityBinding,
   BrowserOpening,
@@ -16,12 +18,59 @@ import { remoteDisplayAvailable } from '../display/remote-display-available.js';
 /** Opens intervention browsers in a solver process through the backend. */
 export class RelayBrowserController implements BrowserController, BrowserIdentityBinding {
   readonly humanAvailable = remoteDisplayAvailable();
+  /** Automatic browsers wait for their slot in the backend's solver queue. */
+  readonly queuesAutomatic = true;
   private browsers = new Map<string, RelayBrowser>();
 
   constructor(
     private readonly relay: BackendRelay,
     private readonly deliveries: DeliveryFiles,
+    private readonly now: () => number = Date.now,
   ) {}
+
+  /**
+   * The browser of an automatic task (since level 1.2): it waits in the backend's solver queue by the
+   * operation's wait class, opens without display or intervention and never hands its cookies back.
+   */
+  async openAutomatic(session: RuntimeSession, signal?: AbortSignal, opening?: AutomaticBrowserOpening): Promise<RuntimeBrowser> {
+    if (!opening) {
+      throw new SourceError('INVALID_ARGUMENT', 'An automatic browser needs its task');
+    }
+
+    if (!this.relay.supports(LEVEL_1_2)) {
+      throw new SourceError('BROWSER_UNAVAILABLE', 'The backend cannot open automatic browsers');
+    }
+
+    const seed = await this.seed(session);
+    const deadline = this.now() + opening.timeoutMs;
+    const opened: { browser?: RelayBrowser; page?: RelayPage } = {};
+    const id = await this.relay
+      .openBrowser(
+        {
+          sourceId: session.scope.sourceId,
+          sessionId: session.id,
+          sessionGeneration: session.generation,
+          url: opening.url,
+          identity: prepareSolverIdentity(session.identity),
+          human: false,
+          timeoutMs: Math.min(3600000, Math.max(1000, opening.timeoutMs)),
+          seed,
+          wait: opening.wait.wait,
+          ...(opening.wait.wait === 'interactive' && opening.wait.deadline !== undefined ? { deadline: opening.wait.deadline } : {}),
+        },
+        {
+          observation: (observer, observation, decision) => opened.page?.observe(observer, observation, decision),
+          closed: (lost) => opened.browser?.ended_(lost),
+        },
+        signal,
+      )
+      .finally(() => this.deliveries.discard(seed).catch(() => {}));
+
+    opened.page = new RelayPage(this.relay, id, deadline, this.now);
+    opened.browser = new RelayBrowser(this.relay, this.deliveries, session, id, opened.page);
+
+    return opened.browser;
+  }
 
   async open(session: RuntimeSession, signal?: AbortSignal, opening?: BrowserOpening): Promise<RuntimeBrowser> {
     if (!this.humanAvailable) {
@@ -39,19 +88,7 @@ export class RelayBrowserController implements BrowserController, BrowserIdentit
     }
 
     await existing?.close();
-    const stored = await session.jar.store.getAllCookies();
-    const seed = await this.deliveries.write(
-      stored.flatMap((cookie) =>
-        cookie.domain && cookie.key
-          ? [
-              {
-                url: `${cookie.secure ? 'https' : 'http'}://${cookie.domain.replace(/^\./, '')}${cookie.path ?? '/'}`,
-                cookie: cookie.toString(),
-              },
-            ]
-          : [],
-      ),
-    );
+    const seed = await this.seed(session);
     const identity = session.identity;
     // Events can arrive while the open call is still answering, before both objects exist.
     const opened: { browser?: RelayBrowser; page?: RelayPage } = {};
@@ -82,11 +119,29 @@ export class RelayBrowserController implements BrowserController, BrowserIdentit
       )
       .finally(() => this.deliveries.discard(seed).catch(() => {}));
 
-    opened.page = new RelayPage(this.relay, id);
+    opened.page = new RelayPage(this.relay, id, this.now() + opening.timeoutMs, this.now);
     opened.browser = new RelayBrowser(this.relay, this.deliveries, session, id, opened.page);
     this.browsers.set(session.id, opened.browser);
 
     return opened.browser;
+  }
+
+  /** A one-use delivery file with the session's cookies, which the browser starts with. */
+  private async seed(session: RuntimeSession): Promise<string> {
+    const stored = await session.jar.store.getAllCookies();
+
+    return this.deliveries.write(
+      stored.flatMap((cookie) =>
+        cookie.domain && cookie.key
+          ? [
+              {
+                url: `${cookie.secure ? 'https' : 'http'}://${cookie.domain.replace(/^\./, '')}${cookie.path ?? '/'}`,
+                cookie: cookie.toString(),
+              },
+            ]
+          : [],
+      ),
+    );
   }
 
   async invalidate(sessionId: string): Promise<void> {
