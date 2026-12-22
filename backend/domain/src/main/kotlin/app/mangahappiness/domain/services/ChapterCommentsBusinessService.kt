@@ -4,9 +4,9 @@ import java.net.URI
 import java.net.URISyntaxException
 
 /**
- * Public address of a chapter's discussion on the source site. Only an absolute HTTP(S) URL with a
- * host and without embedded credentials, whitespace or control characters is kept; any other value
- * drops just the link and never the chapter.
+ * Public address of a chapter on the source site: its discussion or its thumbnail. Only an absolute
+ * HTTP(S) URL with a host and without embedded credentials, whitespace or control characters is kept;
+ * any other value drops just the link and never the chapter.
  */
 object ChapterCommentsBusinessService {
     private const val MAX_LENGTH = 8192

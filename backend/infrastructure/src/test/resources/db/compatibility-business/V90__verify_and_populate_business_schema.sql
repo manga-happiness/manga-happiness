@@ -1,13 +1,13 @@
 CREATE TEMP TABLE business_schema_checks (valid INTEGER NOT NULL CHECK (valid = 1));
 
 INSERT INTO business_schema_checks
-SELECT count(*) = 86 AND count(*) FILTER (WHERE name IN (
+SELECT count(*) = 87 AND count(*) FILTER (WHERE name IN (
     'settings', 'source_preferences', 'mangas', 'chapters', 'jobs', 'pages',
     'attempts', 'runtime_sessions', 'interventions', 'queue_events',
     'users', 'user_sessions', 'catalog_cache_settings',
     'source_repositories', 'source_offers', 'source_installations', 'source_operations',
     'source_admission_barriers', 'source_job_cleanup', 'server_library_entries', 'server_library_aliases',
-    'business_writer', 'challenge_solver_settings', 'server_library_covers',
+    'business_writer', 'challenge_solver_settings', 'server_library_covers', 'server_library_chapter_thumbnails',
     'reader_preferences', 'reader_work_preferences', 'chapter_progress', 'tracker_connections',
     'tracker_clients', 'secret_key_check', 'repository_headers',
     'tracker_links', 'tracker_operations', 'server_library_chapters', 'chapter_discoveries',
@@ -26,7 +26,7 @@ SELECT count(*) = 86 AND count(*) FILTER (WHERE name IN (
     'chapter_maintenance_runs', 'chapter_maintenance_run_categories', 'chapter_maintenance_items',
     'real_time_conversion_rules', 'real_time_conversion_rule_consumers', 'real_time_conversion_rule_sources',
     'real_time_conversion_settings', 'opds_settings'
-)) = 86
+)) = 87
 FROM sqlite_schema
 WHERE type = 'table' AND name NOT IN ('sqlite_sequence', 'flyway_schema_history');
 
@@ -68,6 +68,9 @@ SELECT count(*) = 1 FROM pragma_foreign_key_list('server_library_covers')
 WHERE "table" = 'server_library_entries' AND "from" = 'library_id' AND on_delete = 'CASCADE'
 UNION ALL
 SELECT count(*) = 1 FROM pragma_index_list('server_library_covers') WHERE "unique" = 1 AND origin = 'u'
+UNION ALL
+SELECT count(*) = 1 FROM pragma_foreign_key_list('server_library_chapter_thumbnails')
+WHERE "table" = 'server_library_entries' AND "from" = 'library_id' AND on_delete = 'CASCADE'
 UNION ALL
 SELECT count(*) = 1 FROM pragma_foreign_key_list('user_sessions')
 WHERE "table" = 'users' AND "from" = 'user_id' AND on_delete = 'CASCADE'

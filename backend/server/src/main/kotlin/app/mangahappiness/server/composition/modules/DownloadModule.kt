@@ -94,7 +94,7 @@ class DownloadModule(
     /** The explicit SHA-256 check of a downloaded chapter, the only one after its promotion. */
     val chapterVerification = ChapterVerificationService(stores.downloaded, outputReader)
     val chapterOutputs = registry.add(LocalChapterOutputStore(downloadDirectory))
-    val storage = registry.add(StorageService(stores.covers, chapterOutputs, stores.downloaded, chapterGuard))
+    val storage = registry.add(StorageService(stores.covers, chapterOutputs, stores.downloaded, chapterGuard, stores.thumbnails))
 
     /**
      * Rewrites existing outputs (the image and container conversions); its startup

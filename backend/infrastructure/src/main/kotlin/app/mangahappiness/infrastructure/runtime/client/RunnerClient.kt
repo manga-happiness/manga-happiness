@@ -4,6 +4,7 @@ import app.mangahappiness.application.SourceFailure
 import app.mangahappiness.application.models.SourceImage
 import app.mangahappiness.domain.services.SourceLifecycleBusinessService
 import app.mangahappiness.infrastructure.json.JsonValues
+import app.mangahappiness.infrastructure.runtime.channel.ContractLevels
 import app.mangahappiness.infrastructure.runtime.channel.ProcessChannel
 import app.mangahappiness.infrastructure.runtime.channel.ProcessContract
 import app.mangahappiness.infrastructure.runtime.channel.ProcessDirection
@@ -73,7 +74,7 @@ class RunnerClient(
                 put("sourceId", sourceId)
                 put("sourceRevision", sourceRevision)
                 put("method", method)
-                put("input", input(level))
+                put("input", ContractLevels.input(input(level), level))
                 put("wait", wait.wire)
                 timeout?.let { put("timeoutMs", it.toMillis()) }
                 sessionId?.let { put("sessionId", it) }
@@ -84,6 +85,8 @@ class RunnerClient(
         // validates it again by the agreed level when it is written.
         checked(command(contract.newest))
         val connection = supervisor.ready()
+        // An older runner release has no such method: nothing is sent and the caller gets a typed failure.
+        if (!ContractLevels.declaresMethod(connection.agreedLevel, method)) throw SourceFailure(METHOD_UNAVAILABLE)
         load(connection, sourceId, sourceRevision)
         operations.register(operationId, connection.generation, wait, method, sourceId, sourceRevision, connection)
         try {
@@ -184,7 +187,7 @@ class RunnerClient(
                     put("revision", target.revision)
                     put("hash", target.hash)
                     put("packageVersion", target.packageVersion)
-                    put("manifest", target.manifest)
+                    put("manifest", ContractLevels.manifest(target.manifest, connection.agreedLevel))
                     if (saved.isNotEmpty()) put("preferences", JsonValues.element(saved))
                 },
                 loadTimeout,
@@ -199,6 +202,9 @@ class RunnerClient(
         private const val HASH_PREFIX = 16
         private const val MAX_VIOLATIONS = 5
         private const val RUNNER_CONTRACT_VIOLATION = "RUNNER_CONTRACT_VIOLATION"
+
+        /** The running generation's contract level lacks the method (an older runner release). */
+        const val METHOD_UNAVAILABLE = "RUNNER_METHOD_UNAVAILABLE"
         private val logger = LoggerFactory.getLogger(RunnerClient::class.java)
 
         /** `state` of a snapshot. */

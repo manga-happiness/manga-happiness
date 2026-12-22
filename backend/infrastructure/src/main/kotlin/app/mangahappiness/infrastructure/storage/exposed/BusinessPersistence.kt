@@ -7,6 +7,7 @@ import app.mangahappiness.infrastructure.backup.sqlite.SqliteBackupSnapshot
 import app.mangahappiness.infrastructure.backup.sqlite.SqliteRestoreDatabase
 import app.mangahappiness.infrastructure.security.Argon2PasswordHasher
 import app.mangahappiness.infrastructure.security.SecretCipher
+import app.mangahappiness.infrastructure.storage.FileChapterThumbnailStore
 import app.mangahappiness.infrastructure.storage.FileLibraryCoverStore
 import app.mangahappiness.infrastructure.storage.LocalChapterImportFiles
 import app.mangahappiness.infrastructure.storage.exposed.adapters.BackupSettingsPersistenceAdapter
@@ -17,6 +18,7 @@ import app.mangahappiness.infrastructure.storage.exposed.adapters.ChapterCheckPe
 import app.mangahappiness.infrastructure.storage.exposed.adapters.ChapterImportPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.ChapterImportSettingsPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.ChapterMaintenancePersistenceAdapter
+import app.mangahappiness.infrastructure.storage.exposed.adapters.ChapterThumbnailPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.ChapterUpdateEvents
 import app.mangahappiness.infrastructure.storage.exposed.adapters.ChapterUpdatePersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.DomainEventWriter
@@ -62,7 +64,8 @@ import java.time.ZoneId
  * The business SQLite of the application, composed without a framework. Opening it migrates the
  * schema with Flyway (validating the applied history first), compares the Exposed mapping with the
  * migrated schema, checks that the secrets key is the one that encrypted this database and sweeps
- * leftover cover files. Any failure stops here, before a store is handed out or the queue runs.
+ * leftover cover and chapter thumbnail files. Any failure stops here, before a store is handed out or
+ * the queue runs.
  */
 class BusinessPersistence(
     url: String,
@@ -76,6 +79,8 @@ class BusinessPersistence(
     migrationPlaceholders: Map<String, String> = emptyMap(),
     /** The zone of the calendar days the next chapter check of an admitted work is planned on. */
     zone: ZoneId = ZoneId.systemDefault(),
+    /** Content-addressed chapter thumbnail files; next to the covers by default. */
+    thumbnailsDirectory: Path = coversDirectory.resolveSibling("chapter-thumbnails"),
 ) : AutoCloseable {
     val dataSource: HikariDataSource
 
@@ -126,6 +131,8 @@ class BusinessPersistence(
             library.fillReleaseDates()
             val coverMetadata = LibraryCoverPersistenceAdapter(db)
             val covers = FileLibraryCoverStore(coversDirectory, coverMetadata).also { it.sweep() }
+            val thumbnailMetadata = ChapterThumbnailPersistenceAdapter(db)
+            val thumbnails = FileChapterThumbnailStore(thumbnailsDirectory, thumbnailMetadata).also { it.sweep() }
             components =
                 listOf(
                     cipher,
@@ -137,6 +144,8 @@ class BusinessPersistence(
                     library,
                     coverMetadata,
                     covers,
+                    thumbnailMetadata,
+                    thumbnails,
                     SettingsPersistenceAdapter(db, events),
                     ChapterImportPersistenceAdapter(db),
                     ChapterImportSettingsPersistenceAdapter(db),

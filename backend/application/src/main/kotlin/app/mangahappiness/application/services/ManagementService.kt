@@ -65,6 +65,8 @@ class ManagementService(
         DownloadAdmissionBusinessService.presentationOrder(it, settings.settings(), emptySet(), null, System.currentTimeMillis())
     },
     private val changeAllDownloads: (String) -> Int = downloads::changeAll,
+    /** Links of chapter thumbnails in a work's chapter list. */
+    private val thumbnails: ChapterThumbnailService? = null,
 ) {
     fun settings(): DownloadSettings = settings.settings()
 
@@ -575,6 +577,14 @@ class ManagementService(
                 )
             }
         val chapters = ChapterVariantBusinessService.collapsed(groups)
+        val thumbnailLinks = entry?.let { thumbnails?.libraryLinks(it) }.orEmpty()
+        val thumbnail = { chapter: Chapter ->
+            if (entry != null) {
+                thumbnailLinks[chapter.reference.id]
+            } else {
+                thumbnails?.catalogLink(chapter.reference.sourceId, chapter.mangaId, chapter.reference.id, chapter.thumbnailUrl)
+            }
+        }
         val readingOrder =
             ReaderChapterOrderBusinessService
                 .ordered(chapters)
@@ -629,6 +639,7 @@ class ManagementService(
                     },
                     download?.id,
                     it.reference.id in locals,
+                    thumbnail(it),
                 )
             },
             chaptersObtainedAt = snapshot.chaptersObtainedAt,

@@ -83,6 +83,7 @@ class BackupSnapshotTest {
         val fixture = fixture("classpath:db/backup-fixture")
         val (copy, snapshot) = fixture.snapshot(all)
         val counts = SqliteBackupDatabase.rowCounts(copy)
+        assertEquals(3L, SqliteBackupDatabase.rowCounts(directory.resolve("business.sqlite"))["server_library_chapter_thumbnails"])
         BackupTablePlan.tables.filterValues { it == BackupTableTreatment.Excluded }.keys.forEach { table ->
             assertEquals(0L, counts.getValue(table), "$table is never backed up")
         }

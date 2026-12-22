@@ -17,16 +17,20 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import kotlinx.serialization.Serializable
 
-/** Disk usage of stored covers and downloaded chapters, and their user-confirmed removal. */
+/** Disk usage of stored covers, chapter thumbnails and downloaded chapters, and their user-confirmed removal. */
 fun Route.storageRoutes() {
     val storage = application.components.downloads.storage
     route("/api/storage") {
         get {
             val usage = call.blocking { storage.usage() }
-            call.respondFresh(StorageUsageResponse(usage.coversBytes, usage.chaptersBytes, usage.totalBytes))
+            call.respondFresh(StorageUsageResponse(usage.coversBytes, usage.chaptersBytes, usage.totalBytes, usage.thumbnailsBytes))
         }
         post("/covers/delete") {
             val cleanup = call.blocking { storage.deleteCovers() }
+            call.respondFresh(StorageCleanupResponse(cleanup.freedBytes))
+        }
+        post("/thumbnails/delete") {
+            val cleanup = call.blocking { storage.deleteThumbnails() }
             call.respondFresh(StorageCleanupResponse(cleanup.freedBytes))
         }
         post("/chapters/delete") {
@@ -65,6 +69,7 @@ private data class StorageUsageResponse(
     val coversBytes: Long,
     val chaptersBytes: Long,
     val totalBytes: Long,
+    val thumbnailsBytes: Long,
 )
 
 @Serializable

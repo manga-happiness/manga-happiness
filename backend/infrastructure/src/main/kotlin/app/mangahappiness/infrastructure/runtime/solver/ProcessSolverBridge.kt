@@ -5,6 +5,7 @@ import app.mangahappiness.application.models.BrowserUserAgentOrigin
 import app.mangahappiness.application.ports.BrowserUserAgentProbe
 import app.mangahappiness.domain.models.source.ChallengeSolverSettings
 import app.mangahappiness.infrastructure.runtime.browser.VncBrowserTransport
+import app.mangahappiness.infrastructure.runtime.channel.ContractLevels
 import app.mangahappiness.infrastructure.runtime.channel.ProcessContract
 import app.mangahappiness.infrastructure.runtime.channel.ProcessMessage
 import app.mangahappiness.infrastructure.runtime.process.RunnerEnvironment
@@ -104,6 +105,9 @@ class ProcessSolverBridge(
         val connections = mutableListOf<AutoCloseable>()
 
         fun text(name: String): String? = (header[name] as? JsonPrimitive)?.content
+
+        /** The browser of a source's automatic task (level 1.2): no intervention, display or person. */
+        val automatic: Boolean get() = kind == Kind.BROWSER && "interventionId" !in header
     }
 
     private class Slot(
@@ -419,19 +423,31 @@ class ProcessSolverBridge(
         dispatch()
     }
 
+    /**
+     * A browser of an intervention waits as interactive work. The browser of an automatic task (no
+     * `interventionId`) waits by its operation's wait class, and an interactive one only until its
+     * deadline, like a resolution: it then closes with `CHALLENGE_SOLVER_TIMEOUT` without opening.
+     */
     private fun openBrowser(
         generation: Long,
         header: JsonObject,
         reply: (JsonObject) -> Unit,
     ) {
         val browser = text(header, "browser")
+        val automatic = "interventionId" !in header
+        val interactive = !automatic || text(header, "wait") == "interactive"
+        val deadline = if (automatic && interactive) (header["deadline"] as? JsonPrimitive)?.longOrNull else null
+        if (deadline != null && deadline - clock() < MIN_TIMEOUT_MILLIS && lock.withLock { browser !in browsers }) {
+            write(generation, reply, browserClosed(browser, null, lost = true, timedOut().error))
+            return
+        }
         val duplicate =
             lock.withLock {
                 if (browser in browsers) {
                     true
                 } else {
                     browsers[browser] =
-                        Entry(Kind.BROWSER, browser, generation, header, reply, true, null, ++sequence).also { waiting += it }
+                        Entry(Kind.BROWSER, browser, generation, header, reply, interactive, deadline, ++sequence).also { waiting += it }
                     false
                 }
             }
@@ -439,6 +455,7 @@ class ProcessSolverBridge(
             write(generation, reply, browserClosed(browser, null, lost = true))
             return
         }
+        if (deadline != null) schedule((deadline - clock()).coerceAtLeast(0)) { expire() }
         dispatch()
     }
 
@@ -653,7 +670,8 @@ class ProcessSolverBridge(
 
             Kind.BROWSER -> {
                 lock.withLock { browsers.remove(entry.key) }
-                finish(entry, browserClosed(entry.key, null, lost = true))
+                // An automatic task learns why: it fails as a browser that is unavailable.
+                finish(entry, browserClosed(entry.key, null, lost = true, failure.error.takeIf { entry.automatic }))
             }
 
             Kind.PROBE -> {
@@ -778,11 +796,19 @@ class ProcessSolverBridge(
         entry: Entry,
         process: SolverProcess,
     ) {
-        val fields = JsonObject(entry.header - "t")
+        if (entry.automatic && process.agreedLevel?.let { ContractLevels.atLeast(it, ContractLevels.LEVEL_1_2) } != true) {
+            // A solver process of an earlier level has no automatic browsers.
+            lock.withLock { browsers.remove(entry.key) }
+            finish(entry, browserClosed(entry.key, null, lost = true, unavailable().error))
+            release(entry)
+            return
+        }
+        // The wait class and deadline are the queue's: the solver gets the browser session only.
+        val fields = JsonObject(entry.header - "t" - "wait" - "deadline")
         process
             .request("open-browser", fields)
             .orTimeout(OPEN_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
-            .whenComplete { data, _ ->
+            .whenComplete { data, error ->
                 if (data != null) {
                     val close =
                         lock.withLock {
@@ -804,7 +830,8 @@ class ProcessSolverBridge(
                     }
                 } else {
                     lock.withLock { browsers.remove(entry.key) }
-                    finish(entry, browserClosed(entry.key, null, lost = true))
+                    val reason = failure(error, unavailable()).error.takeIf { entry.automatic }
+                    finish(entry, browserClosed(entry.key, null, lost = true, reason))
                     release(entry)
                 }
             }
@@ -844,13 +871,19 @@ class ProcessSolverBridge(
         val expired =
             lock.withLock {
                 waiting
-                    .filter { it.kind == Kind.SOLVE && it.deadline != null && it.deadline <= now }
+                    .filter { it.kind in EXPIRING && it.deadline != null && it.deadline <= now }
                     .onEach {
                         waiting.remove(it)
+                        if (it.kind == Kind.BROWSER) browsers.remove(it.key)
                         it.phase = Phase.DONE
                     }
             }
-        expired.forEach { fail(it, timedOut()) }
+        expired.forEach { entry ->
+            when (entry.kind) {
+                Kind.BROWSER -> finish(entry, browserClosed(entry.key, null, lost = true, timedOut().error))
+                else -> fail(entry, timedOut())
+            }
+        }
     }
 
     /** Frees the slot [entry] held (the process stays for the next grant) and grants the next waiting entries. */
@@ -944,15 +977,18 @@ class ProcessSolverBridge(
         }
     }
 
+    /** [error] (level 1.2, automatic browsers only) says why the browser never opened. */
     private fun browserClosed(
         browser: String,
         delivery: JsonElement?,
         lost: Boolean,
+        error: JsonObject? = null,
     ) = buildJsonObject {
         put("t", "browser-closed")
         put("browser", browser)
         put("delivery", delivery ?: JsonNull)
         put("lost", lost)
+        error?.let { put("error", it) }
     }
 
     private fun browserError(
@@ -1018,6 +1054,9 @@ class ProcessSolverBridge(
         /** Extra argument that starts the solver entry point with the runner's launch command. */
         const val SOLVER_ARGUMENT = "solver"
         private const val MIN_TIMEOUT_MILLIS = 1_000L
+
+        /** Entries whose interactive wait ends at their deadline: resolutions and automatic browsers. */
+        private val EXPIRING = setOf(Kind.SOLVE, Kind.BROWSER)
         private const val MAX_TIMEOUT_MILLIS = 600_000L
         private const val GRACE_MILLIS = 5_000L
         private const val MAX_ENDED_GENERATIONS = 64

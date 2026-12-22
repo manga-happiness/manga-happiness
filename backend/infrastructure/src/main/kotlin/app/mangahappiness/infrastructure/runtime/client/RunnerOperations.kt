@@ -407,6 +407,6 @@ class RunnerOperations(
         const val STREAMING = "STREAMING"
         const val STREAMED = "STREAMED"
         val TERMINAL = setOf("SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED", "STREAMED", "STREAM_FAILED")
-        val IMAGE_METHODS = setOf("getImage", "getCover")
+        val IMAGE_METHODS = setOf("getImage", "getCover", "getChapterThumbnail")
     }
 }

@@ -7,6 +7,7 @@ import app.mangahappiness.domain.models.source.AvailableSource
 import app.mangahappiness.domain.models.source.SourceCodeVersion
 import app.mangahappiness.domain.models.source.SourceDescriptor
 import app.mangahappiness.domain.models.source.SourcePackageReference
+import app.mangahappiness.domain.services.SourceLifecycleBusinessService
 import app.mangahappiness.domain.services.UpstreamSourceIdBusinessService
 import app.mangahappiness.infrastructure.json.JsonValues
 import kotlinx.serialization.SerializationException
@@ -155,12 +156,15 @@ class RepositoryIndexParser {
         if (capabilities !is JsonObject || CAPABILITIES.any { !capabilities[it].isBooleanValue }) invalidManifest()
         val identity = capabilities["upstreamIdentity"]
         if (identity != null && (!identity.isText || identity.asText() !in SourceDescriptor.UPSTREAM_IDENTITY_MODES)) invalidManifest()
+        if ("browserAutomation" in capabilities && !capabilities["browserAutomation"].isBooleanValue) invalidManifest()
+        val flags = capabilities.filterValues { it.isBooleanValue }.mapValues { (_, value) -> value.asBoolean() }
+        if (!SourceLifecycleBusinessService.declaresSupportedCapabilities(flags, minimumSdk)) invalidManifest()
         return SourceDescriptor(
             id,
             manifest.text("name"),
             manifest.text("language"),
             version,
-            capabilities.filterValues { it.isBooleanValue }.mapValues { (_, value) -> value.asBoolean() },
+            flags,
             upstreamSourceId = upstreamSourceId,
             upstreamIdentity = identity?.asText(),
             acceptedUpstreamSourceIds = accepted,

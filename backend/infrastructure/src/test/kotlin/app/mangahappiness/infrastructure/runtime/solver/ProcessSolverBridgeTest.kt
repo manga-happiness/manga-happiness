@@ -56,7 +56,8 @@ class ProcessSolverBridgeTest {
     ).also { closeables += it }
 
     private fun reply(header: JsonObject) {
-        val violations = ProcessContract.bundled.validate("1.0", ProcessRole.RUNNER, ProcessDirection.DOWN, header)
+        // Automatic browsers exist from level 1.2; every earlier answer is valid there too.
+        val violations = ProcessContract.bundled.validate("1.2", ProcessRole.RUNNER, ProcessDirection.DOWN, header)
         check(violations.isEmpty()) { "Bridge answered the runner outside the contract: $violations" }
         toRunner += header
     }
@@ -106,6 +107,28 @@ class ProcessSolverBridgeTest {
         }
         put("human", true)
         put("timeoutMs", 60_000)
+    }
+
+    /** The browser of an automatic task (level 1.2): no intervention, waiting by its operation's class. */
+    private fun automaticBrowser(
+        browser: String,
+        wait: String = "background",
+        deadline: Long? = null,
+    ) = buildJsonObject {
+        put("t", "open-browser")
+        put("browser", browser)
+        put("sourceId", "source.b")
+        put("sessionId", "session-b")
+        put("sessionGeneration", 1)
+        put("url", "https://fixture.invalid/robots.txt")
+        putJsonObject("identity") {
+            put("userAgent", "UA")
+            put("policy", "fixed")
+        }
+        put("human", false)
+        put("timeoutMs", 30_000)
+        put("wait", wait)
+        deadline?.let { put("deadline", it) }
     }
 
     private fun solves(launcher: FakeSolverLauncher) = launcher.started.flatMap { it.requests("solve") }
@@ -404,6 +427,85 @@ class ProcessSolverBridgeTest {
         // The browser's slot goes to the waiting resolution, in the same solver process.
         eventually { solves(launcher).size == 1 }
         assertEquals(1, launcher.started.size)
+    }
+
+    @Test
+    fun `an automatic browser task and a challenge share the limit of one`() {
+        val launcher = FakeSolverLauncher { FakeSolver(level = "1.2") }
+        val bridge = bridge(launcher)
+        bridge.receive(automaticBrowser("task-1"))
+        eventually { answers("browser-opened").size == 1 }
+        bridge.receive(need("r1"))
+        stays { solves(launcher).isEmpty() && bridge.waiting() == 1 }
+        val opened =
+            launcher.started
+                .single()
+                .requests("open-browser")
+                .single()
+        // The solver gets the session only: no wait class, deadline, intervention or person.
+        assertFalse("wait" in opened || "deadline" in opened || "interventionId" in opened)
+        assertEquals(false, (opened["human"] as JsonPrimitive).booleanOrNull)
+        assertTrue(bridge.vnc("intervention-1", "session-b", 1) == null)
+        bridge.receive(
+            buildJsonObject {
+                put("t", "close-browser")
+                put("browser", "task-1")
+            },
+        )
+        eventually { solves(launcher).size == 1 }
+        assertEquals(1, launcher.started.size)
+    }
+
+    @Test
+    fun `an automatic task waiting interactively closes at its deadline and a cancelled one frees its place`() {
+        val launcher = FakeSolverLauncher { FakeSolver(level = "1.2") }
+        val bridge = bridge(launcher)
+        bridge.receive(need("r1"))
+        eventually { solves(launcher).size == 1 }
+        bridge.receive(automaticBrowser("late", wait = "interactive", deadline = clock.get() + 5_000))
+        bridge.receive(automaticBrowser("left"))
+        assertEquals(2, bridge.waiting())
+        clock.addAndGet(6_000)
+        bridge.tick()
+        eventually { answers("browser-closed").isNotEmpty() }
+        val closed = answers("browser-closed").single()
+        assertEquals(JsonPrimitive("late"), closed["browser"])
+        assertEquals(JsonPrimitive(SolverFailure.TIMEOUT), (closed["error"] as JsonObject)["code"])
+        // The operation gives up while its task waits: it leaves the queue without opening.
+        bridge.receive(
+            buildJsonObject {
+                put("t", "close-browser")
+                put("browser", "left")
+            },
+        )
+        eventually { answers("browser-closed").size == 2 }
+        assertEquals(0, bridge.waiting())
+        val (solver, rid) = solverOf(launcher, "https://fixture.invalid/r1")
+        solver.grant(rid)
+        stays {
+            launcher.started
+                .single()
+                .requests("open-browser")
+                .isEmpty()
+        }
+        assertEquals(0, bridge.busy())
+    }
+
+    @Test
+    fun `an automatic task whose solver cannot open it learns why`() {
+        val launcher = FakeSolverLauncher { FakeSolver(level = "1.0") }
+        val bridge = bridge(launcher)
+        bridge.receive(automaticBrowser("task-1", wait = "interactive", deadline = clock.get() + 60_000))
+        eventually { answers("browser-closed").size == 1 }
+        val closed = answers("browser-closed").single()
+        assertEquals(JsonPrimitive("CHALLENGE_SOLVER_UNAVAILABLE"), (closed["error"] as JsonObject)["code"])
+        assertTrue(
+            launcher.started
+                .single()
+                .requests("open-browser")
+                .isEmpty(),
+        )
+        eventually { bridge.busy() == 0 }
     }
 
     @Test

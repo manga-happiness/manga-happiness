@@ -11,6 +11,21 @@ import app.mangahappiness.domain.models.source.repository.SourceRepository
 object SourceLifecycleBusinessService {
     const val SOURCE_NEEDS_NEWER_APP = "SOURCE_NEEDS_NEWER_APP"
 
+    /** First SDK whose hosts run automatic browser tasks (the `browserAutomation` capability). */
+    const val BROWSER_AUTOMATION_SDK = "1.2.0"
+
+    /**
+     * Whether a manifest may declare its [capabilities] with [minimumSdk], as the SDK's static check:
+     * `browserAutomation` needs a minimum SDK of at least [BROWSER_AUTOMATION_SDK], so installing such a
+     * source on an older runner is blocked by [supportsSdk].
+     */
+    fun declaresSupportedCapabilities(
+        capabilities: Map<String, Boolean>,
+        minimumSdk: String?,
+    ): Boolean =
+        capabilities["browserAutomation"] != true ||
+            (minimumSdk != null && SourceCodeVersion.isValid(minimumSdk) && !SourceCodeVersion.isNewer(BROWSER_AUTOMATION_SDK, minimumSdk))
+
     fun supportsSdk(
         minimumSdk: String?,
         activeSdk: String?,

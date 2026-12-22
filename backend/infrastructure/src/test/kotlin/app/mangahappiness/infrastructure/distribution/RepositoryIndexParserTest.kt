@@ -1,6 +1,7 @@
 package app.mangahappiness.infrastructure.distribution
 
 import app.mangahappiness.application.DistributionFailure
+import app.mangahappiness.domain.services.SourceLifecycleBusinessService
 import app.mangahappiness.infrastructure.json.JsonValues
 import app.mangahappiness.infrastructure.json.JsonValues.array
 import kotlinx.serialization.json.JsonObject
@@ -53,6 +54,47 @@ class RepositoryIndexParserTest {
         for (value in listOf("null", "1", "\"1.2\"", "\"01.2.0\"", "\"1.2.0-edge.42\"", "\"1.2.0\\n\"")) {
             assertFailure("INVALID_SOURCE_MANIFEST", indexWithMinimumSdk(value))
         }
+    }
+
+    @Test
+    fun `browser automation requires a minimum SDK of at least 1_2_0`() {
+        fun index(
+            minimumSdk: String?,
+            automation: String = "true",
+        ) = fixture
+            .replace("\"capabilities\": {", "\"capabilities\": { \"browserAutomation\": $automation,")
+            .let { text ->
+                minimumSdk?.let { text.replace("\"manifestVersion\": 1,", "\"manifestVersion\": 1, \"minimumSdk\": \"$it\",") }
+                    ?: text
+            }
+
+        for (minimumSdk in listOf(null, "1.1.0", "1.1.9")) {
+            assertFailure("INVALID_SOURCE_MANIFEST", index(minimumSdk))
+        }
+        for (minimumSdk in listOf("1.2.0", "1.3.0", "2.0.0+build")) {
+            val descriptor =
+                parse(index(minimumSdk))
+                    .catalog.sources
+                    .single()
+                    .descriptor
+            assertEquals(true, descriptor.capabilities["browserAutomation"])
+            assertEquals(minimumSdk, descriptor.minimumSdk)
+        }
+        assertEquals(
+            false,
+            parse(index(null, "false"))
+                .catalog.sources
+                .single()
+                .descriptor.capabilities["browserAutomation"],
+        )
+        assertFailure("INVALID_SOURCE_MANIFEST", index("1.2.0", "\"yes\""))
+    }
+
+    @Test
+    fun `an older runner cannot install a source that needs SDK 1_2_0`() {
+        assertFalse(SourceLifecycleBusinessService.supportsSdk("1.2.0", "1.1.0"))
+        assertTrue(SourceLifecycleBusinessService.supportsSdk("1.2.0", "1.2.0"))
+        assertTrue(SourceLifecycleBusinessService.supportsSdk(null, "1.1.0"))
     }
 
     @Test

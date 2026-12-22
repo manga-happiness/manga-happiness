@@ -34,6 +34,8 @@ import java.util.concurrent.TimeUnit
 class FakeSolver(
     private val vnc: Boolean = false,
     private val exitCode: Int? = null,
+    /** The contract level this solver offers and validates by. */
+    private val level: String = "1.0",
 ) : RunnerProcess {
     private val up = Pipe.open()
     private val down = Pipe.open()
@@ -68,7 +70,7 @@ class FakeSolver(
                 put("t", "hello")
                 put("role", "solver")
                 put("version", "1.0.0")
-                put("contract", buildJsonArray { add(JsonPrimitive("1.0")) })
+                put("contract", buildJsonArray { add(JsonPrimitive(level)) })
             },
         )
     }
@@ -149,7 +151,7 @@ class FakeSolver(
             while (true) {
                 val frame = reader.next() ?: break
                 val header = frame.header
-                val violations = ProcessContract.bundled.validate("1.0", ProcessRole.SOLVER, ProcessDirection.DOWN, header)
+                val violations = ProcessContract.bundled.validate(level, ProcessRole.SOLVER, ProcessDirection.DOWN, header)
                 check(violations.isEmpty()) { "Backend wrote an invalid solver frame: $violations" }
                 received += header
                 when ((header["t"] as JsonPrimitive).content) {

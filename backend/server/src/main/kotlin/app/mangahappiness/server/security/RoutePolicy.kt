@@ -204,6 +204,7 @@ object RoutePolicy {
             "/api/library/{sourceId}/{mangaId}/cover",
             "/api/library/entries/{id}",
             "/api/library/entries/{id}/cover",
+            "/api/library/entries/{id}/chapters/{chapterId}/thumbnail",
             "/api/library/resolve",
             "/api/categories",
             "/api/runtime/compatibility",
@@ -221,6 +222,7 @@ object RoutePolicy {
             RouteAccess.CURATOR,
             "GET",
             "/api/catalog/{sourceId}/{mangaId}/cover",
+            "/api/catalog/{sourceId}/{mangaId}/chapters/{chapterId}/thumbnail",
             "/api/sources/{sourceId}/filters",
         )
         rule(
@@ -434,6 +436,7 @@ object RoutePolicy {
             "/api/source-installations/{sourceId}/uninstall",
             "/api/source-operations/{id}/cancel",
             "/api/storage/covers/delete",
+            "/api/storage/thumbnails/delete",
             "/api/storage/chapters/delete",
             "/api/storage/chapters/{downloadId}/delete",
             "/api/users",

@@ -229,6 +229,17 @@ fun Route.sourceManagementRoutes() {
         val id = call.pathParameter("id")
         call.respondCover(call.blocking { management.libraryCover(id) })
     }
+    // The stored copy of a chapter's thumbnail, obtained through the source only when shown without one.
+    get("/api/library/entries/{id}/chapters/{chapterId}/thumbnail") {
+        val id = call.pathParameter("id")
+        val chapterId = call.pathParameter("chapterId")
+        call.respondCover(
+            call.blocking {
+                application.components.sources.chapterThumbnails
+                    .library(id, chapterId)
+            },
+        )
+    }
     // Obtains the cover from the source again; on failure the stored copy is kept and a typed error returned.
     post("/api/library/entries/{id}/cover/refresh") {
         val id = call.pathParameter("id")
@@ -601,6 +612,8 @@ private data class SourceChapterView(
     val downloadId: String?,
     /** A chapter a chapter import created because the source does not list it. */
     val local: Boolean,
+    /** Relative link of the chapter's thumbnail (versioned by content once stored), absent without one. */
+    val thumbnailUrl: String? = null,
 ) {
     companion object {
         fun of(value: ChapterView) =
@@ -621,6 +634,7 @@ private data class SourceChapterView(
                 value.variants.map(SourceReplacedChapterView::of),
                 value.downloadId,
                 value.local,
+                value.thumbnailUrl,
             )
     }
 }

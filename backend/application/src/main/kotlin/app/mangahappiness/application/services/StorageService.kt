@@ -6,6 +6,7 @@ import app.mangahappiness.application.models.StorageCleanup
 import app.mangahappiness.application.models.StorageUsage
 import app.mangahappiness.application.ports.DownloadedChapterGuard
 import app.mangahappiness.application.stores.ChapterOutputStore
+import app.mangahappiness.application.stores.ChapterThumbnailStore
 import app.mangahappiness.application.stores.DownloadedChapterStore
 import app.mangahappiness.application.stores.LibraryCoverStore
 import app.mangahappiness.domain.models.download.DownloadedChapter
@@ -14,7 +15,7 @@ import java.io.UncheckedIOException
 import java.util.concurrent.locks.ReentrantLock
 
 /**
- * Measures and frees the space taken by stored covers and downloaded chapters. Deletions are
+ * Measures and frees the space taken by stored covers, chapter thumbnails and downloaded chapters. Deletions are
  * serialized; a concurrent request is rejected instead of waiting. Library entries and the download
  * history are kept: covers come back when requested, and a job whose downloaded chapter was deleted
  * stays in the history without files.
@@ -30,12 +31,16 @@ class StorageService(
     private val outputs: ChapterOutputStore,
     private val downloads: DownloadedChapterStore,
     private val guard: DownloadedChapterGuard,
+    private val thumbnails: ChapterThumbnailStore? = null,
 ) {
     private val lock = ReentrantLock()
 
-    fun usage(): StorageUsage = available { StorageUsage(covers.usageBytes(), outputs.usageBytes()) }
+    fun usage(): StorageUsage = available { StorageUsage(covers.usageBytes(), outputs.usageBytes(), thumbnails?.usageBytes() ?: 0) }
 
     fun deleteCovers(): StorageCleanup = exclusive { StorageCleanup(available(covers::removeAll), 0, 0) }
+
+    /** Deletes every stored chapter thumbnail; covers, chapter lists and downloads are untouched. */
+    fun deleteThumbnails(): StorageCleanup = exclusive { StorageCleanup(available { thumbnails?.removeAll() ?: 0 }, 0, 0) }
 
     /**
      * Deletes every downloaded chapter registered when the call starts: each output is deleted before

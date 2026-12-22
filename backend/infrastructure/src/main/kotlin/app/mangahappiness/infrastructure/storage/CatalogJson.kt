@@ -84,6 +84,7 @@ internal object CatalogJson {
                 "number" to JsonPrimitive(value.number),
                 "uploadedAt" to JsonPrimitive(value.uploadedAt),
                 "commentsUrl" to JsonPrimitive(value.commentsUrl),
+                "thumbnailUrl" to JsonPrimitive(value.thumbnailUrl),
             ),
         )
 
@@ -129,6 +130,7 @@ internal object CatalogJson {
             text(node, "number"),
             text(node, "uploadedAt"),
             ChapterCommentsBusinessService.publicUrl(text(node, "commentsUrl")),
+            ChapterCommentsBusinessService.publicUrl(text(node, "thumbnailUrl")),
         )
 
     private fun manga(node: JsonElement?): Manga =

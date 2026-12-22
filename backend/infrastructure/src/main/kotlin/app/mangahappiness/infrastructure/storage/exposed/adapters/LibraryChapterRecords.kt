@@ -12,6 +12,7 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterDiscoveri
 import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterDiscoveryItemsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterUpdateItemsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.DomainEventsTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryChapterThumbnailsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryChaptersTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryEntriesTable
 import org.jetbrains.exposed.v1.core.ResultRow
@@ -20,6 +21,7 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.core.notInSubQuery
 import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -154,6 +156,7 @@ internal class LibraryChapterRecords(
         table.deleteWhere {
             (table.libraryId eq libraryId) and (table.chapterKey eq key) and (table.localChapter eq 1) and table.supersededBy.isNull()
         }
+        forgetThumbnailsOutsideList(libraryId)
     }
 
     /**
@@ -281,6 +284,20 @@ internal class LibraryChapterRecords(
             }
         }
         DownloadedChapterRecords.key(libraryId)
+        forgetThumbnailsOutsideList(libraryId)
+    }
+
+    /**
+     * Deletes the stored thumbnails of chapters that left the list of [libraryId], in the transaction that
+     * changed it; their files go with the next sweep of the thumbnail store, outside it.
+     */
+    private fun forgetThumbnailsOutsideList(libraryId: String) {
+        val thumbnails = ServerLibraryChapterThumbnailsTable
+        val listed =
+            ServerLibraryChaptersTable
+                .select(ServerLibraryChaptersTable.chapterId)
+                .where { ServerLibraryChaptersTable.libraryId eq libraryId }
+        thumbnails.deleteWhere { (thumbnails.libraryId eq libraryId) and (thumbnails.chapterId notInSubQuery listed) }
     }
 
     private fun domain(row: ResultRow): LibraryChapter {

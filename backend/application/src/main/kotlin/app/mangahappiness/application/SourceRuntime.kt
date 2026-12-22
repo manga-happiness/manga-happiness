@@ -162,6 +162,9 @@ interface SourceRuntime {
 
     fun cover(reference: SourceReference): SourceImage = throw SourceFailure("COVER_NOT_FOUND")
 
+    /** The image of [chapter]'s thumbnail, obtained through the source (`THUMBNAIL_UNAVAILABLE` without one). */
+    fun chapterThumbnail(chapter: Chapter): SourceImage = throw SourceFailure("THUMBNAIL_UNAVAILABLE")
+
     fun cancel(operationId: String)
 
     fun cancelIntervention(id: String): Unit = throw BrowserAccessFailure("INTERVENTION_CANCEL_UNAVAILABLE")

@@ -167,6 +167,7 @@ class RuntimeSourceAdapter(
                             optional(chapter, "number"),
                             optional(chapter, "uploadedAt"),
                             ChapterCommentsBusinessService.publicUrl(optional(chapter, "commentsUrl")),
+                            ChapterCommentsBusinessService.publicUrl(optional(chapter, "thumbnailUrl")),
                         )
                     }
                 } catch (error: SourceFailure) {
@@ -450,6 +451,45 @@ class RuntimeSourceAdapter(
                     else -> {
                         val current = work(operation)
                         throw SourceFailure(current.errorCode ?: "COVER_UNAVAILABLE", current.retryable, current)
+                    }
+                }
+            } catch (error: Exception) {
+                runCatching { client.cancel(id) }
+                throw error
+            }
+        }
+
+    /**
+     * The thumbnail of [chapter], streamed by the runner as an image like a cover. A runner on a level
+     * without thumbnails is never asked: the client refuses the method before sending anything.
+     */
+    override fun chapterThumbnail(chapter: Chapter): SourceImage =
+        guarded {
+            val id = UUID.randomUUID().toString()
+            val sourceId = chapter.reference.sourceId
+            try {
+                client.submit(
+                    id,
+                    sourceId,
+                    requiredRevision(sourceId),
+                    "getChapterThumbnail",
+                    JsonValues.element(mapOf("chapter" to node(chapter.reference))),
+                    RunnerWait.INTERACTIVE,
+                    COVER_TIMEOUT,
+                )
+                val operation = client.await(id, COVER_TIMEOUT + WAIT_GRACE) { it.state() != "RUNNING" }
+                when (operation?.state()) {
+                    "STREAMING", "STREAMED" -> {
+                        client.image(id)
+                    }
+
+                    null, "RUNNING" -> {
+                        throw SourceFailure("TIMEOUT", true)
+                    }
+
+                    else -> {
+                        val current = work(operation)
+                        throw SourceFailure(current.errorCode ?: "THUMBNAIL_UNAVAILABLE", current.retryable, current)
                     }
                 }
             } catch (error: Exception) {

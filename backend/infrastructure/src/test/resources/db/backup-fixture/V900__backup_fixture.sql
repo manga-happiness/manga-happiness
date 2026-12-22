@@ -27,6 +27,11 @@ INSERT INTO server_library_entry_categories (id, library_id, category_id) VALUES
 INSERT INTO server_default_categories (id, category_id) VALUES (1, 'cat-1');
 INSERT INTO server_library_covers (id, library_id, sha256, content_type, bytes, stored_at) VALUES
     (1, 'lib-a', 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 'image/jpeg', 10, 1);
+-- Thumbnails of a listed chapter, of a chapter the list no longer has and of the other work.
+INSERT INTO server_library_chapter_thumbnails (id, library_id, chapter_id, sha256, content_type, bytes, source_thumbnail_url, stored_at) VALUES
+    (1, 'lib-a', 'ch-1', 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 'image/jpeg', 10, 'https://example.test/ch-1.jpg', 1),
+    (2, 'lib-a', 'ch-9', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'image/jpeg', 10, 'https://example.test/ch-9.jpg', 1),
+    (3, 'lib-b', 'ch-2', 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 'image/jpeg', 10, 'https://example.test/ch-2.jpg', 1);
 
 INSERT INTO user_library_entries (id, user_id, library_id) VALUES (1, 1, 'lib-a'), (2, 2, 'lib-a'), (3, 2, 'lib-b');
 INSERT INTO user_categories (id, user_id, category_id, name, name_key) VALUES (1, 1, 'uc-ana', 'Favoritas', 'favoritas'), (2, 2, 'uc-bia', 'Depois', 'depois');

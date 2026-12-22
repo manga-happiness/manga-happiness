@@ -6,6 +6,7 @@ import app.mangahappiness.application.models.OutboundNetworkRoute
 import app.mangahappiness.application.models.RunnerLeaseKind
 import app.mangahappiness.application.models.RuntimeCompatibilityState
 import app.mangahappiness.application.models.SourceWorkState
+import app.mangahappiness.domain.models.catalog.Chapter
 import app.mangahappiness.domain.models.proxies.NetworkRoute
 import app.mangahappiness.domain.models.proxies.ProxyEndpoint
 import app.mangahappiness.domain.models.source.SourceDescriptor
@@ -13,9 +14,13 @@ import app.mangahappiness.domain.models.source.SourcePage
 import app.mangahappiness.domain.models.source.SourceReference
 import app.mangahappiness.domain.models.source.lifecycle.RuntimeSourceInstallation
 import app.mangahappiness.infrastructure.runtime.RuntimeSourceAdapter
+import app.mangahappiness.infrastructure.runtime.channel.ProcessContract
+import app.mangahappiness.infrastructure.runtime.channel.ProcessDirection
+import app.mangahappiness.infrastructure.runtime.channel.ProcessRole
 import app.mangahappiness.infrastructure.runtime.client.RunnerClient
 import app.mangahappiness.infrastructure.runtime.client.RunnerOperations
 import app.mangahappiness.infrastructure.runtime.client.RunnerRevision
+import app.mangahappiness.infrastructure.runtime.client.RunnerWait
 import app.mangahappiness.infrastructure.runtime.images.ImageBufferException
 import app.mangahappiness.infrastructure.runtime.images.ImageBufferSettings
 import app.mangahappiness.infrastructure.runtime.images.ImageOperationBuffers
@@ -235,6 +240,56 @@ class RunnerSupervisorTest {
         advance(Duration.ofMinutes(11))
         stack.supervisor.tick()
         assertEquals(RunnerSupervisorState.STOPPED, stack.supervisor.state, "the next check is far away")
+    }
+
+    @Test
+    fun `a stored chapter thumbnail never reaches a runner on an earlier level`() {
+        val hello = JsonObject(FakeRunner.HELLO + ("contract" to buildJsonArray { add(JsonPrimitive("1.1")) }))
+        val launcher = FakeLauncher { FakeRunner(hello) }
+        val stack = Stack(launcher)
+        val reference =
+            SourceReference(
+                "test.fake",
+                "c1",
+                """{"sourceId":"test.fake","id":"c1","url":"https://fixture.invalid/c1","metadata":{"thumbnailUrl":"kept"},""" +
+                    """"mangaId":"m1","name":"1","thumbnailUrl":"https://fixture.invalid/c1.jpg"}""",
+                "https://fixture.invalid/c1",
+            )
+        val chapter = Chapter(reference, "m1", "1")
+        stack.runtime.beginPages(chapter, "pages-1", "r1")
+        waitFor { launcher.last.submitted().isNotEmpty() }
+        val sent =
+            launcher.last
+                .submitted()
+                .single()
+                .getValue("input") as JsonObject
+        val sentChapter = sent.getValue("chapter") as JsonObject
+        assertFalse("thumbnailUrl" in sentChapter, "level 1.1 declares no chapter thumbnail")
+        // Source metadata is opaque: a key of the same name inside it is the source's own.
+        assertEquals(JsonPrimitive("kept"), (sentChapter.getValue("metadata") as JsonObject)["thumbnailUrl"])
+        assertTrue(
+            ProcessContract.bundled
+                .validate(
+                    "1.1",
+                    ProcessRole.RUNNER,
+                    ProcessDirection.DOWN,
+                    launcher.last.submitted().single(),
+                ).isEmpty(),
+        )
+
+        val refused =
+            assertThrows(SourceFailure::class.java) {
+                stack.client.submit(
+                    "thumbnail-1",
+                    "test.fake",
+                    "r1",
+                    "getChapterThumbnail",
+                    buildJsonObject { put("chapter", Json.parseToJsonElement(reference.json)) },
+                    RunnerWait.INTERACTIVE,
+                )
+            }
+        assertEquals(RunnerClient.METHOD_UNAVAILABLE, refused.code)
+        assertEquals(1, launcher.last.submitted().size)
     }
 
     @Test

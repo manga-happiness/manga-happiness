@@ -12,7 +12,8 @@ package app.mangahappiness.application.models
  * [latestVersionId] the variant "Baixar versão mais atual" downloads; [downloadedPreviousVersion]
  * also says that the download read is of a variant that is not the latest. [downloadId] names the
  * downloaded chapter read, for deleting its files. A [local] chapter was created by a chapter
- * import because the source does not list it: it is read only from its download.
+ * import because the source does not list it: it is read only from its download. [thumbnailUrl] is the
+ * relative link of the chapter's thumbnail, versioned by content when a copy is stored, absent without one.
  */
 data class ChapterView(
     val id: String,
@@ -31,4 +32,5 @@ data class ChapterView(
     val variants: List<ReplacedChapterView> = emptyList(),
     val downloadId: String? = null,
     val local: Boolean = false,
+    val thumbnailUrl: String? = null,
 )

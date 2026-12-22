@@ -404,7 +404,15 @@ internal class SqliteRestoreDatabase(
      */
     private fun clearExecutionState(connection: Connection) {
         // Pending output removals stay, so outputs a restore does not bring back are still deleted.
-        val kept = setOf("user_sessions", "secret_key_check", "source_installations", "server_library_covers", "output_removals")
+        val kept =
+            setOf(
+                "user_sessions",
+                "secret_key_check",
+                "source_installations",
+                "server_library_covers",
+                "server_library_chapter_thumbnails",
+                "output_removals",
+            )
         SqliteBackupDatabase.clear(
             connection,
             BackupTablePlan.tables

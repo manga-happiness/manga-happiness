@@ -57,6 +57,7 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.ServerCategories
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerCategoryRulesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerDefaultCategoriesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryAliasesTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryChapterThumbnailsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryChaptersTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryCoversTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryEntriesTable
@@ -118,6 +119,7 @@ internal object BusinessTables {
             BusinessWriterTable,
             ChallengeSolverSettingsTable,
             ServerLibraryCoversTable,
+            ServerLibraryChapterThumbnailsTable,
             UsersTable,
             UserSessionsTable,
             ReaderPreferencesTable,

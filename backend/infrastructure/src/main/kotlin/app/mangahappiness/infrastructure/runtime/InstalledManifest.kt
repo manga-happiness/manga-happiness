@@ -2,6 +2,7 @@ package app.mangahappiness.infrastructure.runtime
 
 import app.mangahappiness.application.SourceFailure
 import app.mangahappiness.domain.models.source.SourceDescriptor
+import app.mangahappiness.domain.services.SourceLifecycleBusinessService
 import app.mangahappiness.domain.services.UpstreamSourceIdBusinessService
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -22,6 +23,9 @@ internal object InstalledManifest {
         if (capabilities["upstreamIdentity"] != null && identity !in SourceDescriptor.UPSTREAM_IDENTITY_MODES) {
             throw SourceFailure("INVALID_PAYLOAD")
         }
+        val minimumSdk = manifest.path("minimumSdk")?.let { text(manifest, "minimumSdk") }
+        val booleans = flags.mapValues { checkNotNull(bool(it.value)) }
+        if (!SourceLifecycleBusinessService.declaresSupportedCapabilities(booleans, minimumSdk)) invalid()
         val upstream =
             ((manifest.path("upstream") as? JsonObject)?.get("sourceId") as? JsonPrimitive)
                 ?.takeIf { it.isString && it.content.isNotBlank() }
@@ -31,11 +35,11 @@ internal object InstalledManifest {
             text(manifest, "name"),
             text(manifest, "language"),
             text(manifest, "version"),
-            flags.mapValues { checkNotNull(bool(it.value)) },
+            booleans,
             upstreamSourceId = upstream,
             upstreamIdentity = identity,
             acceptedUpstreamSourceIds = accepted(manifest.path(ACCEPTED), manifest is JsonObject && ACCEPTED in manifest, upstream),
-            minimumSdk = manifest.path("minimumSdk")?.let { text(manifest, "minimumSdk") },
+            minimumSdk = minimumSdk,
         )
     }
 

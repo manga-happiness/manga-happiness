@@ -84,6 +84,7 @@ internal object BackupTablePlan {
             "server_library_entry_categories" to grouped(BackupGroup.SERVER_LIBRARY),
             "server_category_rules" to grouped(BackupGroup.SERVER_LIBRARY),
             "server_library_covers" to BackupTableTreatment.Excluded,
+            "server_library_chapter_thumbnails" to BackupTableTreatment.Excluded,
             // Categorias padrão do servidor.
             "server_default_categories" to grouped(BackupGroup.SERVER_DEFAULT_CATEGORIES),
             "chapter_discoveries" to BackupTableTreatment.Excluded,

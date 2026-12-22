@@ -5,6 +5,7 @@ import app.mangahappiness.application.models.BrowserUserAgentOrigin
 import app.mangahappiness.application.services.BrowserAccessService
 import app.mangahappiness.application.services.BrowserUserAgentService
 import app.mangahappiness.application.services.ChallengeSolverService
+import app.mangahappiness.application.services.ChapterThumbnailService
 import app.mangahappiness.application.services.LibraryCoverService
 import app.mangahappiness.application.services.OutboundProxyService
 import app.mangahappiness.application.services.OutboundProxyTester
@@ -269,6 +270,17 @@ class SourceModule(
                 covers = libraryCovers,
                 leases = supervisor,
                 checks = stores.stored<ChapterCheckStore>(),
+            ),
+        )
+
+    /** Chapter thumbnails of a work's list: stored for library works, live for catalog works. */
+    val chapterThumbnails =
+        registry.add(
+            ChapterThumbnailService(
+                runtime,
+                stores.library,
+                stores.thumbnails,
+                { sourceId, mangaId -> service.cachedDetails(sourceId, mangaId) },
             ),
         )
 

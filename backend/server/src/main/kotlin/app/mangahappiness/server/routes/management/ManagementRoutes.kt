@@ -213,6 +213,18 @@ fun Route.managementRoutes() {
     get("/api/settings") {
         call.respondJson(DownloadSettingsBody.of(call.blocking { management.settings() }))
     }
+    // A catalog chapter's thumbnail comes from the source each time and is never stored.
+    get("/api/catalog/{sourceId}/{mangaId}/chapters/{chapterId}/thumbnail") {
+        val sourceId = call.pathParameter("sourceId")
+        val mangaId = call.pathParameter("mangaId")
+        val chapterId = call.pathParameter("chapterId")
+        val thumbnail = call.blocking { components.sources.chapterThumbnails.catalog(sourceId, mangaId, chapterId) }
+        val bytes = call.blocking { thumbnail.open().use { it.readAllBytes() } }
+        call.response.headers.append(HttpHeaders.CacheControl, "max-age=300, private")
+        call.response.headers.append("X-Content-Type-Options", "nosniff")
+        call.rawHeader(HttpHeaders.ContentType, thumbnail.contentType)
+        call.respondBytes(bytes)
+    }
     get("/api/catalog/{sourceId}/{mangaId}/cover") {
         val sourceId = call.pathParameter("sourceId")
         val mangaId = call.pathParameter("mangaId")
@@ -454,6 +466,8 @@ private data class ChapterViewBody(
     val downloadId: String?,
     /** A chapter a chapter import created because the source does not list it. */
     val local: Boolean,
+    /** Relative link of the chapter's thumbnail (versioned by content once stored), absent without one. */
+    val thumbnailUrl: String? = null,
 ) {
     companion object {
         fun of(value: ChapterView) =
@@ -474,6 +488,7 @@ private data class ChapterViewBody(
                 value.variants.map(ReplacedChapterBody::of),
                 value.downloadId,
                 value.local,
+                value.thumbnailUrl,
             )
     }
 }

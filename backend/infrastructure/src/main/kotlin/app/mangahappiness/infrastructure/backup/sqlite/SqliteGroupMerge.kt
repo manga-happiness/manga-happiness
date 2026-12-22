@@ -61,6 +61,15 @@ internal class SqliteGroupMerge(
             execute("UPDATE main.${q(table)} SET position = -position - 1")
         }
         parentsFirst.forEach(::insert)
+        // Stored thumbnails stay only for chapters the restored lists still have (the cascade took removed works');
+        // their files are swept at the next start, before anything serves them.
+        if ("server_library_chapters" in replaced) {
+            execute(
+                "DELETE FROM main.server_library_chapter_thumbnails WHERE NOT EXISTS (SELECT 1 FROM main.server_library_chapters c " +
+                    "WHERE c.library_id = server_library_chapter_thumbnails.library_id " +
+                    "AND c.chapter_id = server_library_chapter_thumbnails.chapter_id)",
+            )
+        }
     }
 
     /** True when [table] has a unique index on exactly [columns], which updating a row in place by them needs. */

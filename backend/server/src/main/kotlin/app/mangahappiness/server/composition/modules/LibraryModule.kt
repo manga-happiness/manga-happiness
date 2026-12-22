@@ -48,6 +48,7 @@ class LibraryModule(
                 reading.readingProgress,
                 downloads.coordinator::presentationOrder,
                 { action -> downloads.coordinator.bulkAction(downloads.service, action) },
+                thumbnails = sources.chapterThumbnails,
             ),
         )
     val categories = registry.add(CategoryService(stores.categories, stores.library))
@@ -63,7 +64,11 @@ class LibraryModule(
                 stores.installations,
                 sources.service,
                 covers = sources.libraryCovers,
-                migrated = reading.readingProgress::carryOver,
+                migrated = { previous, current ->
+                    reading.readingProgress.carryOver(previous, current)
+                    // The baseline took the thumbnail rows of chapters that left the list; their files go now.
+                    runCatching { stores.thumbnails.sweep() }
+                },
                 downloads = stores.downloaded,
                 deleteDownloaded = { downloads.storage.deleteDownloaded(it) },
                 log = MdcWorkLog(),
@@ -79,6 +84,7 @@ class LibraryModule(
                 stores.covers,
                 downloads.chapterProcessor::cleanForLibraryRemoval,
                 downloads.chapterGuard,
+                stores.thumbnails,
             ),
         )
 

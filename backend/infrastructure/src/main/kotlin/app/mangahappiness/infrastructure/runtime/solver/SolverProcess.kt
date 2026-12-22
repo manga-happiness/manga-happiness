@@ -45,6 +45,9 @@ class SolverProcess internal constructor(
 
     @Volatile private var level: String? = null
 
+    /** The contract level agreed in the handshake, once it completed. */
+    val agreedLevel: String? get() = level
+
     /** Completes with the agreed level on `ready`, or fails when the handshake cannot finish. */
     val handshake: CompletableFuture<String> = CompletableFuture()
 

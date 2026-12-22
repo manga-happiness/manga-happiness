@@ -4,6 +4,7 @@ import app.mangahappiness.application.FileFailure
 import app.mangahappiness.application.QueueFailure
 import app.mangahappiness.application.ports.DownloadedChapterGuard
 import app.mangahappiness.application.repositories.LibraryRepository
+import app.mangahappiness.application.stores.ChapterThumbnailStore
 import app.mangahappiness.application.stores.LibraryCoverStore
 import app.mangahappiness.application.stores.ServerWorkRemovalStore
 import app.mangahappiness.domain.models.catalog.MangaIdentity
@@ -32,6 +33,8 @@ class ServerWorkRemovalService(
     private val covers: LibraryCoverStore,
     private val clearStaging: (DownloadJob) -> Unit,
     private val guard: DownloadedChapterGuard,
+    /** Chapter thumbnails, whose rows leave with the work and whose files are swept after it. */
+    private val thumbnails: ChapterThumbnailStore? = null,
 ) {
     private val lock = ReentrantLock()
 
@@ -63,6 +66,8 @@ class ServerWorkRemovalService(
                 throw QueueFailure("LIBRARY_REMOVAL_FILES_FAILED")
             }
             removal.finish(libraryId, ids)
+            // The cascade took the work's thumbnail rows; their files go now, outside the transaction.
+            runCatching { thumbnails?.sweep() }
         }
     }
 }

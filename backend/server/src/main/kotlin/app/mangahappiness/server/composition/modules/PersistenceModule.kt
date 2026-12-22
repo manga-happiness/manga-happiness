@@ -3,6 +3,7 @@ package app.mangahappiness.server.composition.modules
 import app.mangahappiness.application.repositories.LibraryRepository
 import app.mangahappiness.application.stores.CatalogCacheSettingsStore
 import app.mangahappiness.application.stores.CategoryStore
+import app.mangahappiness.application.stores.ChapterThumbnailStore
 import app.mangahappiness.application.stores.DownloadedChapterStore
 import app.mangahappiness.application.stores.LibraryAutomationStore
 import app.mangahappiness.application.stores.LibraryCoverStore
@@ -58,6 +59,7 @@ class PersistenceModule(
     val catalog: SourceCatalogStore = stored()
     val categories: CategoryStore = stored()
     val covers: LibraryCoverStore = stored()
+    val thumbnails: ChapterThumbnailStore = stored()
     val users: UserStore = stored()
     val personalLibrary: PersonalLibraryStore = stored()
     val progress: ReadingProgressStore = stored()

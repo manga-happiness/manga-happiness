@@ -592,6 +592,22 @@
     }
   },
   {
+    "call": "anonymous GET /api/catalog/{sourceId}/{mangaId}/chapters/{chapterId}/thumbnail unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "anonymous GET /api/catalog/{sourceId}/{mangaId}/cover unknown",
     "status": 401,
     "headers": {
@@ -865,6 +881,22 @@
   },
   {
     "call": "anonymous GET /api/library/entries/{id}/affected-accounts unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous GET /api/library/entries/{id}/chapters/{chapterId}/thumbnail unknown",
     "status": 401,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -4085,6 +4117,22 @@
     }
   },
   {
+    "call": "anonymous POST /api/storage/thumbnails/delete unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "anonymous POST /api/users unknown",
     "status": 401,
     "headers": {
@@ -5526,6 +5574,22 @@
   },
   {
     "call": "reader GET /api/backups/files/{id} unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader GET /api/catalog/{sourceId}/{mangaId}/chapters/{chapterId}/thumbnail unknown",
     "status": 403,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -7557,6 +7621,22 @@
     }
   },
   {
+    "call": "reader POST /api/storage/thumbnails/delete unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "reader POST /api/users unknown",
     "status": 403,
     "headers": {
@@ -8519,6 +8599,21 @@
     }
   },
   {
+    "call": "admin GET /api/catalog/{sourceId}/{mangaId}/chapters/{chapterId}/thumbnail seeded",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "code": "THUMBNAIL_NOT_FOUND",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "admin GET /api/catalog/{sourceId}/{mangaId}/cover seeded",
     "status": 404,
     "headers": {
@@ -8890,6 +8985,21 @@
     }
   },
   {
+    "call": "admin GET /api/library/entries/{id}/chapters/{chapterId}/thumbnail seeded",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "code": "LIBRARY_NOT_FOUND",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "admin GET /api/library/entries/{id}/check-schedule seeded",
     "status": 200,
     "headers": {
@@ -8987,6 +9097,7 @@
           "readingOrder": 1,
           "replaced": [],
           "sourceId": "test.kotlin",
+          "thumbnailUrl": null,
           "uploadedAt": null,
           "url": null,
           "variants": []
@@ -9005,6 +9116,7 @@
           "readingOrder": 0,
           "replaced": [],
           "sourceId": "test.kotlin",
+          "thumbnailUrl": null,
           "uploadedAt": null,
           "url": null,
           "variants": []
@@ -10868,6 +10980,7 @@
     "body": {
       "chaptersBytes": 1682,
       "coversBytes": 69,
+      "thumbnailsBytes": 0,
       "totalBytes": 1751
     }
   },
@@ -10920,6 +11033,21 @@
     },
     "body": {
       "code": "BACKUP_NOT_FOUND",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "admin GET /api/catalog/{sourceId}/{mangaId}/chapters/{chapterId}/thumbnail unknown",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "code": "THUMBNAIL_NOT_FOUND",
       "httpStatus": null,
       "message": null,
       "operationId": null,
@@ -11021,6 +11149,21 @@
     "headers": {
       "content-type": "application/json",
       "cache-control": "no-store"
+    },
+    "body": {
+      "code": "LIBRARY_NOT_FOUND",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "admin GET /api/library/entries/{id}/chapters/{chapterId}/thumbnail unknown",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
     },
     "body": {
       "code": "LIBRARY_NOT_FOUND",
@@ -13373,6 +13516,19 @@
     "body": {
       "failed": null,
       "freedBytes": 69,
+      "removed": null
+    }
+  },
+  {
+    "call": "admin POST /api/storage/thumbnails/delete unknown",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "failed": null,
+      "freedBytes": 0,
       "removed": null
     }
   },

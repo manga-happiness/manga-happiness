@@ -109,6 +109,11 @@ class SqliteGroupMergeTest {
         assertEquals(listOf("lib-a", "lib-c"), column(result, "server_library_entries", "library_id").sortedBy { it })
         assertEquals(listOf("lib-a", "lib-a"), column(result, "user_library_entries", "library_id"))
         assertEquals(listOf("lib-a"), column(result, "server_library_covers", "library_id"), "kept works keep their covers")
+        assertEquals(
+            listOf(listOf("lib-a", "ch-1")),
+            SqliteBackupDatabase.rows(result, "server_library_chapter_thumbnails", listOf("library_id", "chapter_id")),
+            "only chapters the restored lists keep keep their thumbnails",
+        )
         assertEquals(listOf("lib-a"), column(result, "jobs", "library_id"))
         assertEquals(1, column(result, "chapter_progress", "id").size, "reading progress is not in the file")
     }
