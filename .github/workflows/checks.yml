@@ -265,6 +265,9 @@ jobs:
           - name: reading API keys
             script: test:api-keys
             timeout: 5
+          - name: interface smoke
+            script: test:ui
+            timeout: 15
     steps:
       - uses: actions/checkout@v5
       - id: setup
