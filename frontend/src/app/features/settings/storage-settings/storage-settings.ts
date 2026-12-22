@@ -7,7 +7,7 @@ import { Confirmation } from '../../../shared/ui/confirmation.js';
 import { StorageUsage } from '../data-access/storage-usage.js';
 import type { StorageKind } from '../data-access/storage-usage.js';
 
-/** Settings section with the space used by covers and chapters and their confirmed bulk removal. */
+/** Settings section with the space used by covers, chapter thumbnails and chapters and their confirmed bulk removal. */
 @Component({
   imports: [SettingsSection, TranslatePipe, UiBytes, UiNumber],
   providers: [StorageUsage],
@@ -19,7 +19,7 @@ export class StorageSettings {
   protected readonly storage = inject(StorageUsage);
   private readonly confirmation = inject(Confirmation);
   private readonly destroyRef = inject(DestroyRef);
-  protected readonly kinds: StorageKind[] = ['covers', 'chapters'];
+  protected readonly kinds: StorageKind[] = ['covers', 'thumbnails', 'chapters'];
 
   constructor() {
     void this.storage.load();

@@ -1511,6 +1511,7 @@ try {
   const figure = (kind) => page.locator(`[data-storage="${kind}"]`);
 
   await figure('total').waitFor();
+  await figure('thumbnails').waitFor();
   assert.notEqual((await figure('covers').innerText()).trim(), '0 B');
   assert.notEqual((await figure('chapters').innerText()).trim(), '0 B');
   await page.getByRole('button', { name: 'Delete all covers', exact: true }).click();
@@ -1534,6 +1535,26 @@ try {
     .waitFor();
   await page.waitForFunction(() => document.querySelector('[data-storage="covers"]')?.textContent?.trim() === '0 B');
   assert.equal((await storageUsage()).coversBytes, 0);
+  // Chapter thumbnails have their own line and deletion, which leaves covers and downloads alone.
+  const beforeThumbnails = await storageUsage();
+
+  await page.getByRole('button', { name: 'Delete all thumbnails', exact: true }).click();
+  const thumbnailDialog = page.getByRole('alertdialog', { name: 'Delete all thumbnails?' });
+
+  await thumbnailDialog.waitFor();
+  const [thumbnailResponse] = await Promise.all([
+    page.waitForResponse((response) => response.url() === `${base}/api/storage/thumbnails/delete`),
+    thumbnailDialog.getByRole('button', { name: 'Delete thumbnails', exact: true }).click(),
+  ]);
+
+  assert.equal(thumbnailResponse.ok(), true, await thumbnailResponse.text());
+  await page
+    .getByRole('status')
+    .filter({ hasText: /Thumbnails deleted\. .+ freed\./ })
+    .waitFor();
+  await page.waitForFunction(() => document.querySelector('[data-storage="thumbnails"]')?.textContent?.trim() === '0 B');
+  assert.equal((await storageUsage()).thumbnailsBytes, 0);
+  assert.equal((await storageUsage()).chaptersBytes, beforeThumbnails.chaptersBytes);
   const uncached = (await (await api(`/api/library`)).json())[0];
 
   assert.equal(uncached.coverUrl, `/api/library/entries/${uncached.libraryId}/cover`);

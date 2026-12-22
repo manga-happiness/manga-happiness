@@ -84,6 +84,11 @@ export interface Chapter {
    * read only from its download and leaves the work when that download is deleted.
    */
   local?: boolean;
+  /**
+   * Link of the chapter's thumbnail, relative to the application base: versioned by content once the
+   * server stores a copy, absent when there is none.
+   */
+  thumbnailUrl?: string | null;
 }
 
 /** A library chapter the source replaced by a repost, shown with its replacement. */

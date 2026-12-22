@@ -257,7 +257,20 @@
           @let reading = progress.chapters().get(chapter.id);
           @let read = reading?.state === 'read';
           @let route = readRoute(chapter);
+          @let thumbnail = chapterThumbnail(chapter, failedThumbnails());
           <div class="chapter-row" [class.read]="read">
+            @if (thumbnail) {
+              <img
+                class="chapter-thumbnail"
+                [src]="thumbnail"
+                loading="lazy"
+                decoding="async"
+                width="40"
+                height="56"
+                [alt]="'catalog.chapterThumbnail' | translate: { name: chapter.name }"
+                (error)="thumbnailFailed(thumbnail)"
+              />
+            }
             <ng-template #chapterContents>
               <strong>{{ chapter.name }}</strong>
               @if (chapter.number || chapter.uploadedAt) {

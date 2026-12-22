@@ -11,10 +11,11 @@ import { Language } from '../../../core/localization/language.js';
 import { UiBytes, byteSize } from '../../../shared/presentation/ui-bytes.js';
 import { StorageUsage } from './storage-usage.js';
 
-const usage = (coversBytes: number, chaptersBytes: number): Usage => ({
+const usage = (coversBytes: number, chaptersBytes: number, thumbnailsBytes = 0): Usage => ({
   coversBytes,
+  thumbnailsBytes,
   chaptersBytes,
-  totalBytes: coversBytes + chaptersBytes,
+  totalBytes: coversBytes + thumbnailsBytes + chaptersBytes,
 });
 
 const conflict = (body: object) => new HttpErrorResponse({ status: 409, error: body });
@@ -97,6 +98,44 @@ describe('storage usage', () => {
     } finally {
       injector.destroy();
     }
+  });
+
+  it('deletes every chapter thumbnail alone, blocking the other deletions meanwhile', async () => {
+    let release: (value: StorageCleanup) => void = () => {};
+    const api = {
+      usage: vi.fn(async () => usage(30, 50, 0)),
+      deleteThumbnails: vi.fn(() => new Promise<StorageCleanup>((resolve) => (release = resolve))),
+      deleteCovers: vi.fn(),
+      deleteChapters: vi.fn(),
+    };
+    const { injector, storage } = setup(api);
+
+    try {
+      const running = storage.delete('thumbnails');
+
+      expect(storage.running()).toBe('thumbnails');
+      expect(await storage.delete('covers')).toBe(false);
+      expect(await storage.delete('chapters')).toBe(false);
+      release({ freedBytes: 4096 });
+      expect(await running).toBe(true);
+      expect(api.deleteCovers).not.toHaveBeenCalled();
+      expect(api.deleteChapters).not.toHaveBeenCalled();
+      expect(storage.result()).toEqual({ kind: 'thumbnails', freedBytes: 4096, removed: 0, failed: 0 });
+      expect(storage.usage()).toEqual(usage(30, 50, 0));
+    } finally {
+      injector.destroy();
+    }
+  });
+
+  it('names the thumbnail line and its action in both languages', () => {
+    for (const catalog of [english, portuguese] as Record<string, string>[]) {
+      for (const key of ['label', 'action', 'running', 'done', 'confirmTitle', 'consequence', 'confirm']) {
+        expect(catalog[`storage.thumbnails.${key}`], key).toBeTruthy();
+      }
+    }
+
+    expect((portuguese as Record<string, string>)['storage.thumbnails.label']).toBe('Miniaturas de capítulos');
+    expect((portuguese as Record<string, string>)['storage.thumbnails.action']).toBe('Deletar todas as miniaturas');
   });
 
   it('keeps the counts of a partial chapter deletion as a recoverable error and refreshes usage', async () => {

@@ -1,6 +1,7 @@
-/** Disk space taken by stored library covers and downloaded chapters, in bytes. */
+/** Disk space taken by stored library covers, stored chapter thumbnails and downloaded chapters, in bytes. */
 export interface StorageUsage {
   coversBytes: number;
+  thumbnailsBytes: number;
   chaptersBytes: number;
   totalBytes: number;
 }

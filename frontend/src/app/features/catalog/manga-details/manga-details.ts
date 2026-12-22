@@ -45,6 +45,7 @@ import { TrackerLinksState } from '../data-access/tracker-links-state.js';
 import { TrackerLinkDialog } from '../tracker-link-dialog/tracker-link-dialog.js';
 import { chapterRowState, earlierVersions, latestVersionId, latestVersionName } from './chapter-files.js';
 import { chapterMatchesStatus } from './chapter-matches-status.js';
+import { chapterThumbnail } from './chapter-thumbnail.js';
 import { chaptersInReadingOrder } from './chapter-order.js';
 
 /** The first option is the default page size. */
@@ -304,6 +305,10 @@ export class MangaDetails {
   protected readonly paginated = computed(() => this.matchingChapters().length > CHAPTERS_PER_PAGE_OPTIONS[0]!);
   /** The visible page, kept in range when a refresh shortens the chapter list. */
   protected readonly currentPage = computed(() => Math.min(this.page(), this.pageCount()));
+  /** Thumbnail links that failed to load in this view; their rows show no image. */
+  private readonly failedThumbnailLinks = signal<ReadonlySet<string>>(new Set());
+  protected readonly failedThumbnails = this.failedThumbnailLinks.asReadonly();
+  protected readonly chapterThumbnail = chapterThumbnail;
   protected readonly pageChapters = computed(() => {
     const size = this.chaptersPerPage();
     const start = (this.currentPage() - 1) * size;
@@ -448,6 +453,11 @@ export class MangaDetails {
    * Reader route of a chapter that can be read by every role: downloaded with its files, also in a
    * detached work, or listed while the work's source is installed and available. Null otherwise.
    */
+
+  protected thumbnailFailed(link: string): void {
+    this.failedThumbnailLinks.update((failed) => new Set([...failed, link]));
+  }
+
   protected readRoute(chapter: Chapter): string | null {
     const row = this.rowStates().get(chapter.id);
 

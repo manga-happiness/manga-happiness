@@ -4,7 +4,7 @@ import { StorageApi } from '../../../core/api/storage-api.js';
 import { errorMessage } from '../../../core/api/api-errors.js';
 import type { StorageCleanup, StorageUsage as Usage } from '../../../core/api/storage.models.js';
 
-export type StorageKind = 'covers' | 'chapters';
+export type StorageKind = 'covers' | 'thumbnails' | 'chapters';
 
 /** Outcome of the last deletion: what it freed and, for chapters, what it could not remove. */
 export interface StorageResult {
@@ -92,7 +92,11 @@ export class StorageUsage {
     this.errorState.set('');
 
     try {
-      const cleanup = await (kind === 'covers' ? this.api.deleteCovers() : this.api.deleteChapters());
+      const cleanup = await (kind === 'covers'
+        ? this.api.deleteCovers()
+        : kind === 'thumbnails'
+          ? this.api.deleteThumbnails()
+          : this.api.deleteChapters());
 
       if (this.destroyed) {
         return true;

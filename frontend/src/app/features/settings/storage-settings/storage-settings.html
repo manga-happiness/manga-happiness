@@ -12,7 +12,7 @@
       </button>
     </div>
   } @else if (storage.usage(); as usage) {
-    <dl class="my-4 grid grid-cols-1 gap-3 sm:grid-cols-3" [attr.aria-busy]="storage.loading()">
+    <dl class="my-4 grid grid-cols-1 gap-3 sm:grid-cols-4" [attr.aria-busy]="storage.loading()">
       <div>
         <dt class="text-xs text-muted">{{ 'storage.total' | translate }}</dt>
         <dd class="storage-figure text-xl font-semibold" data-storage="total">
@@ -23,6 +23,12 @@
         <dt class="text-xs text-muted">{{ 'storage.covers.label' | translate }}</dt>
         <dd class="storage-figure text-lg" data-storage="covers">
           {{ usage.coversBytes | uiBytes }}
+        </dd>
+      </div>
+      <div>
+        <dt class="text-xs text-muted">{{ 'storage.thumbnails.label' | translate }}</dt>
+        <dd class="storage-figure text-lg" data-storage="thumbnails">
+          {{ usage.thumbnailsBytes | uiBytes }}
         </dd>
       </div>
       <div>
