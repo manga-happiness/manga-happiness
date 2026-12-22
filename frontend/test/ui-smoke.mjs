@@ -917,14 +917,17 @@ try {
   await globalResult.click();
   await page.waitForURL(/\/manga\/test\.kotlin\/mh-/);
   await page.getByRole('button', { name: 'Voltar aos resultados' }).waitFor();
-  // Migration search also refuses blank text.
+  // Migration searches only the other installed sources; with none it offers no search, and leaving
+  // the dialog changes nothing.
   await page.getByRole('button', { name: 'Mais ações', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Migrar fonte' }).click();
-  await page.getByLabel('Título para buscar').fill('  ');
-  await page.getByText('Digite um título para buscar.', { exact: true }).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Buscar nas fontes instaladas' }).isDisabled(), true);
-  await page.getByRole('button', { name: 'Mais ações', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Migrar fonte' }).click();
+  const migration = page.getByRole('dialog', { name: 'Migrar fonte', exact: true });
+
+  await migration.getByText('Nenhuma outra fonte compatível instalada.', { exact: true }).waitFor();
+  assert.equal(await migration.getByLabel('Buscar mangá').count(), 0);
+  await migration.getByRole('button', { name: 'Sair sem migrar', exact: true }).click();
+  await migration.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Voltar aos resultados' }).waitFor();
   // Entering through the menu after opening details starts clean and drops the return context.
   await page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('link', { name: 'Fontes', exact: true }).click();
   await cleanSearch();
