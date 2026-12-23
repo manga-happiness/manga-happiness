@@ -154,7 +154,7 @@ jobs:
           retention-days: 1
       # The Gradle console names only the failing assertion; the reports hold its full message.
       - name: Keep backend test reports of a failed run
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v6
         with:
           name: backend-test-reports-${{ runner.os }}
@@ -197,7 +197,7 @@ jobs:
         # The Gradle daemon holds file locks that prevent the Windows cache archive from being saved.
         run: .\gradlew.bat --no-daemon test
       - name: Keep backend test reports of a failed run
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v6
         with:
           name: backend-test-reports-${{ runner.os }}
