@@ -59,7 +59,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/manga/ms-playwright
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 RUN ln -s /usr/local/bin/node /usr/bin/node \
     && apt-get update && apt-get install -y --no-install-recommends libvips-tools=8.15.1-1.1build4 \
-       libheif-plugin-aomdec=1.17.6-1ubuntu4.11 libcap2-bin libatomic1 procps xvfb x11vnc \
+       libheif-plugin-aomdec=1.17.6-1ubuntu4.12 libcap2-bin libatomic1 procps xvfb x11vnc \
        fonts-liberation fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=frontend /opt/manga /opt/manga

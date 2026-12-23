@@ -68,7 +68,7 @@ runs:
       shell: bash
       run: |
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends libvips-tools=8.15.1-1.1build4 libheif-plugin-aomdec=1.17.6-1ubuntu4.11 \
+        sudo apt-get install -y --no-install-recommends libvips-tools=8.15.1-1.1build4 libheif-plugin-aomdec=1.17.6-1ubuntu4.12 \
           gcc libc6-dev pkg-config libvips-dev=8.15.1-1.1build4
         mkdir -p "$RUNNER_TEMP/manga-tools"
         sh infra/vips/build-splitter.sh "$RUNNER_TEMP/manga-tools/manga-vips-split"

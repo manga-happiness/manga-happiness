@@ -10,7 +10,7 @@ RUN sh /src/build-splitter.sh /manga-vips-split
 
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends libvips-tools=8.15.1-1.1build4 \
-       libheif-plugin-aomdec=1.17.6-1ubuntu4.11 \
+       libheif-plugin-aomdec=1.17.6-1ubuntu4.12 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=vips-splitter /manga-vips-split /usr/local/bin/manga-vips-split
 WORKDIR /downloads

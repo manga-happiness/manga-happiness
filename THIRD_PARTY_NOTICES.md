@@ -233,7 +233,7 @@ The Ubuntu package `libvips-tools=8.15.1-1.1build4` and its dependencies are
 recorded in the platform inventory, with the LGPL-2.1-or-later terms and
 retained component licenses in the captured package copyright files.
 libvips decodes AVIF through libheif 1.17.6 with its AV1 decoder plugin, the
-Ubuntu package `libheif-plugin-aomdec=1.17.6-1ubuntu4.11` (libheif under
+Ubuntu package `libheif-plugin-aomdec=1.17.6-1ubuntu4.12` (libheif under
 LGPL-3.0-or-later), which uses libaom (BSD-2-Clause); both are recorded in the
 same platform inventory with their captured copyright files. The
 development-only libvips image (`infra/vips-dev.Dockerfile`) installs the same
