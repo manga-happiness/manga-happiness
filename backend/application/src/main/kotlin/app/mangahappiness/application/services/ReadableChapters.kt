@@ -41,7 +41,8 @@ import java.util.HexFormat
  * of it), from the records alone: listing never opens an output. Its output's structure is checked
  * when its pages are read, and a chapter whose output no longer matches it has no pages to read
  * (it is reported then, never hidden from the list). Its public id derives from the key, so it
- * survives the source changing the chapter's ID. A downloaded chapter without a key in the work is
+ * survives the source changing the chapter's ID and the work migrating; the ids of the other variants
+ * of a number read its one download. A downloaded chapter without a key in the work is
  * listed by its source identity, as before the keys. Ids issued before the keys (`c…`) resolve to the
  * chapter of the same key. The content version derives from the downloaded chapter's id and its
  * served images, never from whether the output is a folder or a CBZ.
@@ -96,7 +97,11 @@ class ReadableChapters(
                     DownloadedChapterBusinessService.of(owned, keys(entry), chapter.identity, entry.libraryId)?.group ?: chapter
                 }
             }
-        return downloaded(owned, group)[group] ?: throw ReadingApiFailure(ReadingApiFailure.CHAPTER_NOT_FOUND)
+        downloaded(owned, group)[group]?.let { return it }
+        // Another variant of the number may be the one downloaded now: the ids of all of them read it.
+        val current = (group as? ChapterGroup.Keyed)?.let { keys(entry).current(it.key) }?.let { ChapterNumber.of(it.chapter)?.text }
+        val same = current?.let { DownloadedChapterBusinessService.ofNumber(owned, entry.libraryId, it) }?.group
+        return same?.let { downloaded(owned, it)[it] } ?: throw ReadingApiFailure(ReadingApiFailure.CHAPTER_NOT_FOUND)
     }
 
     private fun keys(entry: LibraryEntry): ChapterKeys = ChapterKeyBusinessService.keys(entry.chapters)

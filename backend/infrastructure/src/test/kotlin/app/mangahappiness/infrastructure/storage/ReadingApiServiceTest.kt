@@ -3,6 +3,7 @@ package app.mangahappiness.infrastructure.storage
 import app.mangahappiness.application.ImageEngineFailure
 import app.mangahappiness.application.ReadingApiFailure
 import app.mangahappiness.application.models.ChapterVerification
+import app.mangahappiness.application.models.CopyState
 import app.mangahappiness.application.models.OutputImage
 import app.mangahappiness.application.models.ReaderImageContent
 import app.mangahappiness.application.models.ReadingCatalog
@@ -338,6 +339,8 @@ class ReadingApiServiceTest {
                 ): ReaderImageContent = error("opened ${chapter.id}")
 
                 override fun verify(chapter: DownloadedChapter): ChapterVerification = error("opened ${chapter.id}")
+
+                override fun inspect(chapter: DownloadedChapter): CopyState = error("opened ${chapter.id}")
             }
         val filtered = ReadingApiService(library, covers, queue, unreadable, fixture.bean(), null)
         assertEquals(
@@ -498,25 +501,25 @@ class ReadingApiServiceTest {
             library.migrate(
                 entry.libraryId,
                 entry.bindingRevision,
-                snapshot("b", "n", "Work B", listOf("d1" to "2")),
+                snapshot("b", "n", "Work B", listOf("d4" to "4")),
                 "fixture-a",
             )
         assertEquals(entry.libraryId, migrated.libraryId)
-        complete("job-b1", "b", "n", "d1")
-        assertEquals(setOf("c1", "d1"), chapterIds(entry))
+        complete("job-b1", "b", "n", "d4")
+        assertEquals(setOf("c1", "d4"), chapterIds(entry))
         assertEquals(before, service.chapters(owner, entry.libraryId).first { it.name.endsWith("c1") }.id)
         assertEquals(listOf("Work B"), service.catalog(owner, "work", 1, 20).works.map { it.title })
 
         // Downloads without a library link: by the current binding and by the alias of the original work.
-        val (unlinked, _) = complete("job-b2", "b", "n", "d2")
+        val (unlinked, _) = complete("job-b2", "b", "n", "d5")
         val (aliased, _) = complete("job-a2", "a", "m", "c2")
         unlink(unlinked.id, aliased.id)
-        assertEquals(setOf("c1", "c2", "d1", "d2"), chapterIds(entry))
+        assertEquals(setOf("c1", "c2", "d4", "d5"), chapterIds(entry))
 
         // Another work later bound to the original identity takes the unlinked download it adopts, and
         // makes a later unlinked download of that identity ambiguous: it belongs to neither.
         val rival = library.add(snapshot("a", "m", "Rival"))
-        assertEquals(setOf("c1", "d1", "d2"), chapterIds(entry))
+        assertEquals(setOf("c1", "d4", "d5"), chapterIds(entry))
         assertEquals(setOf("c2"), chapterIds(rival))
         // The downloaded filter follows the same ownership: the rival owns only an unlinked download.
         assertEquals(
@@ -531,7 +534,7 @@ class ReadingApiServiceTest {
         // Detached from its source, the entry keeps its id and the downloads it owns.
         fixture.bind(entry.libraryId, null, null)
         assertNull(library.entryById(entry.libraryId)?.binding)
-        assertEquals(setOf("c1", "d1", "d2"), chapterIds(entry))
+        assertEquals(setOf("c1", "d4", "d5"), chapterIds(entry))
         assertEquals(before, service.chapters(owner, entry.libraryId).first { it.name.endsWith("c1") }.id)
         assertEquals(
             "Work B",
@@ -697,8 +700,9 @@ class ReadingApiServiceTest {
         assertEquals(1, listed.count { it.number == "224" })
         val shown = listed.single { it.number == "224" }
         assertEquals("Chapter v224b", shown.name)
-        // The other variant's id keeps reading its own download.
-        assertNotEquals(service.pages(owner, shown.id).version, service.pages(owner, older.id).version)
+        // A number has one download, which the saved id of the other variant reads too.
+        assertEquals(service.pages(owner, shown.id).version, service.pages(owner, older.id).version)
+        assertEquals(1, queue.all().size)
     }
 
     /** The saved real-time rules the conversion reads; [save] replaces them as their administration would. */

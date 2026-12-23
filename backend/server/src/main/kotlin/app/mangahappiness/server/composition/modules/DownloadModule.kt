@@ -13,17 +13,22 @@ import app.mangahappiness.application.services.OutputRemovalService
 import app.mangahappiness.application.services.ProcessingCoordinator
 import app.mangahappiness.application.services.SourceLifecycleService
 import app.mangahappiness.application.services.StorageService
+import app.mangahappiness.application.services.WorkFolderService
 import app.mangahappiness.application.stores.ChapterOutputReader
 import app.mangahappiness.application.stores.DownloadCandidateStore
 import app.mangahappiness.application.stores.OutputRemovalStore
+import app.mangahappiness.application.stores.WorkFolderStore
+import app.mangahappiness.domain.models.catalog.MangaIdentity
 import app.mangahappiness.infrastructure.logging.MdcWorkLog
 import app.mangahappiness.infrastructure.storage.ChapterOutputRewriter
+import app.mangahappiness.infrastructure.storage.CurrentChapterOutputReader
 import app.mangahappiness.infrastructure.storage.HeaderImageInspector
 import app.mangahappiness.infrastructure.storage.ImageTransformer
 import app.mangahappiness.infrastructure.storage.LocalChapterOutputReader
 import app.mangahappiness.infrastructure.storage.LocalChapterOutputStore
 import app.mangahappiness.infrastructure.storage.LocalChapterProcessor
 import app.mangahappiness.infrastructure.storage.LocalDownloadFiles
+import app.mangahappiness.infrastructure.storage.LocalWorkFolderFiles
 import app.mangahappiness.infrastructure.storage.MemoryDownloadedChapterGuard
 import java.nio.file.Path
 
@@ -77,15 +82,43 @@ class DownloadModule(
                 transformer = ImageTransformer(images),
                 writer = ImageEncodingWriter(images, HeaderImageInspector()),
                 log = MdcWorkLog(),
+                folders = { job -> folders.recorded(job.libraryId, MangaIdentity(job.sourceId, job.mangaId)) },
             ),
         )
-    val processing =
+
+    /**
+     * Rewrites existing outputs (the image and container conversions, and the work name in their
+     * metadata); its startup recovery runs before the reconciliation and before requests are served.
+     */
+    val outputRewriter = registry.add(ChapterOutputRewriter(downloadDirectory, chapterGuard, stores.downloaded::downloaded))
+
+    /** The one folder of each work: where every output is saved, its renames and the chapters still outside it. */
+    val folders: WorkFolderService =
         registry.add(
-            ProcessingCoordinator(stores.queue, chapterProcessor, log = MdcWorkLog(), sourceLanguage = sources.service::language),
+            WorkFolderService(
+                stores.stored<WorkFolderStore>(),
+                stores.downloaded,
+                LocalWorkFolderFiles(downloadDirectory),
+                chapterGuard,
+                outputRewriter,
+                processing = { processing.busy() },
+                log = MdcWorkLog(),
+            ),
+        )
+    val processing: ProcessingCoordinator =
+        registry.add(
+            ProcessingCoordinator(
+                stores.queue,
+                chapterProcessor,
+                log = MdcWorkLog(),
+                sourceLanguage = sources.service::language,
+                folders = folders,
+            ),
         )
 
     /** The verified final outputs, shared by the web reader and the reading API (one validation cache). */
-    private val localOutputs = registry.add(LocalChapterOutputReader(downloadDirectory))
+    private val localOutputs =
+        registry.add(CurrentChapterOutputReader(LocalChapterOutputReader(downloadDirectory), folders::settle))
     val outputReader: ChapterOutputReader = localOutputs
 
     /** Whole downloaded chapters as CBZ files for delivery, read from the same verified outputs. */
@@ -95,12 +128,6 @@ class DownloadModule(
     val chapterVerification = ChapterVerificationService(stores.downloaded, outputReader)
     val chapterOutputs = registry.add(LocalChapterOutputStore(downloadDirectory))
     val storage = registry.add(StorageService(stores.covers, chapterOutputs, stores.downloaded, chapterGuard, stores.thumbnails))
-
-    /**
-     * Rewrites existing outputs (the image and container conversions); its startup
-     * recovery runs before the reconciliation and before requests are served.
-     */
-    val outputRewriter = registry.add(ChapterOutputRewriter(downloadDirectory, chapterGuard, stores.downloaded::downloaded))
 
     /** Chooses the downloaded chapter of chapters with more than one copy (migration and key conflicts). */
     val reconciliation =

@@ -79,6 +79,27 @@ interface DownloadedChapterStore {
     )
 
     /**
+     * Records that the output of [id] moved from [fromPath] to [toPath], the same output in another
+     * work folder. False, changing nothing, when it is gone or records another path.
+     */
+    fun moved(
+        id: String,
+        fromPath: String,
+        toPath: String,
+    ): Boolean
+
+    /**
+     * Records that the output of [id] at [relativePath], now of [bytes], carries the work name [series].
+     * False, changing nothing, when it is gone or records another path.
+     */
+    fun retitled(
+        id: String,
+        relativePath: String,
+        series: String,
+        bytes: Long,
+    ): Boolean
+
+    /**
      * Moves the downloaded chapter [id] to its output in the other container: one conditional update
      * of its path to [toPath], its format to [format] and its size to [bytes], applied only while it
      * still records [fromPath] in the other format. Returns whether it was moved; false (never an

@@ -4,24 +4,30 @@ import app.mangahappiness.application.FileFailure
 import app.mangahappiness.application.models.ArchiveImage
 import app.mangahappiness.application.models.ChapterVerification
 import app.mangahappiness.application.models.ChapterVerificationStatus
+import app.mangahappiness.application.models.CopyState
 import app.mangahappiness.application.models.OutputImage
 import app.mangahappiness.application.models.ReaderImageContent
 import app.mangahappiness.application.models.StoredChapterArchive
 import app.mangahappiness.application.ports.ChapterArchives
 import app.mangahappiness.application.stores.ChapterOutputReader
 import app.mangahappiness.domain.models.download.DownloadedChapter
+import app.mangahappiness.domain.services.OutputLayoutBusinessService
 import app.mangahappiness.infrastructure.json.JsonValues
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
+import java.io.EOFException
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.util.HexFormat
+import java.util.zip.ZipException
 import java.util.zip.ZipFile
 
 /**
@@ -38,7 +44,8 @@ class LocalChapterOutputReader(
     path: Path,
 ) : ChapterOutputReader,
     ChapterArchives {
-    private val archives by lazy { ChapterArchiveWriter(ChapterOutputFiles(path)) }
+    private val files by lazy { ChapterOutputFiles(path) }
+    private val archives by lazy { ChapterArchiveWriter(files) }
 
     private val root: Path
     private val library: Path
@@ -111,6 +118,33 @@ class LocalChapterOutputReader(
             )
         } catch (_: IOException) {
             ChapterVerification(ChapterVerificationStatus.UNREADABLE)
+        }
+    }
+
+    override fun inspect(chapter: DownloadedChapter): CopyState {
+        val place = OutputLayoutBusinessService.place(chapter.relativePath, chapter.id, chapter.cbz) ?: return CopyState.DAMAGED
+        return try {
+            // Without its library the volume is not there; that is not the same as a deleted chapter.
+            if (!Files.readAttributes(library, BasicFileAttributes::class.java, NOFOLLOW_LINKS).isDirectory) return CopyState.UNAVAILABLE
+            val output = library.resolve(place.folder).resolve(place.output)
+            if (!Files.exists(output, NOFOLLOW_LINKS)) {
+                return if (Files.notExists(output, NOFOLLOW_LINKS)) CopyState.MISSING else CopyState.UNAVAILABLE
+            }
+            files.validate(output, ExpectedOutput(chapter.id, ManifestIdentity.of(chapter), chapter.cbz))
+            CopyState.INTACT
+        } catch (_: FileFailure) {
+            CopyState.DAMAGED
+        } catch (_: ZipException) {
+            CopyState.DAMAGED
+        } catch (_: EOFException) {
+            CopyState.DAMAGED
+        } catch (_: NoSuchFileException) {
+            // The library itself, or a file the manifest declares.
+            if (Files.isDirectory(library, NOFOLLOW_LINKS)) CopyState.DAMAGED else CopyState.UNAVAILABLE
+        } catch (_: SerializationException) {
+            CopyState.DAMAGED
+        } catch (_: IOException) {
+            CopyState.UNAVAILABLE
         }
     }
 
@@ -188,21 +222,14 @@ class LocalChapterOutputReader(
     /** The recorded output when it is a place of the processor's layout for this id and nothing on the way is a link. */
     private fun output(chapter: DownloadedChapter): Path? {
         if (!chapter.id.matches(DOWNLOAD_ID)) return null
-        val parts = chapter.relativePath.split('/')
-        if (parts.size != 3 || parts[0] != "library") return null
-        val (_, work, name) = parts
-        if (!work.startsWith("manga-") || work == "manga-" || work == "." || work == ".." || work.contains('\\') ||
-            !name.startsWith("chapter-") || name.contains('\\') ||
-            !name.endsWith(if (chapter.cbz) "-${chapter.id}.cbz" else "-${chapter.id}")
-        ) {
-            return null
-        }
-        val output = library.resolve(work).resolve(name).normalize()
+        val place = OutputLayoutBusinessService.place(chapter.relativePath, chapter.id, chapter.cbz) ?: return null
+        val output = library.resolve(place.folder).resolve(place.output).normalize()
         if (output.parent?.parent != library) return null
         val cbz = chapter.cbz
-        if (linked(library) || linked(output.parent)) return null
         val attributes =
             try {
+                // The folder may be renamed between any two of these looks at it.
+                if (linked(library) || linked(output.parent)) return null
                 Files.readAttributes(output, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
             } catch (_: IOException) {
                 return null

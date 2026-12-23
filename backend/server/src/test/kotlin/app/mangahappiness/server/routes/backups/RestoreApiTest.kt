@@ -193,7 +193,7 @@ class RestoreApiTest {
                 assertEquals(200, opened.statusCode(), opened.body())
                 val session = TestJson.readTree(opened.body()).path("session")
                 assertEquals("ANALYSIS", session.path("step").asString())
-                assertEquals("17", session.path("header").path("schemaVersion").asString())
+                assertEquals("18", session.path("header").path("schemaVersion").asString())
                 assertEquals(1L, session.path("counts").path("users").asLong())
                 assertEquals(204, app.call("/restore", admin, "DELETE").statusCode())
                 assertFalse(

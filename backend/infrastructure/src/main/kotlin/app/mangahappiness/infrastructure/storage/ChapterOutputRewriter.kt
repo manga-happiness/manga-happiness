@@ -146,6 +146,16 @@ class ChapterOutputRewriter internal constructor(
             rewrite(chapter, ExpectedOutput(chapter.id, ManifestIdentity.of(chapter), chapter.cbz), null, transformation, cancelled)
         }
 
+    override fun retitle(
+        chapter: DownloadedChapter,
+        series: String,
+        cancelled: () -> Boolean,
+    ): OutputRewriteResult =
+        exclusively(chapter.id) {
+            val expected = ExpectedOutput(chapter.id, ManifestIdentity.of(chapter), chapter.cbz)
+            rewrite(chapter, expected, null, KEEP_IMAGES, cancelled) { ComicInfoWriter.withSeries(it, series) }
+        }
+
     override fun convertContainer(
         chapter: DownloadedChapter,
         target: OutputFormat,
@@ -225,13 +235,18 @@ class ChapterOutputRewriter internal constructor(
         }
     }
 
-    /** The rewrite itself; the caller runs it [exclusively]. */
+    /**
+     * The rewrite itself; the caller runs it [exclusively]. With [comicInfo], the output's
+     * `ComicInfo.xml` becomes what it answers and the manifest declares it; an output without one, or
+     * one [comicInfo] leaves as it is (null), is not rewritten.
+     */
     private fun rewrite(
         chapter: DownloadedChapter,
         expected: ExpectedOutput,
-        edit: ((JsonObject) -> JsonObject)?,
+        manifestEdit: ((JsonObject) -> JsonObject)?,
         transformation: OutputEntryTransformation?,
         cancelled: () -> Boolean,
+        comicInfo: ((ByteArray) -> ByteArray?)? = null,
     ): OutputRewriteResult {
         val destination = files.output(chapter.relativePath, chapter.id, chapter.cbz)
         val work = work(chapter.id)
@@ -241,6 +256,9 @@ class ChapterOutputRewriter internal constructor(
         // 1. The current output agrees with its own manifest; these manifest bytes are what the swap later expects.
         val original = files.validate(destination, expected)
         val previousBytes = files.size(destination)
+        val unchanged = OutputRewriteResult(false, 0, previousBytes, previousBytes)
+        val metadata = comicInfo?.let { change -> comicInfo(destination, chapter.cbz, original)?.let(change) ?: return unchanged }
+        val edit = metadata?.let { bytes -> { manifest: JsonObject -> withMetadata(manifest, bytes) } } ?: manifestEdit
         if (transformation == null && edit == null) return OutputRewriteResult(false, 0, previousBytes, previousBytes)
         val state = SwapState()
         Files.createDirectories(work)
@@ -266,9 +284,9 @@ class ChapterOutputRewriter internal constructor(
                     // 2-3. The new output and its manifest, in the work folder.
                     val built =
                         if (chapter.cbz) {
-                            buildArchive(destination, work, original, edit, transformation, cancelled)
+                            buildArchive(destination, work, original, edit, transformation, metadata, cancelled)
                         } else {
-                            buildFolder(destination, work, original, edit, checkNotNull(transformation), cancelled)
+                            buildFolder(destination, work, original, edit, checkNotNull(transformation), metadata, cancelled)
                         }
                     // 4. The new output passes the validation of promotion before it may take the original's place.
                     built.takeUnless { it.replaced == 0 && edit == null }?.also { files.validate(it.path, expected) }
@@ -821,6 +839,7 @@ class ChapterOutputRewriter internal constructor(
         original: ValidatedOutput,
         edit: ((JsonObject) -> JsonObject)?,
         transformation: OutputEntryTransformation?,
+        comicInfo: ByteArray?,
         cancelled: () -> Boolean,
     ): Built {
         val target = work.resolve(NEW_ARCHIVE)
@@ -830,7 +849,7 @@ class ChapterOutputRewriter internal constructor(
         val items = items(original.manifest)
         val written = ArrayList<JsonElement>(items.size)
         var replaced = 0
-        val metadata = ComicInfoEntry.declared(original.manifest)
+        val metadata = comicInfo?.let(ComicInfoEntry::of) ?: ComicInfoEntry.declared(original.manifest)
         ZipFile(destination.toFile()).use { source ->
             archives.write(target, metadata, cancelled) {
                 for ((index, file) in original.files.withIndex()) {
@@ -851,7 +870,9 @@ class ChapterOutputRewriter internal constructor(
                     Files.delete(input)
                     OwnedDownloadTree(root).delete(scratch)
                 }
-                if (metadata != null) {
+                if (comicInfo != null) {
+                    write(ComicInfoWriter.NAME, comicInfo)
+                } else if (metadata != null) {
                     val stored = source.getEntry(ComicInfoWriter.NAME) ?: throw FileFailure("INVALID_OUTPUT_FILE")
                     copy(ComicInfoWriter.NAME) { source.getInputStream(stored) }
                 }
@@ -868,6 +889,7 @@ class ChapterOutputRewriter internal constructor(
         original: ValidatedOutput,
         edit: ((JsonObject) -> JsonObject)?,
         transformation: OutputEntryTransformation,
+        comicInfo: ByteArray?,
         cancelled: () -> Boolean,
     ): Built {
         val fresh = work.resolve(NEW_FOLDER).also { Files.createDirectory(it) }
@@ -894,7 +916,10 @@ class ChapterOutputRewriter internal constructor(
             written += decided.item
             OwnedDownloadTree(root).delete(scratch)
         }
-        if (ComicInfoEntry.declared(original.manifest) != null) {
+        if (comicInfo != null) {
+            write(fresh.resolve(ComicInfoWriter.NAME), comicInfo)
+            archiveEntry(ComicInfoWriter.NAME)
+        } else if (ComicInfoEntry.declared(original.manifest) != null) {
             copyEntry(fromFolder(destination, ComicInfoWriter.NAME), fresh.resolve(ComicInfoWriter.NAME), cancelled, durable = true)
             archiveEntry(ComicInfoWriter.NAME)
         }
@@ -1054,6 +1079,38 @@ class ChapterOutputRewriter internal constructor(
         return bytes
     }
 
+    /** The `ComicInfo.xml` the validated [original] output at [destination] declares, or null when it declares none. */
+    private fun comicInfo(
+        destination: Path,
+        cbz: Boolean,
+        original: ValidatedOutput,
+    ): ByteArray? {
+        val declared = ComicInfoEntry.declared(original.manifest) ?: return null
+        val limit = declared.bytes.toInt()
+        if (!cbz) return fromFolder(destination, ComicInfoWriter.NAME).use { it.readNBytes(limit) }
+        return ZipFile(destination.toFile()).use { zip ->
+            val entry = zip.getEntry(ComicInfoWriter.NAME) ?: throw FileFailure("INVALID_OUTPUT_FILE")
+            zip.getInputStream(entry).use { it.readNBytes(limit) }
+        }
+    }
+
+    /** [manifest] declaring [comicInfo] as its metadata file. */
+    private fun withMetadata(
+        manifest: JsonObject,
+        comicInfo: ByteArray,
+    ): JsonObject =
+        JsonObject(
+            manifest.mapValues { (key, value) ->
+                if (key ==
+                    METADATA
+                ) {
+                    ComicInfoEntry.of(comicInfo).manifestField()
+                } else {
+                    value
+                }
+            },
+        )
+
     private fun items(manifest: JsonObject): JsonArray = manifest[FILES] as? JsonArray ?: throw FileFailure("INVALID_OUTPUT_MANIFEST")
 
     /**
@@ -1099,9 +1156,9 @@ class ChapterOutputRewriter internal constructor(
 
     private fun work(id: String): Path = files.owned("${ChapterOutputFiles.PROCESSING}/$WORK_PREFIX$id")
 
-    private companion object {
+    internal companion object {
         /** The work folders of the rewrites running in this process, whatever rewriter instance runs them. */
-        val active: MutableSet<Path> = ConcurrentHashMap.newKeySet()
+        private val active: MutableSet<Path> = ConcurrentHashMap.newKeySet()
 
         const val WORK_PREFIX = "rewrite-"
         const val MARKER = "swap.json"
@@ -1112,10 +1169,14 @@ class ChapterOutputRewriter internal constructor(
         const val INPUT = "input"
         const val SCRATCH = "scratch"
         const val FILES = "files"
+        const val METADATA = "metadata"
+
+        /** Copies every image as it is, for a rewrite that changes only the metadata. */
+        private val KEEP_IMAGES = OutputEntryTransformation { _, _, _, _ -> OutputRewriteDecision.Keep }
         const val UNRESOLVED = "UNRESOLVED_REWRITE"
         const val MARKER_LIMIT = 64 * 1024
 
         /** The outcomes of a swap settlement that outweigh a container settlement in the same work folder. */
-        val SIGNIFICANT = setOf(Outcome.COMPLETED, Outcome.UNDONE, Outcome.KEPT)
+        private val SIGNIFICANT = setOf(Outcome.COMPLETED, Outcome.UNDONE, Outcome.KEPT)
     }
 }

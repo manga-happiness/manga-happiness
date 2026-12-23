@@ -146,7 +146,7 @@ class ChapterOutputRewriteConcurrencyTest {
             val newer = DownloadedOutputs(fixture.downloads).write("newer-$cbz", cbz)
             val registration =
                 fixture.repository.register(DownloadedOutputs.chapter("newer-$cbz", newer, chapterId = chapter.chapterId, createdAt = 2))
-            assertEquals(chapter.id, registration.replaced?.id)
+            assertEquals(chapter.id, registration.replaced.single().id)
             val newerBytes = Files.readAllBytes(fixture.downloads.resolve(newer).let { if (cbz) it else it.resolve("manifest.json") })
             if (!cbz) {
                 // The replaced output is deleted at once: no rewrite holds the guard while it transforms.

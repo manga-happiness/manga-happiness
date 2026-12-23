@@ -14,8 +14,9 @@ for external CBZ, ZIP or image folders: it validates them by real header and cop
 them into new platform outputs registered as downloaded chapters of origin
 `IMPORTED`, never as jobs, and only those outputs are ever read; output manifests
 carry the downloaded chapter id and the chapter identity. A downloaded chapter is the
-only record linking a chapter to its files (at most one per chapter key of a work, or
-per source identity without a key); download jobs are only queue and history and can
+only record linking a chapter to its files (at most one per canonical chapter number of a
+work, whatever the source or version; per chapter key, or source identity without a key, for a
+chapter without a number); download jobs are only queue and history and can
 be deleted without touching files, reading, progress, the reading API or webhooks.
 Readers may open and read works registered in the server library, including online
 reading when a chapter has no valid local download. Source discovery, access to
@@ -552,6 +553,22 @@ Files and outputs:
   and a chapter whose output no longer matches it is listed with no pages to read. A failed
   check is reported with the mismatching pages and offers to download the chapter again; it
   never hides or deletes the chapter.
+- Each work has one folder under `library/`, `<work name> [<library id>]`, recorded in
+  `work_folders` and never recomputed from the source or the title of a download; a work outside
+  the library has a provisional one that becomes the work's when it enters the library. Every
+  output is saved through a `WorkFolderPlaces` placement, held until its downloaded chapter is
+  registered. The folder is renamed only when a person changes the work's name (never by a source
+  refresh), whole, by one rename and one transaction, and never while an output is being placed;
+  a rename that fails is tried again and never makes a second folder. `WorkFolderService` moves
+  chapters outside their work's folder (the previous `manga-…` layout, a work that entered the
+  library, a restore) without copying or overwriting anything, and removes only empty folders. The
+  `Series` of every `ComicInfo.xml` in a folder is the folder's work name. The table describes this
+  server's disk: it stays out of backups and a restore keeps it. `OutputLayoutBusinessService` is
+  the only definition of the layout.
+- A new download or import of a number replaces the previous one. Copies that already share a
+  number wait in `download_candidates` until `DownloadCandidateReconciliationService` compares their
+  files: the most recent intact copy stays (the most recent one when none is intact), the others are
+  deleted and logged, and nothing is decided while the storage cannot be read.
 - Delete outputs only of downloaded chapters, at their relative path under
   `library/`, without links and when the manifest names the downloaded chapter
   (`downloadId`); delete the file before the record,
@@ -582,7 +599,8 @@ Files and outputs:
   adapter (outputs it assigns by hand are promoted by `ChapterOutputAdoption`), and
   never creates or rewrites jobs. The manifest `chapter` holds no paths, URLs or
   credentials, and manifest `version: 1` stays additive, names its downloaded chapter
-  only in `downloadId` (never the job) and must match its downloaded chapter.
+  only in `downloadId` (never the job) and must match its downloaded chapter in that id and in the
+  source, work and chapter ids; the number and the key it records are those of when it was made.
 - A chapter import is a private draft of its owner (several at once) until it is confirmed; then
   it waits in one server queue that every curator and administrator sees and controls (move, pause,
   resume, cancel), applied one import at a time in queue order by a single dispatcher, with the
@@ -644,9 +662,11 @@ Library, chapters and reading:
   source work, and merges them again.
 - `chapter_key` is a random UUID, never derived from the source ID, URL or number. A
   job's key is fixed at admission and its downloaded chapter inherits it; a
-  downloaded chapter keeps the effective key (the one the work's list gives it, filled
-  in when the list gains the chapter). The runner never receives keys, read state
-  belongs to the key and position to the version, and variants never share a key.
+  downloaded chapter keeps the effective key and number (the ones the work's list gives
+  it, by key, by identity or else by number, updated with every write of the list). A
+  migration gives the chapters of the new source the keys of the same numbers, so
+  downloads, read state and public ids follow them. The runner never receives keys, read
+  state belongs to the key and position to the version, and variants never share a key.
 - Readers identify chapters by source, work and chapter IDs; job IDs never reach
   them. Online reading keeps page references in a user-owned in-memory record behind
   an unguessable `readingId`, uses the `interactive` wait, caches nothing and

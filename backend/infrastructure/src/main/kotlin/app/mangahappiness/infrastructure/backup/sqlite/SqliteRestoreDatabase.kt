@@ -412,6 +412,7 @@ internal class SqliteRestoreDatabase(
                 "server_library_covers",
                 "server_library_chapter_thumbnails",
                 "output_removals",
+                "work_folders",
             )
         SqliteBackupDatabase.clear(
             connection,
@@ -747,10 +748,14 @@ internal class SqliteRestoreDatabase(
         plan: Finalisation,
         candidates: Map<String, Record>,
     ): List<String> {
-        val keys =
-            SqliteBackupDatabase
-                .rows(connection, "server_library_chapters", listOf("library_id", "chapter_id", "chapter_key"))
-                .associate { (it[0] to it[1]) to it[2] }
+        val listed =
+            SqliteBackupDatabase.rows(
+                connection,
+                "server_library_chapters",
+                listOf("library_id", "chapter_id", "chapter_key", "number_canonical"),
+            )
+        val keys = listed.associate { (it[0] to it[1]) to it[2] }
+        val numbers = listed.associate { (it[0] to it[1]) to it[3] }
         val records =
             SqliteBackupDatabase
                 .rows(
@@ -759,10 +764,15 @@ internal class SqliteRestoreDatabase(
                     listOf("download_id", "created_at", "origin", "chapter_number", "manga_title", "chapter_name", "bytes"),
                 ).associate { it[0]!! to Record(it[1]!!.toLong(), it[2]!!, it[3], it[4]!!, it[5]!!, it[6]!!.toLong()) } + candidates
         val keyOf = { output: KeptOutput -> keys[output.libraryId to output.chapterId] }
+        val numberOf = { output: KeptOutput ->
+            numbers[output.libraryId to output.chapterId] ?: records[output.downloadId]?.chapterNumber ?: output.chapterNumber
+        }
+        // A work keeps one download per number, whichever version or source each is of.
         val winners =
             plan.kept
                 .groupBy { output ->
-                    keyOf(output)?.let { listOf("key", output.libraryId, it) }
+                    numberOf(output)?.let { listOf("number", output.libraryId, it) }
+                        ?: keyOf(output)?.let { listOf("key", output.libraryId, it) }
                         ?: listOf("identity", output.sourceId, output.mangaId, output.chapterId)
                 }.values
                 .map { outputs ->
@@ -793,7 +803,7 @@ internal class SqliteRestoreDatabase(
                     insert.setString(4, output.sourceId)
                     insert.setString(5, output.mangaId)
                     insert.setString(6, output.chapterId)
-                    insert.setString(7, record?.chapterNumber ?: output.chapterNumber)
+                    insert.setString(7, numberOf(output))
                     insert.setString(8, record?.mangaTitle ?: output.mangaTitle)
                     insert.setString(9, record?.chapterName ?: output.chapterName)
                     insert.setString(10, output.relativePath)

@@ -45,8 +45,8 @@ class DownloadedChapterStoreTest {
 
     private fun chapter(
         id: String,
-        number: String,
-    ) = Chapter(reference(id), "manga", "Chapter $number", number)
+        number: String?,
+    ) = Chapter(reference(id), "manga", "Chapter ${number ?: id}", number)
 
     private fun relative(id: String) = "library/manga-work-12345678/chapter-c-$id"
 
@@ -94,7 +94,7 @@ class DownloadedChapterStoreTest {
     fun `registering replaces the downloaded chapter of the same chapter and records its output for removal`() {
         repository.register(downloaded("first", "c1", 1))
         val registration = repository.register(downloaded("second", "c1", 2))
-        assertEquals("first", registration.replaced?.id)
+        assertEquals("first", registration.replaced.single().id)
         assertEquals(listOf("second"), repository.all().map { it.id })
         assertEquals(listOf(relative("first") to "first"), removals.removals().map { it.relativePath to it.downloadId })
         // Registering the same id again updates it in place.
@@ -116,7 +116,7 @@ class DownloadedChapterStoreTest {
         assertNull(repository.downloaded("late")?.chapterKey)
         // A repost of c1 downloaded by its new id before the list knew it, next to the download of c1.
         repository.register(downloaded("old", "c1", 1))
-        repository.register(downloaded("repost", "c1-new", 9))
+        repository.register(downloaded("repost", "c1-new", 9).copy(chapterNumber = null))
         assertNull(repository.downloaded("repost")?.chapterKey)
 
         // The check lists c2 and turns c1 into c1-new (same number): both get keys in the same transaction.
@@ -125,11 +125,11 @@ class DownloadedChapterStoreTest {
         assertTrue(library.refreshSnapshot(stored.identity, stored.membershipRevision, changed, DiscoveryOrigin.MANUAL, null).published)
         val listed = checkNotNull(library.entryById(entry.libraryId))
         assertEquals(listed.chapter("c2")?.key, repository.downloaded("late")?.chapterKey)
-        // The repost's key already belongs to the download of c1: it waits for the reconciliation.
+        // Both downloads are now of one number: the most recent is read, the other waits for the reconciliation.
         assertEquals(listed.chapter("c1")?.key, listed.chapter("c1-new")?.key)
-        assertNull(repository.downloaded("repost"))
+        assertNull(repository.downloaded("old"))
         assertTrue(candidates.hasCandidates())
-        assertNotNull(repository.downloaded("old"))
+        assertEquals("1", repository.downloaded("repost")?.chapterNumber)
 
         val outputs = DownloadedOutputs(directory.resolve("downloads"))
         outputs.write("old", relative = relative("old"))
@@ -140,6 +140,69 @@ class DownloadedChapterStoreTest {
         assertNull(repository.downloaded("old"))
         assertEquals(listOf("old"), removals.removals().map { it.downloadId })
         assertFalse(candidates.hasCandidates())
+    }
+
+    @Test
+    fun `a number has one download, whichever variant it is of`() {
+        library.add(
+            CatalogSnapshot(MangaDetails(manga, listOf(chapter("c5v2", "5"), chapter("c5", "5"), chapter("c4", "4")), "fixture-a"), 1),
+        )
+        repository.register(downloaded("other", "c4", 1))
+        repository.register(downloaded("first", "c5", 1))
+        assertEquals(listOf("first"), repository.register(downloaded("second", "c5v2", 2)).replaced.map { it.id })
+        assertEquals(listOf("second"), repository.register(downloaded("third", "c5", 3)).replaced.map { it.id })
+        assertEquals(setOf("other", "third"), repository.all().mapTo(mutableSetOf()) { it.id })
+        assertEquals(setOf("first", "second"), removals.removals().mapTo(mutableSetOf()) { it.downloadId })
+        // Past the store, the database refuses a second one.
+        val third = checkNotNull(repository.downloaded("third"))
+        assertThrows<Exception> {
+            fixture.write {
+                DownloadedChaptersTable.insert {
+                    DownloadedChapterRecords.write(it, third.copy(id = "fourth", relativePath = relative("fourth"), chapterKey = null))
+                }
+            }
+        }
+        // Outside the library the number belongs to the source work.
+        val outside = downloaded("o1", "x", 1).copy(mangaId = "outside", chapterNumber = "7")
+        repository.register(outside)
+        val replaced = repository.register(outside.copy(id = "o2", chapterId = "y", relativePath = relative("o2"))).replaced
+        assertEquals(listOf("o1"), replaced.map { it.id })
+    }
+
+    @Test
+    fun `chapters without a number never replace each other`() {
+        library.add(CatalogSnapshot(MangaDetails(manga, listOf(chapter("extra", null), chapter("prologue", null)), "fixture-a"), 1))
+        repository.register(downloaded("a", "extra").copy(chapterNumber = null))
+        repository.register(downloaded("b", "prologue").copy(chapterNumber = null))
+        assertEquals(setOf("a", "b"), repository.all().mapTo(mutableSetOf()) { it.id })
+    }
+
+    @Test
+    fun `a list that exchanges two numbers moves both downloads, and one that joins them keeps the newest`() {
+        val entry = library.add(CatalogSnapshot(MangaDetails(manga, listOf(chapter("b", "2"), chapter("a", "1")), "fixture-a"), 1))
+        repository.register(downloaded("of-a", "a", 1))
+        repository.register(downloaded("of-b", "b", 2))
+
+        fun refresh(vararg chapters: Chapter) {
+            val stored = checkNotNull(library.entryById(entry.libraryId))
+            val snapshot = CatalogSnapshot(MangaDetails(manga, chapters.toList(), "fixture-a"), stored.snapshot.obtainedAt + 1)
+            assertTrue(
+                library.refreshSnapshot(stored.identity, stored.membershipRevision, snapshot, DiscoveryOrigin.MANUAL, null).published,
+            )
+        }
+        refresh(chapter("b", "1"), chapter("a", "2"))
+        assertEquals("2" to "1", repository.downloaded("of-a")?.chapterNumber to repository.downloaded("of-b")?.chapterNumber)
+        refresh(chapter("b", "2"), chapter("a", "2"))
+        assertEquals(listOf("of-b"), repository.all().map { it.id })
+        assertEquals(
+            listOf("of-a"),
+            candidates
+                .groups()
+                .single()
+                .candidates
+                .map { it.chapter.id }
+                .minus("of-b"),
+        )
     }
 
     @Test

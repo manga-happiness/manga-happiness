@@ -58,6 +58,7 @@ class RestoreModule(
                         }.apply { isDaemon = false }.start()
                     }
                 },
+                folderName = downloads.folders::nameFor,
             ),
         )
 

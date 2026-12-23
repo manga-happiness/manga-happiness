@@ -3,6 +3,7 @@ package app.mangahappiness.infrastructure.storage
 import app.mangahappiness.application.FileFailure
 import app.mangahappiness.application.models.ChapterMetadata
 import java.io.ByteArrayOutputStream
+import java.io.StringWriter
 import java.util.Locale
 import javax.xml.XMLConstants
 import javax.xml.stream.XMLOutputFactory
@@ -11,6 +12,7 @@ import javax.xml.stream.XMLStreamWriter
 internal object ComicInfoWriter {
     const val NAME = "ComicInfo.xml"
     const val MAX_BYTES = 1024 * 1024
+    private val SERIES = Regex("<Series>[^<]*</Series>")
 
     fun write(
         metadata: ChapterMetadata,
@@ -50,6 +52,34 @@ internal object ComicInfoWriter {
             }
         }
         return best
+    }
+
+    /**
+     * [comicInfo], written by [write], with the work name [series] and every other byte as it was; null
+     * when it already has that name or has no `Series` to change.
+     */
+    fun withSeries(
+        comicInfo: ByteArray,
+        series: String,
+    ): ByteArray? {
+        val name = clean(series) ?: return null
+        val text = comicInfo.toString(Charsets.UTF_8)
+        // The element comes before any free text, and `<` is escaped inside `Title`, so the first match is the element.
+        val current = SERIES.find(text) ?: return null
+        val changed = text.replaceRange(current.range, seriesElement(name))
+        if (changed == text) return null
+        return changed.toByteArray(Charsets.UTF_8).also { if (it.size > MAX_BYTES) throw FileFailure("OUTPUT_METADATA_LIMIT") }
+    }
+
+    private fun seriesElement(name: String): String {
+        val output = StringWriter()
+        val xml = XMLOutputFactory.newDefaultFactory().createXMLStreamWriter(output)
+        try {
+            xml.element("Series", name)
+        } finally {
+            xml.close()
+        }
+        return output.toString()
     }
 
     private fun render(

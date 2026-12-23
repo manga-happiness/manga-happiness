@@ -310,15 +310,6 @@ class ReadingProgressService(
         }
     }
 
-    /** After a library migration: read marks follow only chapters whose equivalence is certain. */
-    fun carryOver(
-        previous: List<Chapter>,
-        next: List<Chapter>,
-    ): Int {
-        val equivalents = ReadingProgressBusinessService.equivalents(previous, next)
-        return if (equivalents.isEmpty()) 0 else store.carryRead(equivalents)
-    }
-
     /**
      * The listed chapters of a work, or none when the work is not known. A library work lists its
      * durable chapters without the superseded ones; any other work its cached catalog details.

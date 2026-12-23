@@ -88,6 +88,7 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.WebhookEventsTab
 import app.mangahappiness.infrastructure.storage.exposed.tables.WebhookHeadersTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.WebhooksTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.WorkClassificationSettingsTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.WorkFoldersTable
 import org.jetbrains.exposed.v1.core.Table
 
 /** Every table of the business schema, in the order of the migrations. */
@@ -182,5 +183,6 @@ internal object BusinessTables {
             RealTimeConversionSettingsTable,
             OpdsSettingsTable,
             LibraryUpdateErrorsTable,
+            WorkFoldersTable,
         )
 }

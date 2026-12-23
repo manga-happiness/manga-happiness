@@ -102,7 +102,7 @@ class ChapterContainerConcurrencyTest {
             val newer = DownloadedOutputs(fixture.downloads).write("newer-$cbz", cbz)
             val registration =
                 fixture.repository.register(DownloadedOutputs.chapter("newer-$cbz", newer, chapterId = chapter.chapterId, createdAt = 2))
-            assertEquals(chapter.id, registration.replaced?.id)
+            assertEquals(chapter.id, registration.replaced.single().id)
             // A replaced folder is deleted at once; a CBZ being read stays until its removal runs after the conversion.
             if (!cbz) assertEquals(1, removals.run())
             release.countDown()

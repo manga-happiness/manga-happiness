@@ -4,6 +4,7 @@ import app.mangahappiness.application.ReaderFailure
 import app.mangahappiness.application.SourceFailure
 import app.mangahappiness.application.SourceRuntime
 import app.mangahappiness.application.models.ChapterVerification
+import app.mangahappiness.application.models.CopyState
 import app.mangahappiness.application.models.OutputImage
 import app.mangahappiness.application.models.ReaderImageContent
 import app.mangahappiness.application.models.ReaderOrigin
@@ -220,6 +221,8 @@ class ReaderServiceTest {
         }
 
         override fun verify(chapter: DownloadedChapter): ChapterVerification = error("not checked")
+
+        override fun inspect(chapter: DownloadedChapter): CopyState = error("not checked")
     }
 
     /** The saved real-time conversion rules, read by [conversion] until it is invalidated. */
@@ -837,8 +840,9 @@ class ReaderServiceTest {
         assertEquals("c224v2", first.next?.chapterId)
         val latest = context.reader.open("ana", "toon", "42", "c224v2", UserRole.CURATOR)
         assertEquals(listOf("c223", "c225"), listOf(latest.previous?.chapterId, latest.next?.chapterId))
-        // The other variant, opened from under the row, keeps the same place.
+        // The other variant, whose files this one replaced, reads them while the source cannot give its own.
         val other = context.reader.open("ana", "toon", "42", "c224", UserRole.CURATOR)
+        assertEquals(ReaderOrigin.DOWNLOADED to latest.readingId, other.origin to other.readingId)
         assertEquals(listOf("c223", "c225"), listOf(other.previous?.chapterId, other.next?.chapterId))
         assertTrue(context.runtime.begun.isEmpty())
     }

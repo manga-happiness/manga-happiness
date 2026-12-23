@@ -198,7 +198,6 @@ class ReadingProgressServiceTest {
         service.markPreviousRead(user, id("c3"))
         service.mark(user, id("c3"), true)
         context.store.markRead(user, listOf(id("tracked")))
-        service.carryOver(listOf(chapter("c3", "3")), listOf(chapter("new3", "3", source = "other")))
         assertEquals(read, history.entry(user, work))
 
         library.remove(user, work)
@@ -429,27 +428,43 @@ class ReadingProgressServiceTest {
     }
 
     @Test
-    fun `migration carries read marks only to certain equivalents and keeps the old history`() {
+    fun `a migration keeps read marks on the chapters of the same number and never a position`() {
         val context = Context()
         context.database.installFixtureSource("flix")
+        // Read before the work was in the library: the progress has no chapter key yet.
         context.service.complete(context.ana, id("c1"), 0)
+        val entry = context.library.add(snapshot())
         context.service.savePosition(context.ana, id("c2"), page3, 0)
         context.service.complete(context.bia, id("c2"), 0)
 
-        val previous = snapshot().details.chapters
-        val target = listOf(chapter("f2", "2", "flix", "7"), chapter("f1", "1", "flix", "7"))
-        assertEquals(2, context.service.carryOver(previous, target))
-        assertEquals(ReadingState.READ, context.service.chapter(context.ana, id("f1", "flix", "7"))?.state)
-        // A partial position never moves between editions.
-        assertNull(context.service.chapter(context.ana, id("f2", "flix", "7")))
-        assertEquals(ReadingState.READ, context.service.chapter(context.bia, id("f2", "flix", "7"))?.state)
-        assertEquals(page3, context.service.chapter(context.ana, id("c2"))?.position)
+        val target =
+            listOf(
+                Chapter(SourceReference("flix", "extra", """{"id":"extra"}"""), "7", "Extra", null),
+                chapter("f2v2", "2", "flix", "7"),
+                chapter("f2", "2", "flix", "7"),
+                chapter("f1", "1", "flix", "7"),
+            )
+        val manga = Manga(SourceReference("flix", "7", """{"id":"7"}"""), "Work")
+        context.library.migrate(
+            entry.libraryId,
+            entry.bindingRevision,
+            CatalogSnapshot(MangaDetails(manga, target, "fixture-a"), 200),
+            "fixture-a",
+        )
 
-        // Repeated or unnumbered targets confirm nothing.
-        val ambiguous = listOf(chapter("g2", "1", "flix", "8"), chapter("g1", "1", "flix", "8"), chapter("g0", "Extra", "flix", "8"))
-        assertEquals(0, context.service.carryOver(previous, ambiguous))
-        val unnumbered = Chapter(SourceReference("flix", "h1", """{"id":"h1"}"""), "9", "Prólogo", null)
-        assertEquals(0, context.service.carryOver(previous, listOf(unnumbered)))
+        fun state(
+            user: String,
+            chapterId: String,
+        ) = context.service.chapter(user, id(chapterId, "flix", "7"))?.state
+        assertEquals(ReadingState.READ, state(context.ana, "f1"))
+        assertEquals(ReadingState.READ, state(context.bia, "f2v2"))
+        // A partial position belongs to the version it was saved on; a chapter without a number to nobody.
+        assertNull(state(context.ana, "f2v2"))
+        assertNull(state(context.ana, "extra"))
+        assertEquals(page3, context.service.chapter(context.ana, id("c2"))?.position)
+        // Every listing of the work shows it, whichever variant of the number is shown.
+        val chapters = context.service.work(context.bia, "flix", "7").chapters
+        assertEquals(ReadingState.READ, chapters.single { it.chapter.chapterId.startsWith("f2") }.state)
     }
 
     @Test

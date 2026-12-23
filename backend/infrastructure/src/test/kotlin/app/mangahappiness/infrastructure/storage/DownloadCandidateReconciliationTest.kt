@@ -1,6 +1,7 @@
 package app.mangahappiness.infrastructure.storage
 
 import app.mangahappiness.application.models.ChapterVerification
+import app.mangahappiness.application.models.CopyState
 import app.mangahappiness.application.models.OutputImage
 import app.mangahappiness.application.models.ReaderImageContent
 import app.mangahappiness.application.services.DownloadCandidateReconciliationService
@@ -77,7 +78,7 @@ class DownloadCandidateReconciliationTest {
     }
 
     @Test
-    fun `a broken newest copy keeps the older valid one with its id and date and removes nothing`() {
+    fun `a broken newest copy gives way to the newest intact one, with its id and date`() {
         outputs.write("old", relative = relative("old"))
         outputs.write("new", relative = relative("new"), broken = true)
         candidate("old", "/srv/downloads/${relative("old")}", 10)
@@ -85,18 +86,58 @@ class DownloadCandidateReconciliationTest {
         reconciliation().run()
         val kept = store.all().single()
         assertEquals("old" to 10L, kept.id to kept.createdAt)
-        assertEquals(emptyList<Any>(), removals.removals())
-        assertTrue(outputs.exists(relative("new")))
+        assertEquals(listOf(relative("new")), removals.removals().map { it.relativePath })
     }
 
     @Test
-    fun `without a valid copy the newest is registered and nothing is removed`() {
+    fun `without an intact copy the newest stays and the others are removed`() {
         outputs.write("old", relative = relative("old"), broken = true)
+        outputs.write("new", relative = relative("new"), broken = true)
         candidate("old", "/srv/downloads/${relative("old")}", 10)
         candidate("new", "/srv/downloads/${relative("new")}", 20)
         reconciliation().run()
         assertEquals(listOf("new"), store.all().map { it.id })
+        assertEquals(listOf("old"), removals.removals().map { it.downloadId })
+    }
+
+    @Test
+    fun `nothing is decided while the storage is away or cannot be read`() {
+        candidate("old", "/srv/downloads/${relative("old")}", 10)
+        candidate("new", "/srv/downloads/${relative("new")}", 20)
+        var clock = 1_000L
+        val real = LocalChapterOutputReader(root)
+        var failing = false
+        val reader =
+            object : ChapterOutputReader by real {
+                override fun inspect(chapter: DownloadedChapter) = if (failing) CopyState.UNAVAILABLE else real.inspect(chapter)
+            }
+        val service = DownloadCandidateReconciliationService(candidates, reader, now = { clock })
+        // The most recent copy is readable from the start, before any choice.
+        assertEquals(1, service.register())
+        assertEquals(listOf("new"), store.all().map { it.id })
+        assertEquals(0, service.register())
+        // The volume is not mounted: there is no library at all.
+        assertEquals(0, service.run())
+        // Mounted, with neither copy in it.
+        java.nio.file.Files
+            .createDirectories(root.resolve("library"))
+        clock += 60_000
+        assertEquals(0, service.run())
+        outputs.write("old", relative = relative("old"))
+        outputs.write("new", relative = relative("new"), broken = true)
+        failing = true
+        clock += 60_000
+        assertEquals(0, service.run())
+        assertTrue(candidates.hasCandidates())
         assertEquals(emptyList<Any>(), removals.removals())
+        failing = false
+        // Tried again only after a while.
+        assertEquals(0, service.run())
+        clock += 60_000
+        assertEquals(1, service.run())
+        assertEquals(listOf("old"), store.all().map { it.id })
+        assertEquals(listOf("new"), removals.removals().map { it.downloadId })
+        assertFalse(candidates.hasCandidates())
     }
 
     @Test
@@ -115,6 +156,7 @@ class DownloadCandidateReconciliationTest {
     fun `an interrupted run resumes with the chapters it did not settle`() {
         outputs.write("a-old", relative = relative("a-old"))
         outputs.write("a-new", relative = relative("a-new"))
+        outputs.write("b-new", relative = relative("b-new"))
         candidate("a-old", "/d/${relative("a-old")}", 1, "chapter-a")
         candidate("a-new", "/d/${relative("a-new")}", 2, "chapter-a")
         candidate("b-old", "/d/${relative("b-old")}", 1, "chapter-b")
@@ -130,10 +172,12 @@ class DownloadCandidateReconciliationTest {
                     index: Int,
                 ): ReaderImageContent? = null
 
-                override fun verify(chapter: DownloadedChapter): ChapterVerification {
+                override fun verify(chapter: DownloadedChapter): ChapterVerification = real.verify(chapter)
+
+                override fun inspect(chapter: DownloadedChapter): CopyState {
                     if (chapter.chapterId == "chapter-b") error("stopped")
                     calls++
-                    return real.verify(chapter)
+                    return real.inspect(chapter)
                 }
             }
         assertThrows<IllegalStateException> { reconciliation(failing).run() }
@@ -162,6 +206,6 @@ class DownloadCandidateReconciliationTest {
         assertEquals(30L, registered.getValue("dup-old").createdAt)
         assertEquals("22222222-2222-4222-8222-222222222222", registered.getValue("dup-old").chapterKey)
         assertEquals("library/manga-Manga-1a2b3c4d/chapter-Listed-admitted", registered.getValue("admitted").relativePath)
-        assertEquals(emptyList<Any>(), migrated.bean<OutputRemovalStore>().removals())
+        assertEquals(listOf("dup-new"), migrated.bean<OutputRemovalStore>().removals().map { it.downloadId })
     }
 }

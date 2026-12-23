@@ -98,8 +98,14 @@ internal class QueuePersistenceAdapter(
                 checkAdmission(job, libraryAdmission)
                 val admitted = withLibraryChapter(job)
                 val identity = ChapterIdentity(job.sourceId, job.mangaId, job.chapterId)
-                if (DownloadedChapterRecords.occupant(admitted.libraryId, admitted.chapterKey, identity) != null ||
-                    (admitted.chapterKey != null && DownloadedChapterRecords.occupant(null, null, identity) != null) ||
+                if (DownloadedChapterRecords
+                        .occupied(
+                            admitted.libraryId,
+                            admitted.chapterKey,
+                            admitted.chapterNumber,
+                            identity,
+                        ).isNotEmpty() ||
+                    DownloadedChapterRecords.occupied(null, null, null, identity).isNotEmpty() ||
                     activeJob(admitted, matchKey = true) != null
                 ) {
                     null
@@ -180,7 +186,8 @@ internal class QueuePersistenceAdapter(
                     mangaId = saved.mangaId,
                     chapterId = saved.chapterId,
                     chapterNumber = saved.chapterNumber,
-                    mangaTitle = saved.mangaTitle,
+                    // The name in the output's ComicInfo.xml, which is the one of the work's folder.
+                    mangaTitle = output.series ?: saved.mangaTitle,
                     chapterName = saved.chapterName,
                     relativePath = output.path,
                     format = OutputFormat.of(saved.options.saveAsCbz),

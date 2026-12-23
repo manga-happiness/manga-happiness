@@ -1,5 +1,6 @@
 package app.mangahappiness.infrastructure.storage
 
+import app.mangahappiness.application.ChapterFolders
 import app.mangahappiness.application.ChapterProcessor
 import app.mangahappiness.application.FileFailure
 import app.mangahappiness.application.ImageEngineFailure
@@ -16,8 +17,10 @@ import app.mangahappiness.domain.models.download.DownloadJob
 import app.mangahappiness.domain.models.download.DownloadPage
 import app.mangahappiness.domain.models.download.JobStatus
 import app.mangahappiness.domain.models.download.OutputOptions
+import app.mangahappiness.domain.models.download.OutputPlace
 import app.mangahappiness.domain.models.download.PageStatus
 import app.mangahappiness.domain.models.image.ImageFormat
+import app.mangahappiness.domain.services.OutputLayoutBusinessService
 import app.mangahappiness.infrastructure.json.JsonValues
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -30,7 +33,6 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardOpenOption.WRITE
-import java.security.MessageDigest
 
 /**
  * Builds privately, validates all entries, then atomically promotes one complete chapter. A CBZ is
@@ -53,6 +55,8 @@ class LocalChapterProcessor(
     private val transformer: ImageTransformer,
     private val writer: ImageEncodingWriter,
     private val log: WorkLog = WorkLog.NONE,
+    /** The recorded folder of a job's work, where the cleanup looks for what the job promoted. */
+    private val folders: (DownloadJob) -> String? = { null },
     archiveEntry: (String) -> Unit = {},
 ) : ChapterProcessor,
     SourceDownloadCleanup {
@@ -64,6 +68,7 @@ class LocalChapterProcessor(
         job: DownloadJob,
         pages: List<DownloadPage>,
         metadata: ChapterMetadata,
+        folder: String,
         cancelled: () -> Boolean,
     ): ChapterOutput {
         require(job.id.matches(ChapterOutputFiles.ID))
@@ -74,14 +79,11 @@ class LocalChapterProcessor(
         }
         val sourceChecksums = pages.map { it.checksum!! }
         val expected = ExpectedOutput(job.id, ManifestIdentity.of(job), job.options.saveAsCbz, job.options, sourceChecksums)
-        val destination = destination(job)
+        val destination = destination(job, folder)
         files.rejectLinks(destination)
-        if (Files.exists(
-                destination,
-                NOFOLLOW_LINKS,
-            )
-        ) {
-            return files.validate(destination, expected).output.copy(bytes = files.size(destination))
+        takeFromPreviousLayout(job, destination)
+        if (Files.exists(destination, NOFOLLOW_LINKS)) {
+            return files.validate(destination, expected).output.copy(bytes = files.size(destination), series = metadata.series)
         }
         val format = job.options.imageEncoding.format ?: return build(job, pages, metadata, expected, destination, null, cancelled)
         val tally = ChapterConversionTally()
@@ -194,6 +196,7 @@ class LocalChapterProcessor(
                 entries.size,
                 warnings.takeIf { it.isNotEmpty() }?.joinToString("; "),
                 files.size(destination),
+                metadata.series,
             )
         } finally {
             files.rejectLinks(partial)
@@ -292,18 +295,20 @@ class LocalChapterProcessor(
     fun cleanForLibraryRemoval(job: DownloadJob) {
         if (!job.status.terminal) throw FileFailure("CLEANUP_NOT_AUTHORIZED")
         if (!job.id.matches(ChapterOutputFiles.ID)) throw FileFailure("INVALID_STORAGE_ID")
-        val destination = destination(job)
-        files.rejectLinks(destination)
-        if (Files.exists(destination, NOFOLLOW_LINKS)) {
-            val manifest = files.readManifest(destination, job.options.saveAsCbz)
-            if (ManifestIdentity.downloadId(manifest) != job.id ||
-                !ComicInfoEntry.verify(destination, job.options.saveAsCbz, ComicInfoEntry.declared(manifest))
-            ) {
-                throw FileFailure("OUTPUT_CONFLICT")
+        for (folder in setOfNotNull(folders(job), ChapterFolders.unregistered(job), legacyFolder(job))) {
+            val destination = destination(job, folder)
+            files.rejectLinks(destination)
+            if (Files.exists(destination, NOFOLLOW_LINKS)) {
+                val manifest = files.readManifest(destination, job.options.saveAsCbz)
+                if (ManifestIdentity.downloadId(manifest) != job.id ||
+                    !ComicInfoEntry.verify(destination, job.options.saveAsCbz, ComicInfoEntry.declared(manifest))
+                ) {
+                    throw FileFailure("OUTPUT_CONFLICT")
+                }
+                OwnedDownloadTree(root).delete(destination)
             }
-            OwnedDownloadTree(root).delete(destination)
+            OwnedDownloadTree(root).delete(destination.resolveSibling("${destination.fileName}.part"))
         }
-        OwnedDownloadTree(root).delete(destination.resolveSibling("${destination.fileName}.part"))
         OwnedDownloadTree(root).delete(files.owned("${ChapterOutputFiles.PROCESSING}/${job.id}"))
         originals.removeJob(job.id)
     }
@@ -321,7 +326,7 @@ class LocalChapterProcessor(
         if (Files.isDirectory(library, NOFOLLOW_LINKS) && !Files.isSymbolicLink(library)) {
             val works = Files.newDirectoryStream(library).use { it.toList() }
             for (work in works) {
-                if (!work.fileName.toString().startsWith("manga-") || !Files.isDirectory(work, NOFOLLOW_LINKS)) continue
+                if (!OutputLayoutBusinessService.isFolder(work.fileName.toString()) || !Files.isDirectory(work, NOFOLLOW_LINKS)) continue
                 val outputs =
                     Files.newDirectoryStream(work).use { entries ->
                         entries.filter { entry ->
@@ -362,24 +367,34 @@ class LocalChapterProcessor(
             ),
         )
 
-    /** Where the final output of [job] is promoted: a folder, or the same name with `.cbz`. */
-    private fun destination(job: DownloadJob): Path {
-        val folder =
-            files.owned("library/manga-${safe(job.mangaTitle)}-${hash(job.sourceId).take(8)}/chapter-${safe(job.chapterName)}-${job.id}")
-        return ChapterOutputFiles.place(folder, job.options.saveAsCbz)
+    /** Where the final output of [job] is promoted in the work folder [folder]. */
+    private fun destination(
+        job: DownloadJob,
+        folder: String,
+    ): Path {
+        val output = OutputLayoutBusinessService.output(job.chapterName, job.id, job.options.saveAsCbz)
+        val place = OutputPlace(folder, output).relativePath
+        return files.owned(OutputLayoutBusinessService.place(place)?.relativePath ?: throw FileFailure("INVALID_OUTPUT_PATH"))
     }
 
-    private fun safe(value: String): String =
-        value
-            .filter { it.isLetterOrDigit() || it in " -_" }
-            .trim()
-            .take(60)
-            .ifEmpty { "untitled" }
+    private fun legacyFolder(job: DownloadJob): String = OutputLayoutBusinessService.legacyFolder(job.mangaTitle, job.sourceId)
 
-    private fun hash(value: String): String =
-        MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") {
-            "%02x".format(it)
-        }
+    /**
+     * Moves to [destination] the output an earlier version promoted for [job] in its own layout and
+     * did not record before it stopped, so the chapter is not built again nor left in two folders.
+     */
+    private fun takeFromPreviousLayout(
+        job: DownloadJob,
+        destination: Path,
+    ) {
+        val previous = destination(job, legacyFolder(job))
+        if (previous == destination || Files.exists(destination, NOFOLLOW_LINKS) || !Files.exists(previous, NOFOLLOW_LINKS)) return
+        files.rejectLinks(previous)
+        if (runCatching { ManifestIdentity.downloadId(files.readManifest(previous, job.options.saveAsCbz)) }.getOrNull() != job.id) return
+        Files.createDirectories(destination.parent)
+        files.rejectLinks(destination.parent)
+        Files.move(previous, destination, ATOMIC_MOVE)
+    }
 
     companion object {
         /** The warning of a chapter saved unconverted because a page could not be converted, followed by the code. */

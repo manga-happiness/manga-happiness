@@ -2,6 +2,7 @@ package app.mangahappiness.infrastructure.storage
 
 import app.mangahappiness.application.FileFailure
 import app.mangahappiness.application.stores.ChapterOutputStore
+import app.mangahappiness.domain.services.OutputLayoutBusinessService
 import app.mangahappiness.infrastructure.json.JsonValues
 import java.io.IOException
 import java.nio.file.Files
@@ -45,18 +46,11 @@ class LocalChapterOutputStore(
         expectedId: String?,
     ): Long {
         if (expectedId != null && !expectedId.matches(DOWNLOAD_ID)) throw FileFailure("INVALID_STORAGE_ID")
-        val parts = relativePath.split('/')
-        if (parts.size != 3 || parts[0] != "library" || parts.any { it.isEmpty() || it == "." || it == ".." || '\\' in it }) {
-            throw FileFailure("INVALID_STORAGE_PATH")
-        }
-        val cbz = parts[2].endsWith(".cbz")
-        val name = parts[2]
-        if (!parts[1].startsWith("manga-") || !name.startsWith("chapter-") ||
-            (expectedId != null && !matchesDownloadId(name, cbz, expectedId))
-        ) {
-            throw FileFailure("INVALID_STORAGE_PATH")
-        }
-        val output = library.resolve(parts[1]).resolve(name).normalize()
+        val place = OutputLayoutBusinessService.place(relativePath) ?: throw FileFailure("INVALID_STORAGE_PATH")
+        val name = place.output
+        val cbz = name.endsWith(".cbz")
+        if (expectedId != null && !OutputLayoutBusinessService.isOutput(name, expectedId, cbz)) throw FileFailure("INVALID_STORAGE_PATH")
+        val output = library.resolve(place.folder).resolve(name).normalize()
         if (!output.startsWith(library) || output.parent?.parent != library) throw FileFailure("INVALID_STORAGE_PATH")
         if (linked(output.parent) || linked(library)) throw FileFailure("LINKED_STORAGE_PATH")
         val attributes =
@@ -68,7 +62,7 @@ class LocalChapterOutputStore(
         if (attributes.isSymbolicLink || attributes.isOther) throw FileFailure("LINKED_STORAGE_PATH")
         if (cbz != attributes.isRegularFile || (!cbz && !attributes.isDirectory)) throw FileFailure("OUTPUT_CONFLICT")
         val downloadId = manifestDownloadId(output, cbz)
-        if (downloadId == null || !downloadId.matches(DOWNLOAD_ID) || !matchesDownloadId(name, cbz, downloadId) ||
+        if (downloadId == null || !downloadId.matches(DOWNLOAD_ID) || !OutputLayoutBusinessService.isOutput(name, downloadId, cbz) ||
             (expectedId != null && downloadId != expectedId)
         ) {
             throw FileFailure("OUTPUT_CONFLICT")
@@ -78,12 +72,6 @@ class LocalChapterOutputStore(
         removeEmpty(output.parent)
         return freed
     }
-
-    private fun matchesDownloadId(
-        name: String,
-        cbz: Boolean,
-        id: String,
-    ): Boolean = name.endsWith(if (cbz) "-$id.cbz" else "-$id")
 
     private fun manifestDownloadId(
         output: Path,

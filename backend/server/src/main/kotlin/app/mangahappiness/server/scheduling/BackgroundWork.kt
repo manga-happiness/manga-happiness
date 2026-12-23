@@ -14,6 +14,8 @@ class BackgroundWork private constructor(
     private val maintenance: ChapterMaintenanceRunner?,
 ) : AutoCloseable {
     override fun close() {
+        // A chapter being rewritten gives up, so the loops end without waiting for it.
+        components.downloads.folders.stop()
         runCatching { loops?.close() }
         runCatching { maintenance?.close() }
     }

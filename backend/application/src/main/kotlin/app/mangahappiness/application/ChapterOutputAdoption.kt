@@ -9,7 +9,7 @@ import app.mangahappiness.domain.models.download.DownloadJob
  * Turns received chapter files into a final platform output: every image is accepted only by its
  * real header and copied in natural order, long images are split by the options of [adopt]'s job
  * (which describes the processing only and is never stored), and the
- * folder or CBZ with its manifest is promoted atomically. The received files themselves are never
+ * folder or CBZ with its manifest is promoted atomically into the given work folder. The received files themselves are never
  * served. Failures throw [FileFailure] and leave no promoted output.
  */
 interface ChapterOutputAdoption {
@@ -18,6 +18,7 @@ interface ChapterOutputAdoption {
         sessionId: String,
         item: StagedImportItem,
         metadata: ChapterMetadata = ChapterMetadata.fromJob(job),
+        folder: String = ChapterFolders.unregistered(job),
         cancelled: () -> Boolean = { false },
     ): AdoptedChapter
 

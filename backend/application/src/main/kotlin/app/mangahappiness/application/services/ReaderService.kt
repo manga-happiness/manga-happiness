@@ -28,6 +28,7 @@ import app.mangahappiness.application.stores.ReadingStore
 import app.mangahappiness.application.stores.RunnerSettingsStore
 import app.mangahappiness.domain.models.catalog.CatalogSnapshot
 import app.mangahappiness.domain.models.catalog.Chapter
+import app.mangahappiness.domain.models.catalog.ChapterNumber
 import app.mangahappiness.domain.models.catalog.MangaIdentity
 import app.mangahappiness.domain.models.download.DownloadedChapter
 import app.mangahappiness.domain.models.image.ImageConsumer
@@ -144,8 +145,14 @@ class ReaderService(
         // The link follows the requested chapter identity, even when its files came from another version.
         val comments = { current: Chapter? -> commentsUrl(current ?: listed, listing, sourceId, mangaId, chapterId) }
 
-        // The downloaded chapter of the chapter key, which may hold a previous version.
-        val download = downloadOf(ChapterIdentity(sourceId, mangaId, chapterId))
+        // The downloaded chapter of the chapter key, which may hold a previous version. A variant without files
+        // that cannot be read online either is read from the one download of its number.
+        val download =
+            downloadOf(ChapterIdentity(sourceId, mangaId, chapterId))
+                ?: listed
+                    ?.takeIf { chapterId in unavailable || !sources.readable(sourceId) }
+                    ?.let(ChapterNumber::of)
+                    ?.let { number -> listing.libraryId?.let { DownloadedChapterBusinessService.ofNumber(downloaded, it, number.text) } }
         val images = download?.let(outputs::images)
         if (download != null && images != null) {
             val reading =

@@ -141,6 +141,30 @@ object ChapterListBusinessService {
         return chapters.map { if (it.key != null) it else it.copy(key = keyOf(it)) }
     }
 
+    /**
+     * [next], the first list of the source a work migrated to, with the keys of the chapters of
+     * [previous] with the same canonical number, so downloads, read state and public ids stay with their
+     * chapter. Of several versions of a number, the latest in [next] takes the key; in [previous] it is
+     * the one of a version in [downloaded], else of the latest. A number that already took the key of a
+     * local chapter keeps it, and chapters without a number, or new to the work, keep their own.
+     */
+    fun inheritingKeys(
+        previous: List<LibraryChapter>,
+        next: List<LibraryChapter>,
+        downloaded: Set<String>,
+    ): List<LibraryChapter> {
+        val before = previous.filter { !it.superseded && it.key != null }
+        val latest = DownloadedChapterBusinessService.numbered(before)
+        val read = before.filter { it.key in downloaded }.mapNotNull { chapter -> number(chapter)?.let { it to checkNotNull(chapter.key) } }
+        val inherited = latest + read
+        val targets = DownloadedChapterBusinessService.numbered(next.filterNot { it.local })
+        val used = next.mapNotNull { it.key }.filter { it in inherited.values }.toSet()
+        val given = targets.mapNotNull { (number, own) -> inherited[number]?.takeIf { it !in used }?.let { own to it } }.toMap()
+        return next.map { chapter -> given[chapter.key]?.let { chapter.copy(key = it) } ?: chapter }
+    }
+
+    private fun number(chapter: LibraryChapter): String? = ChapterNumber.of(chapter.chapter)?.text
+
     /** A new opaque chapter key. */
     fun randomKey(): String = UUID.randomUUID().toString()
 

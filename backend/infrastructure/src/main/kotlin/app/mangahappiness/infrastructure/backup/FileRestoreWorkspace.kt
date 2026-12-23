@@ -19,6 +19,7 @@ import app.mangahappiness.application.models.ScannedOutput
 import app.mangahappiness.application.models.StagedImportItem
 import app.mangahappiness.domain.models.backup.BackupGroup
 import app.mangahappiness.domain.models.download.OutputFormat
+import app.mangahappiness.domain.services.OutputLayoutBusinessService
 import app.mangahappiness.infrastructure.backup.sqlite.SqliteGroupMerge
 import app.mangahappiness.infrastructure.backup.sqlite.SqliteRestoreDatabase
 import app.mangahappiness.infrastructure.security.SecretCipher
@@ -354,7 +355,7 @@ class FileRestoreWorkspace internal constructor(
     )
 
     /**
-     * Every platform output under `library/manga-*`, by the downloaded chapter its manifest names
+     * Every platform output in the work folders of `library/`, by the downloaded chapter its manifest names
      * (`downloadId`); links are never followed. Two outputs
      * naming the same downloaded chapter (a folder and its CBZ, which a container conversion whose
      * recovery kept both can leave) resolve to the one that validates against its own manifest; when
@@ -364,9 +365,9 @@ class FileRestoreWorkspace internal constructor(
         if (!Files.isDirectory(library, NOFOLLOW_LINKS) || Files.isSymbolicLink(library)) return emptyMap()
         val found = mutableMapOf<String, Found>()
         Files.list(library).use { works -> works.toList() }.forEach { work ->
-            if (!work.name.startsWith("manga-") || !Files.isDirectory(work, NOFOLLOW_LINKS)) return@forEach
+            if (!OutputLayoutBusinessService.isFolder(work.name) || !Files.isDirectory(work, NOFOLLOW_LINKS)) return@forEach
             Files.list(work).use { entries -> entries.toList() }.sorted().forEach entry@{ entry ->
-                if (!entry.name.startsWith("chapter-") || Files.isSymbolicLink(entry)) return@entry
+                if (!OutputLayoutBusinessService.isOutput(entry.name) || Files.isSymbolicLink(entry)) return@entry
                 val cbz = entry.name.endsWith(".cbz") && Files.isRegularFile(entry, NOFOLLOW_LINKS)
                 if (!cbz && !Files.isDirectory(entry, NOFOLLOW_LINKS)) return@entry
                 val manifest = manifest(entry, cbz) ?: return@entry

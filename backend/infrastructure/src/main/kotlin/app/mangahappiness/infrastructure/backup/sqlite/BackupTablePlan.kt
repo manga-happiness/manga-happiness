@@ -93,6 +93,8 @@ internal object BackupTablePlan {
             "chapter_check_runs" to BackupTableTreatment.Excluded,
             "chapter_check_items" to BackupTableTreatment.Excluded,
             "library_update_errors" to BackupTableTreatment.Excluded,
+            // The folders on this server's disk, which a restore keeps using.
+            "work_folders" to BackupTableTreatment.Excluded,
             // Bibliotecas pessoais.
             "user_library_entries" to grouped(BackupGroup.PERSONAL_LIBRARIES),
             "user_categories" to keyed(BackupGroup.PERSONAL_LIBRARIES, "category_id"),

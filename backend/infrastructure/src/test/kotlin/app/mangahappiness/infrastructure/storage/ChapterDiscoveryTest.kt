@@ -682,7 +682,10 @@ class ChapterDiscoveryTest {
         context.downloaded("job-224v2", chapter("c224v2", "224", "Capítulo 224v2"), id, 20)
         assertEquals("c224v2", row().id)
         assertFalse(row().downloadedPreviousVersion)
-        assertEquals(listOf("c224" to true), row().variants.map { it.id to it.downloaded })
+        // It took the place of the earlier one: a number has a single download.
+        assertEquals(listOf("c224" to false), row().variants.map { it.id to it.downloaded })
+        context.downloaded("job-224-again", chapter("c224", "224"), id, 30)
+        assertEquals("c224" to true, row().id to row().downloadedPreviousVersion)
     }
 
     @Test

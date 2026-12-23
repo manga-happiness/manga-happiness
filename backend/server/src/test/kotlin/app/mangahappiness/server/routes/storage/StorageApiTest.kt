@@ -187,7 +187,11 @@ class StorageApiTest {
             ),
         )
         // Each download stands for another chapter here, so both stay registered side by side.
-        app.registerDownload(checkNotNull(queue.job(id)).copy(chapterId = "chapter-$id", chapterKey = null), library.parent, folder)
+        app.registerDownload(
+            checkNotNull(queue.job(id)).copy(chapterId = "chapter-$id", chapterKey = null, chapterNumber = null),
+            library.parent,
+            folder,
+        )
         return id to folder
     }
 }

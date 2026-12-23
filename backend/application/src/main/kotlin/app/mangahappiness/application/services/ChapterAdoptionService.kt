@@ -6,15 +6,18 @@ import app.mangahappiness.application.models.AdoptionOutcome
 import app.mangahappiness.application.models.ChapterMetadata
 import app.mangahappiness.application.models.StagedImportItem
 import app.mangahappiness.application.ports.DownloadedChapterGuard
+import app.mangahappiness.application.ports.WorkFolderPlaces
 import app.mangahappiness.application.stores.ChapterOutputReader
 import app.mangahappiness.application.stores.DownloadedChapterStore
 import app.mangahappiness.application.stores.SettingsStore
 import app.mangahappiness.domain.models.catalog.ChapterNumber
+import app.mangahappiness.domain.models.catalog.MangaIdentity
 import app.mangahappiness.domain.models.download.DownloadJob
 import app.mangahappiness.domain.models.download.DownloadOrigin
 import app.mangahappiness.domain.models.download.DownloadedChapter
 import app.mangahappiness.domain.models.download.JobStatus
 import app.mangahappiness.domain.models.download.OutputFormat
+import app.mangahappiness.domain.models.download.WorkFolder
 import app.mangahappiness.domain.models.library.LibraryChapter
 import app.mangahappiness.domain.models.library.LibraryEntry
 import app.mangahappiness.domain.models.progress.ChapterIdentity
@@ -35,7 +38,8 @@ import java.io.UncheckedIOException
  * downloaded chapter they may replace and of the new one, so a rewrite of a replaced output (an
  * image conversion) either swaps before (its result is then deleted with the replaced output) or
  * finds its chapter replaced and discards its result. Deleting an unregistered output holds the
- * guard of its id too.
+ * guard of its id too. The output goes to the folder of its work, which is not renamed until the
+ * downloaded chapter is registered.
  */
 class ChapterAdoptionService(
     private val downloads: DownloadedChapterStore,
@@ -45,6 +49,7 @@ class ChapterAdoptionService(
     private val guard: DownloadedChapterGuard,
     private val now: () -> Long = System::currentTimeMillis,
     private val sourceLanguage: (String) -> String? = { null },
+    private val folders: WorkFolderPlaces = WorkFolderPlaces.UNRECORDED,
 ) {
     /**
      * Adopts [item] of session [sessionId] as [chapter] of [entry] under [downloadId]. Without
@@ -66,6 +71,23 @@ class ChapterAdoptionService(
         val previous = sameChapter(entry, chapter, number)
         if (!replace && previous.any { reader.images(it) != null }) return AdoptionOutcome.Skipped(ALREADY_DOWNLOADED)
         val manga = entry.snapshot.details.manga
+        val source = MangaIdentity(chapter.chapter.reference.sourceId, chapter.chapter.mangaId)
+        return folders.place(entry.libraryId, source, manga.title).use { placement ->
+            adopt(entry, chapter, sessionId, item, downloadId, replace, number, previous, placement.folder)
+        }
+    }
+
+    private fun adopt(
+        entry: LibraryEntry,
+        chapter: LibraryChapter,
+        sessionId: String,
+        item: StagedImportItem,
+        downloadId: String,
+        replace: Boolean,
+        number: ChapterNumber?,
+        previous: List<DownloadedChapter>,
+        folder: WorkFolder,
+    ): AdoptionOutcome {
         val time = now()
         // The adoption processes the files like a download of this chapter; this job is never stored.
         val processing =
@@ -74,14 +96,14 @@ class ChapterAdoptionService(
                 sourceId = chapter.chapter.reference.sourceId,
                 mangaId = chapter.chapter.mangaId,
                 chapterId = chapter.id,
-                mangaTitle = manga.title,
+                mangaTitle = folder.series,
                 chapterName = chapter.chapter.name,
                 chapterReference = chapter.chapter.reference,
                 options = settings.settings().outputOptions(),
                 status = JobStatus.PROCESSING,
                 createdAt = time,
                 updatedAt = time,
-                mangaSnapshot = manga,
+                mangaSnapshot = entry.snapshot.details.manga,
                 libraryId = entry.libraryId,
                 chapterNumber = number?.text,
                 chapterKey = chapter.key,
@@ -89,7 +111,7 @@ class ChapterAdoptionService(
         val adopted =
             try {
                 val metadata = ChapterMetadata.fromJob(processing, sourceLanguage(processing.sourceId))
-                adoption.adopt(processing, sessionId, item, metadata)
+                adoption.adopt(processing, sessionId, item, metadata, folder.name)
             } catch (failure: FileFailure) {
                 return AdoptionOutcome.Failed(failure.code)
             } catch (_: IOException) {
@@ -125,7 +147,7 @@ class ChapterAdoptionService(
                     runCatching { adoption.discardUnregistered(downloadId) }
                     return@locked AdoptionOutcome.Failed(RECORD_FAILED)
                 }
-            val replaced = listOfNotNull(registration.replaced?.id).toMutableList()
+            val replaced = registration.replaced.mapTo(mutableListOf()) { it.id }
             if (replace) {
                 for (old in previous) {
                     if (old.id in replaced || old.id == downloadId) continue

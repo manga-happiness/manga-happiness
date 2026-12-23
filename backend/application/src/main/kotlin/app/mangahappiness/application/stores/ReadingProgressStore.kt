@@ -52,10 +52,4 @@ interface ReadingProgressStore {
         userId: String,
         chapters: Collection<ChapterIdentity>,
     ): List<ChapterProgress>
-
-    /**
-     * After a migration, gives every user who read a previous chapter the read state of its
-     * equivalent, unless that user already has progress there. Returns the rows created.
-     */
-    fun carryRead(equivalents: Map<ChapterIdentity, ChapterIdentity>): Int
 }

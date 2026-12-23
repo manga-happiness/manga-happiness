@@ -43,6 +43,17 @@ interface ChapterOutputRewrite {
     ): OutputRewriteResult
 
     /**
+     * Rewrites the `ComicInfo.xml` of [chapter]'s output with the work name [series], keeping every other
+     * field and every image byte, by the same swap as [rewrite]. An output that already has that name,
+     * or has no `ComicInfo.xml`, is not rewritten.
+     */
+    fun retitle(
+        chapter: DownloadedChapter,
+        series: String,
+        cancelled: () -> Boolean,
+    ): OutputRewriteResult
+
+    /**
      * Moves [chapter]'s output to the [target] container (`chapter.format != target`, or
      * `IllegalArgumentException`): the same images, bytes and order, the same `ComicInfo.xml`, and
      * the manifest with only `options.saveAsCbz` changed, at the same name with `.cbz` added or

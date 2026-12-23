@@ -5,7 +5,6 @@ import app.mangahappiness.application.WorkLog
 import app.mangahappiness.application.repositories.LibraryRepository
 import app.mangahappiness.application.stores.DownloadedChapterStore
 import app.mangahappiness.application.stores.SourceInstallationStore
-import app.mangahappiness.domain.models.catalog.Chapter
 import app.mangahappiness.domain.models.download.DownloadedChapter
 import app.mangahappiness.domain.models.library.LibraryEntry
 import app.mangahappiness.domain.models.source.lifecycle.SourceInstallation
@@ -21,8 +20,8 @@ class LibraryMigrationService(
     private val installations: SourceInstallationStore,
     private val sources: SourceService,
     private val covers: LibraryCoverService? = null,
-    /** Called after a committed migration with the previous and the new chapter lists. */
-    private val migrated: (List<Chapter>, List<Chapter>) -> Unit = { _, _ -> },
+    /** Called after a committed migration. */
+    private val migrated: () -> Unit = {},
     private val downloads: DownloadedChapterStore? = null,
     /** Deletes a downloaded chapter's files, then its record (`StorageService.deleteDownloaded`). */
     private val deleteDownloaded: (DownloadedChapter) -> Boolean = { false },
@@ -64,7 +63,7 @@ class LibraryMigrationService(
         val keptTitle = if (useSourceTitle) null else current.snapshot.details.manga.title
         val updated = library.migrate(libraryId, expectedBindingRevision, snapshot, target.revision, keptTitle)
         covers?.captureQuietly(updated.libraryId)
-        runCatching { migrated(current.snapshot.details.chapters, updated.snapshot.details.chapters) }
+        runCatching { migrated() }
         for (chapter in previous) {
             if (runCatching { deleteDownloaded(chapter) }.isFailure) {
                 log.within(mapOf("download" to chapter.id)) { log.warn("Downloaded chapter kept after migration") }

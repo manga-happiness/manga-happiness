@@ -141,15 +141,16 @@ describe('files of a previous version', () => {
     expect(component).toContain('rows.get(chapter.id)?.previousVersion');
     expect(component).toContain('command: () => this.downloadLatest(chapter)');
     expect(html).toContain('@for (variant of chapter.variants; track variant.id)');
-    expect(component).toContain("instant('catalog.downloadEarlierVersion', { name: variant.name })");
+    expect(component).toContain("'catalog.downloadEarlierVersion'");
+    expect(component).toContain("states.get(chapter.id)?.kind === 'downloaded'");
     expect(component).toContain('variant.availableAtSource === false || states.has(variant.id)');
   });
 
   it('are named in both languages', () => {
     expect(catalog('pt-br')['catalog.previousVersionFiles']).toBe('Arquivos de uma versão anterior');
     expect(catalog('en-us')['catalog.previousVersionFiles']).toBe('Files from a previous version');
-    expect(catalog('pt-br')['catalog.downloadCurrentVersion']).toBe('Baixar versão mais atual');
-    expect(catalog('en-us')['catalog.downloadCurrentVersion']).toBe('Download the latest version');
+    expect(catalog('pt-br')['catalog.downloadCurrentVersion']).toBe('Baixar versão mais atual (substitui a baixada)');
+    expect(catalog('en-us')['catalog.downloadCurrentVersion']).toBe('Download the latest version (replaces the downloaded one)');
     expect(catalog('pt-br')['catalog.otherVariant']).toBe('Outra versão: {{name}}');
     expect(catalog('pt-br')['catalog.downloadEarlierVersion']).toBe('Baixar versão anterior: {{name}}');
     expect(catalog('en-us')['catalog.downloadEarlierVersion']).toBe('Download earlier version: {{name}}');

@@ -5,8 +5,10 @@ import app.mangahappiness.domain.models.download.DownloadCandidate
 import app.mangahappiness.domain.models.download.DownloadOrigin
 import app.mangahappiness.domain.models.download.DownloadedChapter
 import app.mangahappiness.domain.models.download.OutputFormat
+import app.mangahappiness.domain.models.library.LibraryChapter
 import app.mangahappiness.domain.models.progress.ChapterIdentity
-import app.mangahappiness.infrastructure.storage.CatalogJson
+import app.mangahappiness.domain.services.ChapterKeyBusinessService
+import app.mangahappiness.domain.services.DownloadedChapterBusinessService
 import app.mangahappiness.infrastructure.storage.exposed.tables.DownloadCandidatesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.DownloadedChaptersTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.OutputRemovalsTable
@@ -15,18 +17,23 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryEnt
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.core.notExists
+import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.insertIgnore
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
+import java.util.UUID
 
 /**
  * Downloaded chapters read and written inside the caller's transaction, so a job completion, an
  * import, a library admission or a chapter list change records them atomically with its own
- * change. Keys are always effective: the key the work's durable list gives the chapter.
+ * change. Keys and numbers are always effective: the ones the work's durable list gives the chapter.
  */
 internal object DownloadedChapterRecords {
     fun row(id: String): ResultRow? = DownloadedChaptersTable.selectAll().where { DownloadedChaptersTable.downloadId eq id }.singleOrNull()
@@ -34,31 +41,44 @@ internal object DownloadedChapterRecords {
     fun downloaded(id: String): DownloadedChapter? = row(id)?.let(::domain)
 
     /**
-     * Registers [chapter] in its place, replacing the downloaded chapter there under another id and
-     * recording its output for removal (`REPLACED`). The library link is the chapter's when its work
-     * still exists, else the work bound to its source work; the key is recomputed from that work's list.
+     * Registers [chapter] in its place, replacing the downloaded chapters there under another id and
+     * recording their outputs for removal (`REPLACED`). The library link is the chapter's when its work
+     * still exists, else the work bound to its source work; the key and the number are the ones that
+     * work's list gives it.
      */
     fun register(
         chapter: DownloadedChapter,
         now: Long,
     ): DownloadRegistration {
         val libraryId = chapter.libraryId?.takeIf(::entryExists) ?: LibraryWorks.boundLibraryId(chapter.sourceId, chapter.mangaId)
-        val key = libraryId?.let { effectiveKey(it, chapter.chapterKey, chapter.identity) }
-        val registered = chapter.copy(libraryId = libraryId, chapterKey = key)
-        val replaced = occupant(registered)?.let(::domain)?.takeIf { it.id != registered.id }
-        if (replaced != null) {
-            DownloadedChaptersTable.deleteWhere { DownloadedChaptersTable.downloadId eq replaced.id }
-            enqueueRemoval(replaced.relativePath, replaced.id, REPLACED, now)
+        val recorded = chapter.copy(libraryId = libraryId, chapterKey = chapter.chapterKey.takeIf { libraryId != null })
+        val registered = Listed.of(libraryId).align(recorded)
+        return DownloadRegistration(registered, put(registered, now, REPLACED))
+    }
+
+    /**
+     * Writes [chapter], already aligned with its work's list, in its place. Whatever else is there, by
+     * number, key or identity, loses its record and has its output recorded for removal; returns it.
+     */
+    fun put(
+        chapter: DownloadedChapter,
+        now: Long,
+        reason: String,
+    ): List<DownloadedChapter> {
+        val replaced = occupants(chapter).filter { it.id != chapter.id }
+        for (previous in replaced) {
+            DownloadedChaptersTable.deleteWhere { DownloadedChaptersTable.downloadId eq previous.id }
+            enqueueRemoval(previous.relativePath, previous.id, reason, now)
         }
-        val same = row(registered.id)
+        val same = row(chapter.id)
         if (same == null) {
-            DownloadedChaptersTable.insert { write(it, registered) }
+            DownloadedChaptersTable.insert { write(it, chapter) }
         } else {
             val previous = domain(same)
-            if (previous.relativePath != registered.relativePath) enqueueRemoval(previous.relativePath, previous.id, REPLACED, now)
-            DownloadedChaptersTable.update({ DownloadedChaptersTable.id eq same[DownloadedChaptersTable.id] }) { write(it, registered) }
+            if (previous.relativePath != chapter.relativePath) enqueueRemoval(previous.relativePath, previous.id, reason, now)
+            DownloadedChaptersTable.update({ DownloadedChaptersTable.id eq same[DownloadedChaptersTable.id] }) { write(it, chapter) }
         }
-        return DownloadRegistration(registered, replaced)
+        return replaced
     }
 
     /** Records [relativePath] of [downloadId] for removal outside the transaction. */
@@ -78,51 +98,110 @@ internal object DownloadedChapterRecords {
 
     /**
      * Links the downloaded chapters of the source work [sourceId]/[mangaId] without a work to
-     * [libraryId] and gives them their keys, as the admission of that work does.
+     * [libraryId] and gives them their keys and numbers, as the admission of that work does.
      */
     fun link(
         libraryId: String,
         sourceId: String,
         mangaId: String,
     ): Boolean {
-        DownloadedChaptersTable.update({
-            DownloadedChaptersTable.libraryId.isNull() and (DownloadedChaptersTable.sourceId eq sourceId) and
-                (DownloadedChaptersTable.mangaId eq mangaId)
-        }) { it[DownloadedChaptersTable.libraryId] = libraryId }
-        return key(libraryId)
+        val joining =
+            DownloadedChaptersTable
+                .selectAll()
+                .where {
+                    DownloadedChaptersTable.libraryId.isNull() and (DownloadedChaptersTable.sourceId eq sourceId) and
+                        (DownloadedChaptersTable.mangaId eq mangaId)
+                }.map(::domain)
+        return align(libraryId, joining)
     }
 
     /**
-     * Gives the downloaded chapters of [libraryId] without a key the key its list now gives their
-     * identity. One whose key already belongs to another downloaded chapter of the work leaves its
-     * place for the candidates of that key, for the reconciliation to choose between them. Returns
-     * true when it moved one.
+     * Gives the downloaded chapters of [libraryId], and those [joining] it, the key and the number its
+     * list now gives them. Of those that come to share a place only the most recent stays; the others
+     * become candidates of that place, for the reconciliation to choose between them. Returns true
+     * when it moved one.
      */
-    fun key(libraryId: String): Boolean {
-        val listed = listedKeys(libraryId)
-        if (listed.isEmpty()) return false
-        var conflicts = false
-        val unkeyed =
+    fun align(
+        libraryId: String,
+        joining: List<DownloadedChapter> = emptyList(),
+    ): Boolean {
+        val stored =
             DownloadedChaptersTable
                 .selectAll()
-                .where { (DownloadedChaptersTable.libraryId eq libraryId) and DownloadedChaptersTable.chapterKey.isNull() }
-                .map(::domain)
-        for (chapter in unkeyed) {
-            val key = listed[chapter.identity] ?: continue
-            val taken =
-                DownloadedChaptersTable
-                    .selectAll()
-                    .where { (DownloadedChaptersTable.libraryId eq libraryId) and (DownloadedChaptersTable.chapterKey eq key) }
-                    .any()
-            if (!taken) {
-                DownloadedChaptersTable.update({ DownloadedChaptersTable.downloadId eq chapter.id }) { it[chapterKey] = key }
-                continue
+                .where { DownloadedChaptersTable.libraryId eq libraryId }
+                .map(::domain) + joining
+        if (stored.isEmpty()) return false
+        val listed = Listed.of(libraryId)
+        // A key of an earlier list no chapter took over still names its chapter in the public ids.
+        val wanted =
+            stored.map { chapter ->
+                val aligned = listed.align(chapter.copy(libraryId = libraryId))
+                chapter to if (aligned.chapterKey == null) aligned.copy(chapterKey = chapter.chapterKey) else aligned
             }
+        val newest =
+            compareByDescending<Pair<DownloadedChapter, DownloadedChapter>> {
+                it.second.createdAt
+            }.thenByDescending { it.second.id }
+        val groups = wanted.groupBy { DownloadedChapterBusinessService.place(it.second) }.values.map { it.sortedWith(newest) }
+        val candidates = groups.flatMap { it.drop(1) }.map { it.second }
+        for (chapter in candidates) {
             DownloadedChaptersTable.deleteWhere { DownloadedChaptersTable.downloadId eq chapter.id }
-            insertCandidate(DownloadCandidate(chapter.copy(chapterKey = key), chapter.relativePath, chapter.createdAt, 0))
-            conflicts = true
+            insertCandidate(asCandidate(chapter))
         }
-        return conflicts
+        val changed = groups.map { it.first() }.filter { (before, after) -> before != after }
+        // Two chapters may exchange their numbers or keys: every changed one lets go of its own first.
+        for ((before, _) in changed) {
+            DownloadedChaptersTable.update({ DownloadedChaptersTable.downloadId eq before.id }) {
+                it[DownloadedChaptersTable.libraryId] = libraryId
+                it[chapterKey] = UUID.randomUUID().toString()
+                it[chapterNumber] = null
+            }
+        }
+        for ((_, after) in changed) {
+            DownloadedChaptersTable.update({ DownloadedChaptersTable.downloadId eq after.id }) {
+                it[chapterKey] = after.chapterKey
+                it[chapterNumber] = after.chapterNumber
+            }
+        }
+        return candidates.isNotEmpty()
+    }
+
+    /** The chapter keys of [libraryId] with a downloaded chapter. */
+    fun keys(libraryId: String): Set<String> =
+        DownloadedChaptersTable
+            .select(DownloadedChaptersTable.chapterKey)
+            .where { (DownloadedChaptersTable.libraryId eq libraryId) and DownloadedChaptersTable.chapterKey.isNotNull() }
+            .mapTo(mutableSetOf()) { checkNotNull(it[DownloadedChaptersTable.chapterKey]) }
+
+    /** The library works with a downloaded chapter whose key their list no longer has. */
+    fun unaligned(): List<String> {
+        val chapters = ServerLibraryChaptersTable
+        return DownloadedChaptersTable
+            .select(DownloadedChaptersTable.libraryId)
+            .where {
+                DownloadedChaptersTable.chapterKey.isNotNull() and
+                    notExists(
+                        chapters.selectAll().where {
+                            (chapters.libraryId eq DownloadedChaptersTable.libraryId) and
+                                (chapters.chapterKey eq DownloadedChaptersTable.chapterKey)
+                        },
+                    )
+            }.withDistinct()
+            .mapNotNull { it[DownloadedChaptersTable.libraryId] }
+    }
+
+    /** The list of a library work as its downloads are aligned with it; empty outside the library. */
+    class Listed private constructor(
+        chapters: List<LibraryChapter>,
+    ) {
+        private val keys = ChapterKeyBusinessService.keys(chapters)
+        private val numbered = DownloadedChapterBusinessService.numbered(chapters)
+
+        fun align(chapter: DownloadedChapter): DownloadedChapter = DownloadedChapterBusinessService.aligned(chapter, keys, numbered)
+
+        companion object {
+            fun of(libraryId: String?): Listed = Listed(libraryId?.let { LibraryChapterRecords().load(it) }.orEmpty())
+        }
     }
 
     fun insertCandidate(candidate: DownloadCandidate) {
@@ -148,57 +227,50 @@ internal object DownloadedChapterRecords {
         }
     }
 
-    /** The downloaded chapter in the place of [chapter]: its key in its work, or its identity without a key. */
-    fun occupant(chapter: DownloadedChapter): ResultRow? = occupant(chapter.libraryId, chapter.chapterKey, chapter.identity)
-
-    fun occupant(
-        libraryId: String?,
-        key: String?,
-        identity: ChapterIdentity,
-    ): ResultRow? =
-        DownloadedChaptersTable
-            .selectAll()
-            .where {
-                if (key != null) {
-                    (DownloadedChaptersTable.libraryId eq libraryId) and (DownloadedChaptersTable.chapterKey eq key)
-                } else {
-                    (DownloadedChaptersTable.sourceId eq identity.sourceId) and
-                        (DownloadedChaptersTable.mangaId eq identity.mangaId) and
-                        (DownloadedChaptersTable.chapterId eq identity.chapterId) and DownloadedChaptersTable.chapterKey.isNull()
-                }
-            }.singleOrNull()
-
-    /** The effective key of a download of [identity] recorded with [recorded], in the list of [libraryId]. */
-    private fun effectiveKey(
-        libraryId: String,
-        recorded: String?,
-        identity: ChapterIdentity,
-    ): String? {
-        if (recorded != null &&
-            ServerLibraryChaptersTable
-                .selectAll()
-                .where { (ServerLibraryChaptersTable.libraryId eq libraryId) and (ServerLibraryChaptersTable.chapterKey eq recorded) }
-                .any()
-        ) {
-            return recorded
+    /**
+     * Records for removal the copies still waiting to be compared that [belongs] picks: they go with the
+     * downloaded chapter, or the work, whose place they wait for.
+     */
+    fun removeCandidates(
+        now: Long,
+        reason: String,
+        belongs: (DownloadedChapter) -> Boolean,
+    ) {
+        for (candidate in DownloadCandidatesTable.selectAll().map(::candidate).filter { belongs(it.chapter) }) {
+            DownloadCandidatesTable.deleteWhere { DownloadCandidatesTable.downloadId eq candidate.chapter.id }
+            DownloadedChapterBusinessService.relativePath(candidate)?.let { enqueueRemoval(it, candidate.chapter.id, reason, now) }
         }
-        return ServerLibraryChaptersTable
-            .selectAll()
-            .where { (ServerLibraryChaptersTable.libraryId eq libraryId) and (ServerLibraryChaptersTable.chapterId eq identity.chapterId) }
-            .firstOrNull { listedIdentity(it) == identity }
-            ?.get(ServerLibraryChaptersTable.chapterKey)
     }
 
-    private fun listedKeys(libraryId: String): Map<ChapterIdentity, String> =
-        ServerLibraryChaptersTable
-            .selectAll()
-            .where { ServerLibraryChaptersTable.libraryId eq libraryId }
-            .mapNotNull { row -> row[ServerLibraryChaptersTable.chapterKey]?.let { listedIdentity(row) to it } }
-            .toMap()
+    /** The downloaded chapters [chapter] would replace: by its number, its key or, without a key, its identity. */
+    fun occupants(chapter: DownloadedChapter): List<DownloadedChapter> =
+        occupied(chapter.libraryId, chapter.chapterKey, chapter.chapterNumber, chapter.identity)
 
-    private fun listedIdentity(row: ResultRow): ChapterIdentity {
-        val chapter = CatalogJson.chapter(row[ServerLibraryChaptersTable.chapterJson])
-        return ChapterIdentity(chapter.reference.sourceId, chapter.mangaId, row[ServerLibraryChaptersTable.chapterId])
+    /** Whether a chapter of the library work [libraryId] already has a downloaded chapter, by any of what names it. */
+    fun occupied(
+        libraryId: String?,
+        key: String?,
+        number: String?,
+        identity: ChapterIdentity,
+    ): List<DownloadedChapter> {
+        val table = DownloadedChaptersTable
+        val source = (table.sourceId eq identity.sourceId) and (table.mangaId eq identity.mangaId)
+        val conditions =
+            listOfNotNull(
+                number?.let {
+                    (if (libraryId != null) table.libraryId eq libraryId else table.libraryId.isNull() and source) and
+                        (table.chapterNumber eq it)
+                },
+                key?.let { (table.libraryId eq libraryId) and (table.chapterKey eq it) },
+                (source and (table.chapterId eq identity.chapterId) and table.chapterKey.isNull()).takeIf { key == null },
+            )
+        return table.selectAll().where { conditions.reduce { a, b -> a or b } }.map(::domain)
+    }
+
+    /** The downloaded chapter in exactly the place of [chapter]. */
+    fun occupant(chapter: DownloadedChapter): DownloadedChapter? {
+        val place = DownloadedChapterBusinessService.place(chapter)
+        return occupants(chapter).firstOrNull { DownloadedChapterBusinessService.place(it) == place }
     }
 
     private fun entryExists(libraryId: String): Boolean =
@@ -273,4 +345,5 @@ internal object DownloadedChapterRecords {
     }
 
     const val REPLACED = "REPLACED"
+    const val DUPLICATE = "DUPLICATE"
 }

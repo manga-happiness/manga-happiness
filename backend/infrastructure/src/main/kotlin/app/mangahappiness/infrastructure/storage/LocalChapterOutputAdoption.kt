@@ -27,6 +27,7 @@ class LocalChapterOutputAdoption(
         sessionId: String,
         item: StagedImportItem,
         metadata: ChapterMetadata,
+        folder: String,
         cancelled: () -> Boolean,
     ): AdoptedChapter {
         try {
@@ -54,7 +55,7 @@ class LocalChapterOutputAdoption(
                         )
                     }
                 }
-            return AdoptedChapter(pages, processor.process(job, pages, metadata, cancelled))
+            return AdoptedChapter(pages, processor.process(job, pages, metadata, folder, cancelled))
         } finally {
             files.removeJob(job.id)
         }

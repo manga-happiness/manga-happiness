@@ -2,6 +2,7 @@ package app.mangahappiness.infrastructure.storage.exposed.tables
 
 import org.jetbrains.exposed.v1.core.ReferenceOption
 import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
 
@@ -31,6 +32,12 @@ internal object DownloadedChaptersTable : Table("downloaded_chapters") {
         uniqueIndex(relativePath)
         index("downloaded_chapters_key", true, libraryId, chapterKey, filterCondition = { chapterKey.isNotNull() })
         index("downloaded_chapters_identity", true, sourceId, mangaId, chapterId, filterCondition = { chapterKey.isNull() })
+        index("downloaded_chapters_number", true, libraryId, chapterNumber, filterCondition = {
+            libraryId.isNotNull() and chapterNumber.isNotNull()
+        })
+        index("downloaded_chapters_source_number", true, sourceId, mangaId, chapterNumber, filterCondition = {
+            libraryId.isNull() and chapterNumber.isNotNull()
+        })
         index("downloaded_chapters_work", false, sourceId, mangaId)
         index("downloaded_chapters_library", false, libraryId)
     }

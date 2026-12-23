@@ -182,4 +182,60 @@ class ChapterOutputRewriterTest {
         assertEquals(snapshot, fixture.snapshot(chapter))
         assertTrue(fixture.leftovers().isEmpty())
     }
+
+    @Test
+    fun `retitling changes only the series of the metadata, in a folder and in a CBZ`() {
+        for (cbz in listOf(false, true)) {
+            val chapter = fixture.download("retitled-$cbz", cbz)
+            val before = fixture.manifest(chapter)
+            val names = fixture.names(chapter)
+            val images = names.filter { it.endsWith(".png") }.associateWith { fixture.bytes(chapter, it) }
+            val comicInfo = fixture.bytes(chapter, ComicInfoWriter.NAME).toString(Charsets.UTF_8)
+            assertTrue("<Series>Title</Series>" in comicInfo)
+            val served = fixture.served(chapter)
+
+            val result = fixture.rewriter().retitle(chapter, "Só & <Nível>") { false }
+
+            assertTrue(result.changed)
+            assertEquals(ChapterOutputFiles(fixture.downloads).size(fixture.output(chapter)), result.bytes)
+            assertEquals(
+                comicInfo.replace("<Series>Title</Series>", "<Series>Só &amp; &lt;Nível&gt;</Series>"),
+                fixture.bytes(chapter, ComicInfoWriter.NAME).toString(Charsets.UTF_8),
+            )
+            assertEquals(names, fixture.names(chapter))
+            images.forEach { (name, bytes) -> assertArrayEquals(bytes, fixture.bytes(chapter, name), name) }
+            val after = fixture.manifest(chapter)
+            for (key in before.keys - "metadata") assertEquals(before[key], after[key], key)
+            ChapterOutputFiles(fixture.downloads)
+                .validate(fixture.output(chapter), ExpectedOutput(chapter.id, ManifestIdentity.of(chapter), cbz))
+            assertEquals(served, fixture.served(chapter))
+            // The same name again rewrites nothing.
+            assertFalse(fixture.rewriter().retitle(chapter, "Só & <Nível>") { false }.changed)
+            assertTrue(fixture.leftovers().isEmpty())
+        }
+    }
+
+    @Test
+    fun `an output without metadata gets none from a retitle`() {
+        val outputs = DownloadedOutputs(fixture.downloads)
+        for (cbz in listOf(false, true)) {
+            val chapter = DownloadedOutputs.chapter("plain-$cbz", outputs.write("plain-$cbz", cbz = cbz))
+            fixture.repository.register(chapter)
+            val snapshot = fixture.snapshot(chapter)
+            assertFalse(fixture.rewriter().retitle(chapter, "New") { false }.changed)
+            assertEquals(snapshot, fixture.snapshot(chapter))
+        }
+    }
+
+    @Test
+    fun `a stop in the middle of a retitle leaves a whole output after the recovery`() {
+        val chapter = fixture.download("stopped", cbz = false)
+        for (step in listOf(RewriteStep.MARKER_WRITTEN, RewriteStep.ORIGINAL_MOVED, RewriteStep.REPLACED)) {
+            val stopped = directory.resolve("stopped-$step")
+            fixture.rewriter(reached = { if (it == step) fixture.stop(stopped) }).retitle(chapter, "At $step") { false }
+            fixture.rewriter(root = stopped).recover()
+            assertNotNull(fixture.served(chapter, stopped), "$step")
+            assertTrue(fixture.leftovers(stopped).isEmpty(), "$step")
+        }
+    }
 }

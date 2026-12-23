@@ -2,6 +2,7 @@ package app.mangahappiness.infrastructure.storage
 
 import app.mangahappiness.application.FileFailure
 import app.mangahappiness.application.models.ChapterOutput
+import app.mangahappiness.domain.services.OutputLayoutBusinessService
 import app.mangahappiness.infrastructure.json.JsonValues
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -46,20 +47,15 @@ internal class ChapterOutputFiles(
 
     /**
      * The output at [relativePath] of downloaded chapter [id]: a path of the output layout
-     * (`library/manga-…/chapter-…-<id>`, `.cbz` exactly for a CBZ) under the root, never through a link.
+     * (`OutputLayoutBusinessService`, `.cbz` exactly for a CBZ) under the root, never through a link.
      */
     fun output(
         relativePath: String,
         id: String,
         cbz: Boolean,
     ): Path {
-        val parts = relativePath.split('/')
-        if (parts.size != 3 || parts[0] != "library" || !parts[1].startsWith("manga-") || !parts[2].startsWith("chapter-") ||
-            !parts[2].endsWith(if (cbz) "-$id.cbz" else "-$id") || parts.any { it.isEmpty() || it == "." || it == ".." || '\\' in it }
-        ) {
-            throw FileFailure("INVALID_OUTPUT_PATH")
-        }
-        return owned(relativePath)
+        val place = OutputLayoutBusinessService.place(relativePath, id, cbz) ?: throw FileFailure("INVALID_OUTPUT_PATH")
+        return owned(place.relativePath)
     }
 
     /**

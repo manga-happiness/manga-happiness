@@ -131,28 +131,6 @@ internal class ReadingProgressPersistenceAdapter(
             }
         }
 
-    override fun carryRead(equivalents: Map<ChapterIdentity, ChapterIdentity>): Int =
-        db.write {
-            var created = 0
-            for ((from, to) in equivalents) {
-                val readers =
-                    ChapterProgressTable
-                        .selectAll()
-                        .where {
-                            (ChapterProgressTable.sourceId eq from.sourceId) and (ChapterProgressTable.mangaId eq from.mangaId) and
-                                (ChapterProgressTable.chapterId eq from.chapterId) and (ChapterProgressTable.state eq READ)
-                        }.orderBy(ChapterProgressTable.id to SortOrder.ASC)
-                        .toList()
-                for (reader in readers) {
-                    val readerId = reader[ChapterProgressTable.userId]
-                    if (find(readerId, to) != null) continue
-                    write(null, readerId, to, ReadingState.READ, null, ChapterKeyLookup.key(to))
-                    created++
-                }
-            }
-            created
-        }
-
     /** The rows a version's progress is decided from: its own and the other rows of its chapter key. */
     private class Resolved(
         val own: ResultRow?,

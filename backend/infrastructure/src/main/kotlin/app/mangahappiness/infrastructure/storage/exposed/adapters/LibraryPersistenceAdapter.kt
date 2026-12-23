@@ -69,6 +69,7 @@ internal class LibraryPersistenceAdapter(
     private val chapters: LibraryChapterRecords? = null,
     private val checkZone: ZoneId = ZoneId.systemDefault(),
     errorEvents: LibraryUpdateErrorEvents = LibraryUpdateErrorEvents(db),
+    private val folderEvents: WorkFolderEvents = WorkFolderEvents(db),
 ) : LibraryRepository,
     CatalogCacheSettingsStore,
     WorkClassificationStore {
@@ -196,6 +197,7 @@ internal class LibraryPersistenceAdapter(
             }
             linkUnattachedJobs(id, identity.sourceId, identity.mangaId)
             DownloadedChapterRecords.link(id, identity.sourceId, identity.mangaId)
+            if (WorkFolderRecords.adopt(identity, id, snapshot.details.manga.title)) folderEvents.changed()
             ReaderWorkPreferenceKeys.toEntry(identity.sourceId, identity.mangaId, id)
             TrackerLinkKeys.toEntry(identity.sourceId, identity.mangaId, id)
             val optedIn =
@@ -348,6 +350,13 @@ internal class LibraryPersistenceAdapter(
                 }
             if (changed != 1) throw SourceFailure("STALE_LIBRARY_BINDING")
             updateErrors.delete(libraryId)
+            // The work keeps its folder, which follows the name the person chose for the work, and the
+            // chapters downloaded from the new source before it was in the library join it.
+            val title = keptTitle ?: snapshot.details.manga.title
+            WorkFolderRecords.retitle(libraryId, title)
+            DownloadedChapterRecords.link(libraryId, identity.sourceId, identity.mangaId)
+            WorkFolderRecords.adopt(identity, libraryId, title)
+            folderEvents.changed()
             chapters?.baseline(libraryId, snapshot.details, snapshot.chaptersObtainedAt ?: snapshot.obtainedAt)?.let { baseline ->
                 planCheck(libraryId, baseline)
             }
@@ -368,6 +377,17 @@ internal class LibraryPersistenceAdapter(
             works.forEach { libraryId -> db.write { records.fillReleaseDates(libraryId) } }
             filled += works.size
         }
+    }
+
+    /**
+     * Gives back their chapter to the downloads of works migrated by an earlier version, whose keys
+     * their lists no longer have: the listed chapter of the same number. In one short transaction
+     * per work, without reading files; answers how many works it looked at.
+     */
+    fun alignDownloads(): Int {
+        val works = db.read { DownloadedChapterRecords.unaligned() }
+        works.forEach { libraryId -> db.write { DownloadedChapterRecords.align(libraryId) } }
+        return works.size
     }
 
     override fun propagateSourceNsfw(): Boolean = db.read { propagates() }

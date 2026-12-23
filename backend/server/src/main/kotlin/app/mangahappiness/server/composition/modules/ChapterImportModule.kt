@@ -36,6 +36,7 @@ class ChapterImportModule(
                 downloads.outputReader,
                 downloads.chapterGuard,
                 sourceLanguage = sources.service::language,
+                folders = downloads.folders,
             ),
         )
     val service =

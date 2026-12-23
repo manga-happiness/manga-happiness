@@ -72,8 +72,10 @@ internal object ManifestIdentity {
 
     /**
      * Whether [manifest] agrees with [expected]: a manifest without `chapter` agrees, one with a
-     * malformed or different identity does not. The chapter key must be equal when both have one; a
-     * manifest written before its chapter gained a key has none.
+     * malformed identity or naming another source, work or chapter does not. The number and the key it
+     * records are those the chapter had when the output was made: the source may correct the number,
+     * and a migrated work gives the chapter the key of its number in the new list, so the record alone
+     * says which they are now.
      */
     fun matches(
         manifest: JsonElement,
@@ -82,8 +84,7 @@ internal object ManifestIdentity {
         if (!present(manifest)) return true
         val identity = read(manifest) ?: return false
         return identity.sourceId == expected.sourceId && identity.mangaId == expected.mangaId &&
-            identity.chapterId == expected.chapterId && identity.number == expected.number &&
-            (identity.key == null || expected.key == null || identity.key == expected.key)
+            identity.chapterId == expected.chapterId
     }
 
     /** The downloaded chapter id a manifest names in `downloadId`; null when it names none. */

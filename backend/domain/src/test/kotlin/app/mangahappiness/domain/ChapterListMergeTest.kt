@@ -254,4 +254,39 @@ class ChapterListMergeTest {
         assertEquals("key-local", moved.key)
         assertTrue(moved.local)
     }
+
+    private fun keys(chapters: List<LibraryChapter>) = chapters.associate { it.id to it.key }
+
+    @Test
+    fun `the first list after a migration keeps the keys of the numbers the work had`() {
+        val previous = durable(chapter("a3", "3"), chapter("a2", "2"), chapter("a1", "1"), chapter("extra", null, "Extra"))
+        val next =
+            durable(
+                chapter("b4", "4"),
+                chapter("b3v2", "3", "Capítulo 3v2"),
+                chapter("b3", "3"),
+                chapter("b1", "1"),
+                chapter("more", null, "Extra"),
+            )
+        val before = keys(previous)
+        val own = keys(next)
+        val after = keys(ChapterListBusinessService.inheritingKeys(previous, next, emptySet()))
+        assertEquals(before["a1"], after["b1"])
+        // The latest version of a number stands for it; the others are chapters of their own.
+        assertEquals(before["a3"], after["b3v2"])
+        assertEquals(own["b3"], after["b3"])
+        assertEquals(own["b4"], after["b4"])
+        assertEquals(own["more"], after["more"])
+        assertEquals(after.size, after.values.toSet().size)
+    }
+
+    @Test
+    fun `of several versions the migrated work had, the downloaded one gives its key`() {
+        val previous = durable(chapter("a1v2", "1", "Capítulo 1v2"), chapter("a1", "1"))
+        val next = durable(chapter("b1", "1"))
+        val before = keys(previous)
+        assertEquals(before["a1v2"], keys(ChapterListBusinessService.inheritingKeys(previous, next, emptySet()))["b1"])
+        val downloaded = setOf(checkNotNull(before["a1"]))
+        assertEquals(before["a1"], keys(ChapterListBusinessService.inheritingKeys(previous, next, downloaded))["b1"])
+    }
 }

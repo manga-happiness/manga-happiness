@@ -5,8 +5,11 @@ import app.mangahappiness.application.FileFailure
 import app.mangahappiness.application.WorkLog
 import app.mangahappiness.application.models.ChapterMetadata
 import app.mangahappiness.application.models.ChapterOutput
+import app.mangahappiness.application.models.WorkFolderPlacement
 import app.mangahappiness.application.ports.DownloadProcessingActivity
+import app.mangahappiness.application.ports.WorkFolderPlaces
 import app.mangahappiness.application.stores.QueueStore
+import app.mangahappiness.domain.models.catalog.MangaIdentity
 import app.mangahappiness.domain.models.download.DownloadJob
 import app.mangahappiness.domain.models.download.JobStatus
 import app.mangahappiness.domain.services.DownloadBusinessService
@@ -26,6 +29,7 @@ class ProcessingCoordinator(
     private val worker: ExecutorService = Executors.newSingleThreadExecutor(),
     private val log: WorkLog = WorkLog.NONE,
     private val sourceLanguage: (String) -> String? = { null },
+    private val folders: WorkFolderPlaces = WorkFolderPlaces.UNRECORDED,
 ) : AutoCloseable,
     DownloadProcessingActivity {
     private data class Active(
@@ -33,6 +37,8 @@ class ProcessingCoordinator(
         val cancelled: AtomicBoolean,
         val future: Future<ChapterOutput>,
         val settlement: AtomicInteger,
+        /** Keeps the work's folder from being renamed until the downloaded chapter is registered. */
+        val placement: WorkFolderPlacement,
     )
 
     private var active: Active? = null
@@ -64,7 +70,7 @@ class ProcessingCoordinator(
                 work.cancelled.set(true)
                 work.settlement.compareAndSet(0, 2)
                 work.future.cancel(true)
-                if (work.settlement.get() == 2) active = null
+                if (work.settlement.get() == 2) finish(work)
             } else if (work.future.isDone && work.settlement.get() == 2) {
                 try {
                     val output = work.future.get()
@@ -88,7 +94,7 @@ class ProcessingCoordinator(
                     queue.updateJob(DownloadBusinessService.transition(current.copy(errorCode = code), JobStatus.FAILED, now()))
                     log.within(mapOf("source" to current.sourceId, "job" to current.id)) { log.warn("Processing failed code=$code") }
                 }
-                active = null
+                finish(work)
             }
         }
         if (active == null) {
@@ -96,22 +102,32 @@ class ProcessingCoordinator(
             val cancelled = AtomicBoolean(false)
             val pages = queue.pages(job.id)
             val settlement = AtomicInteger(0)
+            val placement = folders.place(job.libraryId, MangaIdentity(job.sourceId, job.mangaId), job.mangaTitle)
+            val folder = placement.folder
             val future =
                 worker.submit(
                     Callable {
                         if (!settlement.compareAndSet(0, 1)) throw java.util.concurrent.CancellationException()
                         try {
                             log.within(mapOf("source" to job.sourceId, "job" to job.id)) {
-                                val metadata = ChapterMetadata.fromJob(job, sourceLanguage(job.sourceId))
-                                processor.process(job, pages, metadata) { cancelled.get() || Thread.currentThread().isInterrupted }
+                                val metadata = ChapterMetadata.fromJob(job, sourceLanguage(job.sourceId)).copy(series = folder.series)
+                                processor.process(job, pages, metadata, folder.name) {
+                                    cancelled.get() ||
+                                        Thread.currentThread().isInterrupted
+                                }
                             }
                         } finally {
                             settlement.set(2)
                         }
                     },
                 )
-            active = Active(job, cancelled, future, settlement)
+            active = Active(job, cancelled, future, settlement, placement)
         }
+    }
+
+    private fun finish(work: Active) {
+        active = null
+        work.placement.close()
     }
 
     @Synchronized

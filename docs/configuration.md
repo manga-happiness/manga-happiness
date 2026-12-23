@@ -29,6 +29,19 @@ These go in `.env` and are used by the example [compose.yaml](../compose.yaml):
 
 Do not edit the database or the sessions while the container runs.
 
+### Download folders
+
+Every chapter of a work is in one folder of `library/`, named after the work and its ID on this server, whatever source each chapter came from:
+
+```text
+library/
+  Solo Leveling [mh-01JFABCDEFGHJKMNPQRSTVWXYZ]/
+    chapter-Chapter 1-<download id>.cbz
+    chapter-Chapter 2-<download id>.cbz
+```
+
+The folder keeps its ID when the work moves to another source, and its name follows the name a curator gives the work; a source that renames the work changes neither. Each chapter number has one file: downloading it again, from any source or version, replaces the previous file. You can keep other files, such as a cover for another reader, in the folder; the server never touches them. Do not rename the folders or the chapters: the server manages them.
+
 ## File ownership
 
 By default the application runs as user and group `10001`, so downloaded chapters belong to `10001:10001` on the host and other apps (or you) may not be able to change them. To make them belong to your user, set `MANGA_PUID` and `MANGA_PGID` on the service (run `id` on the host to see yours):

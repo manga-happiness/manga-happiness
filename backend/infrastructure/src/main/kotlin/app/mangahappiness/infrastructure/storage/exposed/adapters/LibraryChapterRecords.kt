@@ -111,18 +111,26 @@ internal class LibraryChapterRecords(
 
     /**
      * Replaces the list of [libraryId] with [details] as a baseline seen at [at]. Its local chapters
-     * are kept, now naming the source work of [details], and merge into its chapters by number.
+     * are kept, now naming the source work of [details], and merge into its chapters by number. After a
+     * migration, the chapters whose number the previous list had keep its keys.
      */
     fun baseline(
         libraryId: String,
         details: MangaDetails,
         at: Long,
     ): List<LibraryChapter> {
-        val locals = ChapterListBusinessService.keptLocals(load(libraryId), details.manga.reference)
+        val previous = load(libraryId)
+        val locals = ChapterListBusinessService.keptLocals(previous, details.manga.reference)
         ServerLibraryChaptersTable.deleteWhere { ServerLibraryChaptersTable.libraryId eq libraryId }
         val merged = ChapterListBusinessService.merge(locals, details.chapters, details.manga.title, at, baseline = true, zone = zone)
-        write(libraryId, merged.chapters)
-        return merged.chapters
+        if (previous.isEmpty()) {
+            write(libraryId, merged.chapters)
+            return merged.chapters
+        }
+        ChapterKeyLookup.keepProgress(previous)
+        val chapters = ChapterListBusinessService.inheritingKeys(previous, merged.chapters, DownloadedChapterRecords.keys(libraryId))
+        write(libraryId, chapters)
+        return chapters
     }
 
     /**
@@ -239,7 +247,7 @@ internal class LibraryChapterRecords(
 
     /**
      * Writes every chapter of [list] at its position; chapters already stored keep their row. The
-     * downloaded chapters of the work without a key take the key the list now gives them.
+     * downloaded chapters of the work take the key and the number the list now gives them.
      */
     private fun write(
         libraryId: String,
@@ -283,7 +291,7 @@ internal class LibraryChapterRecords(
                 }
             }
         }
-        DownloadedChapterRecords.key(libraryId)
+        DownloadedChapterRecords.align(libraryId)
         forgetThumbnailsOutsideList(libraryId)
     }
 

@@ -56,6 +56,8 @@ import app.mangahappiness.infrastructure.storage.exposed.adapters.TrackerConnect
 import app.mangahappiness.infrastructure.storage.exposed.adapters.TrackerLinkPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.UserPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.WebhookPersistenceAdapter
+import app.mangahappiness.infrastructure.storage.exposed.adapters.WorkFolderEvents
+import app.mangahappiness.infrastructure.storage.exposed.adapters.WorkFolderPersistenceAdapter
 import com.zaxxer.hikari.HikariDataSource
 import org.flywaydb.core.Flyway
 import java.nio.file.Files
@@ -124,6 +126,7 @@ class BusinessPersistence(
             val categories = CategoryPersistenceAdapter(db, now)
             val chapterUpdates = ChapterUpdateEvents(db)
             val updateErrors = LibraryUpdateErrorEvents(db)
+            val folderEvents = WorkFolderEvents(db)
             val library =
                 LibraryPersistenceAdapter(
                     db,
@@ -131,8 +134,10 @@ class BusinessPersistence(
                     chapters = LibraryChapterRecords(updates = chapterUpdates, zone = zone),
                     checkZone = zone,
                     errorEvents = updateErrors,
+                    folderEvents = folderEvents,
                 )
             library.fillReleaseDates()
+            library.alignDownloads()
             val coverMetadata = LibraryCoverPersistenceAdapter(db)
             val covers = FileLibraryCoverStore(coversDirectory, coverMetadata).also { it.sweep() }
             val thumbnailMetadata = ChapterThumbnailPersistenceAdapter(db)
@@ -194,7 +199,8 @@ class BusinessPersistence(
                     RunnerSettingsPersistenceAdapter(db),
                     RunnerReleasePersistenceAdapter(db),
                     LogSettingsPersistenceAdapter(db),
-                    DownloadedChapterPersistenceAdapter(db, events, now),
+                    DownloadedChapterPersistenceAdapter(db, events, now, folderEvents),
+                    WorkFolderPersistenceAdapter(db, folderEvents),
                     ChapterMaintenancePersistenceAdapter(db),
                     RealTimeConversionPersistenceAdapter(db),
                     OpdsSettingsPersistenceAdapter(db),

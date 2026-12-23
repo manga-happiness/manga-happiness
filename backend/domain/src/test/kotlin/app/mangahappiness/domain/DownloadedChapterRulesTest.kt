@@ -102,7 +102,11 @@ class DownloadedChapterRulesTest {
         assertEquals("old", DownloadedChapterBusinessService.replaced(existing, downloaded("new", "cap-225", "key-225"))?.id)
         assertNull(DownloadedChapterBusinessService.replaced(existing, downloaded("old", "obra/cap-225", "key-225")))
         assertEquals("free", DownloadedChapterBusinessService.replaced(existing, downloaded("again", "cap-1"))?.id)
-        assertNull(DownloadedChapterBusinessService.replaced(existing, downloaded("variant", "cap-225v2", "key-225v2")))
+        // Another variant of the number takes its place too; another number, or another work, does not.
+        assertEquals("old", DownloadedChapterBusinessService.replaced(existing, downloaded("variant", "cap-225v2", "key-225v2"))?.id)
+        assertNull(
+            DownloadedChapterBusinessService.replaced(existing, downloaded("next", "cap-226", "key-226").copy(chapterNumber = "226")),
+        )
         assertNull(DownloadedChapterBusinessService.replaced(existing, downloaded("elsewhere", "cap-225", "key-225", libraryId = "work-2")))
     }
 

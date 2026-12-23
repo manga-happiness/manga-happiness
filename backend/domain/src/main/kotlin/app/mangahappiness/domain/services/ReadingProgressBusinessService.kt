@@ -115,31 +115,8 @@ object ReadingProgressBusinessService {
         return ChapterProgress(identity, mark.state, null, own?.revision ?: mark.revision, mark.updatedAt)
     }
 
-    /**
-     * Chapters of the previous edition whose read state may move to the new one after a migration:
-     * only when both lists number every chapter and a number appears exactly once on each side.
-     * Anything else is ambiguous and keeps only the old history.
-     */
-    fun equivalents(
-        previous: List<Chapter>,
-        next: List<Chapter>,
-    ): Map<ChapterIdentity, ChapterIdentity> {
-        val before = unique(previous) ?: return emptyMap()
-        val after = unique(next) ?: return emptyMap()
-        return before.entries
-            .mapNotNull { (number, chapter) -> after[number]?.let { identity(chapter) to identity(it) } }
-            .filter { (from, to) -> from != to }
-            .toMap()
-    }
-
     /** The canonical chapter number, when the chapter has one. */
     fun number(chapter: Chapter): BigDecimal? = ChapterNumber.of(chapter)?.value
-
-    private fun unique(chapters: List<Chapter>): Map<BigDecimal, Chapter>? {
-        val numbers = chapters.map { number(it) ?: return null }
-        val counts = numbers.groupingBy { it }.eachCount()
-        return chapters.indices.filter { counts[numbers[it]] == 1 }.associate { numbers[it] to chapters[it] }
-    }
 
     private val STARTED = setOf(ReadingState.READING, ReadingState.READ)
 }

@@ -20,6 +20,7 @@ import app.mangahappiness.infrastructure.storage.PersistenceFixture
 import app.mangahappiness.infrastructure.storage.WithPersistence
 import app.mangahappiness.infrastructure.storage.exposed.BusinessPersistence
 import app.mangahappiness.infrastructure.storage.exposed.adapters.DownloadedChapterRecords
+import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryChaptersTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryEntriesTable
 import org.flywaydb.core.Flyway
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -168,5 +170,50 @@ class RestoreDownloadedChaptersTest {
         assertTrue(deletions().contains("chapter-c-extra"))
         assertTrue(deletions().contains("chapter-c-doomed-1"))
         assertTrue(SqliteBackupDatabase.rows(restored(), "server_library_entries", listOf("library_id")).none { it[0] == "doomed" })
+    }
+
+    @Test
+    fun `two variants of one number in the download folder keep the most recent output`() {
+        val fixture = live()
+        // The source also lists another version of chapter 1.
+        fixture.write {
+            ServerLibraryChaptersTable.insert {
+                it[libraryId] = "work"
+                it[chapterId] = "listed-v2"
+                it[chapterJson] =
+                    """{"reference":{"sourceId":"source","id":"listed-v2","json":"{}","url":null},"mangaId":"manga","name":"Listed v2","number":"1"}"""
+                it[numberCanonical] = "1"
+                it[position] = 9
+                it[firstSeenAt] = 1
+                it[lastSeenAt] = 1
+                it[availableAtSource] = 1
+                it[chapterKey] = "44444444-4444-4444-8444-444444444444"
+            }
+        }
+        val snapshot = directory.resolve("snapshot.sqlite")
+        fixture.persistence.backupSnapshots.snapshot(snapshot, setOf(BackupGroup.SERVER_LIBRARY))
+        val schema = SqliteBackupDatabase.open(snapshot).use(SqliteBackupDatabase::schemaVersion)!!
+        val older = downloads.root.resolve(downloads.write("older", chapter = identity("listed")))
+        val newer = downloads.root.resolve(downloads.write("newer", chapter = identity("listed-v2")))
+        Files.setLastModifiedTime(older, FileTime.fromMillis(1_000_000))
+        Files.setLastModifiedTime(newer, FileTime.fromMillis(2_000_000))
+        val workspace = workspace(fixture)
+        workspace.begin("session", keepDownloads = true, createdAt = 1)
+        Files.newInputStream(backup(snapshot, schema, setOf(BackupGroup.SERVER_LIBRARY))).use { workspace.receive(it, Long.MAX_VALUE) }
+        val prepared = workspace.prepare(null, admin)
+        workspace.apply(
+            plan(
+                prepared.works,
+                setOf(BackupGroup.SERVER_LIBRARY),
+                adopted =
+                    listOf(
+                        output("older", RestoreOutputState.ADOPTED, "listed"),
+                        output("newer", RestoreOutputState.ADOPTED, "listed-v2"),
+                    ),
+            ),
+        )
+        val rows = SqliteBackupDatabase.rows(restored(), "downloaded_chapters", listOf("download_id", "chapter_number"))
+        assertEquals(listOf(listOf("newer", "1")), rows)
+        assertTrue(deletions().contains("chapter-c-older"))
     }
 }

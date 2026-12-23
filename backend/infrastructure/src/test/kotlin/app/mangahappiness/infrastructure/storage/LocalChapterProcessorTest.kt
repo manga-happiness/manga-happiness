@@ -3,6 +3,7 @@ package app.mangahappiness.infrastructure.storage
 import app.mangahappiness.application.FileFailure
 import app.mangahappiness.application.ImageEngineFailure
 import app.mangahappiness.application.SourceDownloadCleanup
+import app.mangahappiness.application.models.ChapterMetadata
 import app.mangahappiness.application.models.LogFilter
 import app.mangahappiness.application.models.LogLevel
 import app.mangahappiness.application.models.SourceImage
@@ -105,6 +106,7 @@ class LocalChapterProcessorTest {
                     job: DownloadJob,
                     pages: List<DownloadPage>,
                     metadata: app.mangahappiness.application.models.ChapterMetadata,
+                    folder: String,
                     cancelled: () -> Boolean,
                 ): app.mangahappiness.application.models.ChapterOutput {
                     check(
@@ -158,6 +160,50 @@ class LocalChapterProcessorTest {
             assertEquals(SourceOperationPhase.SUCCEEDED, lifecycle.operation("stubborn-removal").phase)
             assertFalse(Files.exists(late))
         }
+    }
+
+    @Test
+    fun `the output goes to the folder it is given, taking one an earlier version left unrecorded`() {
+        val root = directory.resolve("downloads")
+        val processor = LocalChapterProcessor(root, files, testTransformer(), testWriter())
+        for (cbz in listOf(false, true)) {
+            repository.saveSettings(DownloadSettings(saveAsCbz = cbz, splitTallImages = false))
+            val job = prepare("placed-$cbz")
+            val pages = repository.pages(job.id)
+            val metadata = ChapterMetadata.fromJob(job).copy(series = "Folder name")
+            val legacy = "manga-Title-" + DownloadedOutputs.sha256("source".toByteArray()).take(8)
+            val before = processor.process(job, pages, folder = legacy) { false }
+            assertEquals("library/$legacy", before.path.substringBeforeLast('/'))
+
+            val output = processor.process(job, pages, metadata, "Title [work]") { false }
+            assertEquals("library/Title [work]/${before.path.substringAfterLast('/')}", output.path)
+            assertEquals("Folder name", output.series)
+            assertFalse(Files.exists(root.resolve(before.path)))
+            assertTrue(Files.exists(root.resolve(output.path)))
+        }
+        val job = prepare("refused")
+        for (folder in listOf("..", "Title", "a/b [work]")) {
+            val failure =
+                assertThrows(FileFailure::class.java) { processor.process(job, repository.pages(job.id), folder = folder) { false } }
+            assertEquals("INVALID_OUTPUT_PATH", failure.code, folder)
+        }
+    }
+
+    @Test
+    fun `removing a work deletes what its jobs promoted without a record, in the folder of the work or in an earlier one`() {
+        val root = directory.resolve("downloads")
+        val folder = "Renamed [work]"
+        val processor = LocalChapterProcessor(root, files, testTransformer(), testWriter(), folders = { folder })
+        val legacy = "manga-Title-" + DownloadedOutputs.sha256("source".toByteArray()).take(8)
+        val outputs =
+            listOf(folder, legacy).map { place ->
+                val job = prepare("orphan-$place")
+                val output = processor.process(job, repository.pages(job.id), folder = place) { false }
+                assertTrue(repository.updateJob(job.copy(status = JobStatus.CANCELLED)))
+                processor.cleanForLibraryRemoval(checkNotNull(repository.job(job.id)))
+                root.resolve(output.path)
+            }
+        assertTrue(outputs.none(Files::exists))
     }
 
     @Test
@@ -393,7 +439,7 @@ class LocalChapterProcessorTest {
                     scalar(chapter.field(it))
                 },
             )
-            // The same output revalidated for a job naming another chapter or number is a conflict.
+            // The same output revalidated for a job naming another chapter is a conflict.
             val conflict =
                 assertThrows(FileFailure::class.java) {
                     LocalChapterProcessor(
@@ -401,7 +447,7 @@ class LocalChapterProcessorTest {
                         files,
                         testTransformer(),
                         testWriter(),
-                    ).process(job.copy(chapterNumber = "13"), repository.pages(job.id)) { false }
+                    ).process(job.copy(chapterId = "another"), repository.pages(job.id)) { false }
                 }
             assertEquals("OUTPUT_CONFLICT", conflict.code)
             assertEquals(

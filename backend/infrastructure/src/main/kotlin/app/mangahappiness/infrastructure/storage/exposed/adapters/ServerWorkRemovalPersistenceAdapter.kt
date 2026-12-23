@@ -106,6 +106,11 @@ internal class ServerWorkRemovalPersistenceAdapter(
             DownloadedChapterRecords.enqueueRemoval(chapter.relativePath, chapter.id, WORK_REMOVED, time)
             events.append("downloaded", chapter.id)
         }
+        // So do the copies of its chapters still waiting to be compared.
+        DownloadedChapterRecords.removeCandidates(time, WORK_REMOVED) { chapter ->
+            chapter.libraryId == libraryId ||
+                (chapter.libraryId == null && MangaIdentity(chapter.sourceId, chapter.mangaId) in work.identities)
+        }
         library.removeById(libraryId)
     }
 

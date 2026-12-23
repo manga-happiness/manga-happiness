@@ -27,9 +27,11 @@ import app.mangahappiness.domain.models.catalog.ChapterNumber
 import app.mangahappiness.domain.models.download.DownloadJob
 import app.mangahappiness.domain.models.download.JobOrigin
 import app.mangahappiness.domain.models.download.JobStatus
+import app.mangahappiness.domain.models.download.WorkFolderOwner
 import app.mangahappiness.domain.models.source.SourceReference
 import app.mangahappiness.domain.models.source.lifecycle.InstallationStatus
 import app.mangahappiness.domain.models.source.lifecycle.SourceOperationPhase
+import app.mangahappiness.domain.services.OutputLayoutBusinessService
 import java.io.IOException
 import java.io.InputStream
 import java.io.UncheckedIOException
@@ -59,6 +61,10 @@ class RestoreService(
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val maxUploadBytes: Long = 16L * 1024 * 1024 * 1024,
+    /** The folder of a restored work by its library id and name: the one it already has on this server, if any. */
+    private val folderName: (libraryId: String, title: String) -> String = { libraryId, title ->
+        OutputLayoutBusinessService.folder(title, WorkFolderOwner.Library(libraryId)).name
+    },
 ) {
     /** The current session with the progress of running installations, or null. */
     @Synchronized
@@ -519,7 +525,7 @@ class RestoreService(
             )
         return try {
             val metadata = ChapterMetadata.fromJob(job, sources.language(sourceId))
-            RestoreAdoptedOutput(job, adoption.adopt(job, sessionId, item, metadata))
+            RestoreAdoptedOutput(job, adoption.adopt(job, sessionId, item, metadata, folderName(work.libraryId, job.mangaTitle)))
         } catch (_: FileFailure) {
             null
         } catch (_: IOException) {

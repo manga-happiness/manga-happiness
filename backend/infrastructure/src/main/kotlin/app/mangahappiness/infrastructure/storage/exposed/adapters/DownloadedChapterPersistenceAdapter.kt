@@ -37,6 +37,7 @@ internal class DownloadedChapterPersistenceAdapter(
     private val db: BusinessDatabase,
     private val events: QueueEventWriter,
     private val now: () -> Long,
+    private val folderEvents: WorkFolderEvents = WorkFolderEvents(db),
 ) : DownloadedChapterStore,
     OutputRemovalStore,
     DownloadCandidateStore {
@@ -141,6 +142,7 @@ internal class DownloadedChapterPersistenceAdapter(
                 val key = chapter?.chapterKey
                 // A local chapter has no other copy; without its download it leaves the work's list.
                 if (libraryId != null && key != null) chapters.removeLocal(libraryId, key)
+                chapter?.let(::removeCopies)
                 events.append(DOWNLOADED, id)
             }
             deleted
@@ -154,9 +156,18 @@ internal class DownloadedChapterPersistenceAdapter(
             val chapter = DownloadedChapterRecords.downloaded(id) ?: return@write false
             DownloadedChaptersTable.deleteWhere { DownloadedChaptersTable.downloadId eq id }
             DownloadedChapterRecords.enqueueRemoval(chapter.relativePath, chapter.id, reason, now())
+            removeCopies(chapter)
             events.append(DOWNLOADED, id)
             true
         }
+
+    /** The older copies of a deleted chapter go too, or the choice between them would bring it back. */
+    private fun removeCopies(chapter: DownloadedChapter) {
+        val place = DownloadedChapterBusinessService.place(chapter)
+        DownloadedChapterRecords.removeCandidates(now(), DownloadedChapterRecords.DUPLICATE) {
+            DownloadedChapterBusinessService.place(it) == place
+        }
+    }
 
     override fun measured(
         id: String,
@@ -168,6 +179,32 @@ internal class DownloadedChapterPersistenceAdapter(
             ) { it[DownloadedChaptersTable.bytes] = bytes }
         }
     }
+
+    override fun moved(
+        id: String,
+        fromPath: String,
+        toPath: String,
+    ): Boolean =
+        db.write {
+            DownloadedChaptersTable.update({
+                (DownloadedChaptersTable.downloadId eq id) and (DownloadedChaptersTable.relativePath eq fromPath)
+            }) { it[relativePath] = toPath } == 1
+        }
+
+    override fun retitled(
+        id: String,
+        relativePath: String,
+        series: String,
+        bytes: Long,
+    ): Boolean =
+        db.write {
+            DownloadedChaptersTable.update({
+                (DownloadedChaptersTable.downloadId eq id) and (DownloadedChaptersTable.relativePath eq relativePath)
+            }) {
+                it[mangaTitle] = series
+                it[DownloadedChaptersTable.bytes] = bytes
+            } == 1
+        }
 
     override fun relocated(
         id: String,
@@ -214,16 +251,27 @@ internal class DownloadedChapterPersistenceAdapter(
         }
 
     override fun finish(removal: OutputRemoval) {
-        db.write { OutputRemovalsTable.deleteWhere { OutputRemovalsTable.id eq removal.id } }
+        // A removal whose folder was renamed meanwhile stays, to be tried at the path it has now.
+        db.write {
+            OutputRemovalsTable.deleteWhere {
+                (OutputRemovalsTable.id eq removal.id) and (OutputRemovalsTable.relativePath eq removal.relativePath)
+            }
+        }
     }
 
     override fun hasCandidates(): Boolean = db.read { DownloadCandidatesTable.selectAll().limit(1).any() }
 
     override fun groups(): List<DownloadCandidateGroup> =
         db.read {
-            val candidates = DownloadCandidatesTable.selectAll().map(DownloadedChapterRecords::candidate)
+            val lists = HashMap<String?, DownloadedChapterRecords.Listed>()
+            val candidates =
+                DownloadCandidatesTable.selectAll().map(DownloadedChapterRecords::candidate).map { candidate ->
+                    val chapter = candidate.chapter
+                    val aligned = lists.getOrPut(chapter.libraryId) { DownloadedChapterRecords.Listed.of(chapter.libraryId) }.align(chapter)
+                    candidate.copy(chapter = aligned.copy(chapterKey = aligned.chapterKey ?: chapter.chapterKey))
+                }
             DownloadedChapterBusinessService.groups(candidates).map { group ->
-                val current = DownloadedChapterRecords.occupant(group.first().chapter)?.let(DownloadedChapterRecords::domain)
+                val current = DownloadedChapterRecords.occupant(group.first().chapter)
                 val all = if (current == null) group else group + DownloadedChapterRecords.asCandidate(current)
                 DownloadCandidateGroup(current, all.sortedWith(DownloadedChapterBusinessService.NEWEST_FIRST))
             }
@@ -236,17 +284,15 @@ internal class DownloadedChapterPersistenceAdapter(
         removed: List<DownloadedChapter>,
     ): Boolean =
         db.write {
-            val occupant = DownloadedChapterRecords.occupant(chosen)?.get(DownloadedChaptersTable.downloadId)
-            if (occupant != current?.id) return@write false
+            if (DownloadedChapterRecords.occupant(chosen)?.id != current?.id) return@write false
             settled.chunked(500).forEach { chunk ->
                 DownloadCandidatesTable.deleteWhere { DownloadCandidatesTable.downloadId inList chunk }
             }
-            if (current?.id != chosen.id) {
-                current?.let { replaced -> DownloadedChaptersTable.deleteWhere { DownloadedChaptersTable.downloadId eq replaced.id } }
-                DownloadedChaptersTable.insert { DownloadedChapterRecords.write(it, chosen) }
-            }
             val time = now()
-            removed.forEach { DownloadedChapterRecords.enqueueRemoval(it.relativePath, it.id, DUPLICATE, time) }
+            if (current?.id != chosen.id) DownloadedChapterRecords.put(chosen, time, DownloadedChapterRecords.DUPLICATE)
+            removed.forEach { DownloadedChapterRecords.enqueueRemoval(it.relativePath, it.id, DownloadedChapterRecords.DUPLICATE, time) }
+            // The chosen copy may be in a folder of the previous layout.
+            folderEvents.changed()
             events.append(DOWNLOADED, chosen.id)
             true
         }
@@ -260,7 +306,6 @@ internal class DownloadedChapterPersistenceAdapter(
     }
 
     private companion object {
-        const val DUPLICATE = "DUPLICATE"
         const val DOWNLOADED = "downloaded"
     }
 }

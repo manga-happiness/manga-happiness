@@ -1,13 +1,18 @@
 package app.mangahappiness.infrastructure.storage.exposed.adapters
 
+import app.mangahappiness.domain.models.library.LibraryChapter
 import app.mangahappiness.domain.models.progress.ChapterIdentity
 import app.mangahappiness.infrastructure.storage.CatalogJson
+import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterProgressTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryChaptersTable
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.update
 
 /**
  * The chapter key of a chapter identity, read inside the caller's transaction: the work
@@ -51,6 +56,29 @@ internal object ChapterKeyLookup {
             .orderBy(ServerLibraryChaptersTable.position to SortOrder.ASC)
             .mapNotNull { row -> row[ServerLibraryChaptersTable.chapterKey]?.let { identity(row) to it } }
             .toMap()
+    }
+
+    /**
+     * Records the keys of [chapters], about to leave their work's list, in the progress saved for them
+     * without one (from before the work was in the library), so it stays with the chapters that take
+     * those keys.
+     */
+    fun keepProgress(chapters: List<LibraryChapter>) {
+        val progress = ChapterProgressTable
+        val keys =
+            chapters.filter { it.key != null }.associate {
+                ChapterIdentity(it.chapter.reference.sourceId, it.chapter.mangaId, it.id) to checkNotNull(it.key)
+            }
+        for ((sourceId, mangaId) in keys.keys.map { it.sourceId to it.mangaId }.distinct()) {
+            progress
+                .select(progress.id, progress.chapterId)
+                .where { (progress.sourceId eq sourceId) and (progress.mangaId eq mangaId) and progress.chapterKey.isNull() }
+                .map { it[progress.id] to it[progress.chapterId] }
+                .forEach { (id, chapterId) ->
+                    val key = keys[ChapterIdentity(sourceId, mangaId, chapterId)] ?: return@forEach
+                    progress.update({ progress.id eq id }) { it[chapterKey] = key }
+                }
+        }
     }
 
     private fun version(identity: ChapterIdentity): ResultRow? {

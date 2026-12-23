@@ -66,9 +66,11 @@ class MangaServer private constructor(
                 // An output rewrite interrupted in its swap is completed or undone first, so the reconciliation,
                 // the output removals and every request see each chapter whole.
                 recoverRewrites(components)
-                // Chapters with more than one copy get their downloaded chapter before any request is served,
-                // and before the output removals.
-                components.downloads.reconciliation.run()
+                // A folder rename interrupted between the disk and the database is finished before anything reads it.
+                components.downloads.folders.recover()
+                // Every chapter with copies gets a downloaded chapter before any request is served, and before the
+                // output removals; which copy stays is decided later, by reading their files in the background.
+                components.downloads.reconciliation.register()
                 components.downloads.outputRemovals.run()
                 val server =
                     embeddedServer(

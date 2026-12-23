@@ -67,8 +67,7 @@ class LibraryModule(
                 stores.installations,
                 sources.service,
                 covers = sources.libraryCovers,
-                migrated = { previous, current ->
-                    reading.readingProgress.carryOver(previous, current)
+                migrated = {
                     // The baseline took the thumbnail rows of chapters that left the list; their files go now.
                     runCatching { stores.thumbnails.sweep() }
                 },

@@ -172,6 +172,10 @@ class AutomaticDownloadTest {
         second.repositories.downloadedBy(second.repositories.job(again.id)!!)
         second.discover(chapter("c2b", "2"))
         assertEquals(mapOf("c2b" to "ADMITTED"), second.outcomes())
+        // Once downloaded, it takes the place of the earlier one.
+        val replacing = second.automaticJobs().single()
+        second.repositories.downloadedBy(replacing, createdAt = Long.MAX_VALUE)
+        assertEquals(listOf(replacing.id), second.repositories.all().map { it.id })
     }
 
     @Test

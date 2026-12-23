@@ -340,11 +340,12 @@ class LocalChapterOutputReaderTest {
             assertNotNull(reader.images(job("old-$suffix", output("old-$suffix", cbz, formats), cbz)))
             val same = job("same-$suffix", output("same-$suffix", cbz, formats, chapter = identity), cbz).copy(chapterNumber = "12")
             assertNotNull(reader.images(same))
-            // Another chapter, another number or a malformed identity is a conflict, never served.
+            // Another chapter or a malformed identity is a conflict, never served.
             val other = output("other-$suffix", cbz, formats, chapter = identity + ("chapterId" to "another"))
             assertNull(reader.images(job("other-$suffix", other, cbz).copy(chapterNumber = "12")))
+            // The source may correct the number, and a migration changes the key, after the download.
             val number = output("number-$suffix", cbz, formats, chapter = identity)
-            assertNull(reader.images(job("number-$suffix", number, cbz).copy(chapterNumber = "13")))
+            assertNotNull(reader.images(job("number-$suffix", number, cbz).copy(chapterNumber = "13")))
             val malformed = output("malformed-$suffix", cbz, formats, chapter = identity + ("sourceId" to ""))
             assertNull(reader.images(job("malformed-$suffix", malformed, cbz).copy(chapterNumber = "12")))
         }

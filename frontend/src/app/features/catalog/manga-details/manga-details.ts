@@ -364,7 +364,15 @@ export class MangaDetails {
           // Each older variant of the chapter number the source still lists can be downloaded too.
           ...(this.editable()
             ? earlierVersions(chapter).map((variant) => ({
-                label: String(this.translations.instant('catalog.downloadEarlierVersion', { name: variant.name })),
+                // A number has one download: the version chosen here takes the place of the one on the disk.
+                label: String(
+                  this.translations.instant(
+                    states.get(chapter.id)?.kind === 'downloaded'
+                      ? 'catalog.downloadEarlierVersionReplacing'
+                      : 'catalog.downloadEarlierVersion',
+                    { name: variant.name },
+                  ),
+                ),
                 disabled: !this.canDownload() || variant.availableAtSource === false || states.has(variant.id),
                 command: () => this.downloadVersion(variant.id),
               }))

@@ -120,19 +120,4 @@ class ReadingProgressRulesTest {
         assertNull(ReadingProgressBusinessService.applied(null, ProgressChange.Mark(false)))
         assertEquals(ReadingState.READING to position, ReadingProgressBusinessService.applied(null, ProgressChange.Position(position)))
     }
-
-    @Test
-    fun `equivalents need every chapter numbered and a unique number on both sides`() {
-        val target =
-            listOf(
-                Chapter(SourceReference("flix", "a", "{}"), "7", "A", "1.0"),
-                Chapter(SourceReference("flix", "b", "{}"), "7", "B", "2"),
-            )
-        val found = ReadingProgressBusinessService.equivalents(listed, target)
-        assertEquals(ChapterIdentity("flix", "7", "a"), found[ChapterIdentity("toon", "work", "1")])
-        assertEquals(2, found.size)
-        assertTrue(ReadingProgressBusinessService.equivalents(listed + chapter("x", "Extra"), target).isEmpty())
-        val repeated = target + Chapter(SourceReference("flix", "c", "{}"), "7", "C", "2")
-        assertEquals(setOf(ChapterIdentity("toon", "work", "1")), ReadingProgressBusinessService.equivalents(listed, repeated).keys)
-    }
 }

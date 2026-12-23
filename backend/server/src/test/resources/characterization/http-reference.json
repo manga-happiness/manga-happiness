@@ -10029,7 +10029,7 @@
         },
         "parameters": {
           "ChapterId": {
-            "description": "A chapter ID from a chapter list. IDs are opaque; an ID returned before the chapter keys existed still names the same chapter.",
+            "description": "A chapter ID from a chapter list. IDs are opaque; an ID returned before the chapter keys existed still names the same chapter, and the ID of another version of a chapter number reads the version downloaded now.",
             "in": "path",
             "name": "chapterId",
             "required": true,
@@ -10169,7 +10169,7 @@
                 "type": "integer"
               },
               "id": {
-                "description": "Opaque; stable while the chapter stays readable in this work, also when the source changes the chapter's own ID. A chapter is listed once, with its most recent verified download.",
+                "description": "Opaque; stable while the chapter stays readable in this work, also when the source changes the chapter's own ID or the work moves to another source. A chapter number is listed once, with its one download.",
                 "minLength": 1,
                 "type": "string"
               },
