@@ -13,6 +13,7 @@ data class CheckRunView(
     val startedAt: Long,
     val finishedAt: Long?,
     val counts: CheckCountsView,
+    val scope: String,
 ) {
     companion object {
         fun of(value: ChapterCheckRun) =
@@ -31,6 +32,7 @@ data class CheckRunView(
                     value.counts.skipped,
                     value.counts.pending,
                 ),
+                value.scope.name,
             )
     }
 }

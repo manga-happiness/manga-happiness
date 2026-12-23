@@ -4,6 +4,7 @@ import app.mangahappiness.application.AutomationFailure
 import app.mangahappiness.application.RunnerLeases
 import app.mangahappiness.application.SourceFailure
 import app.mangahappiness.application.WorkLog
+import app.mangahappiness.application.models.CheckAttempt
 import app.mangahappiness.application.models.RunnerLeaseKind
 import app.mangahappiness.application.models.SourceWorkState
 import app.mangahappiness.application.stores.CategoryStore
@@ -16,6 +17,7 @@ import app.mangahappiness.domain.models.library.ChapterCheckSettings
 import app.mangahappiness.domain.models.library.ChapterDiscovery
 import app.mangahappiness.domain.models.library.CheckIntervalMode
 import app.mangahappiness.domain.models.library.CheckOutcome
+import app.mangahappiness.domain.models.library.CheckRunScope
 import app.mangahappiness.domain.models.library.CheckRunState
 import app.mangahappiness.domain.models.library.CheckSkipReason
 import app.mangahappiness.domain.models.library.DiscoveryOrigin
@@ -39,10 +41,11 @@ import java.util.concurrent.TimeUnit
  * one run, and a time that comes during another run waits as one pending run. A library run (the
  * automatic one or **Verificar agora**) checks only the works the selection admits, persisted as
  * pending items before it starts so an automatic run interrupted by a restart resumes with the works
- * it had not checked. A run of one work ignores every rule. Works of one source are checked in
- * sequence and up to [parallelSources] sources at once; a source that needs a human intervention is
- * skipped for the rest of the run. When the works of a source are done, [sourceFinished] receives the
- * discoveries they produced.
+ * it had not checked. A run of one work, or of works that failed before, ignores every rule. Works of
+ * one source are checked in sequence and up to [parallelSources] sources at once; a source that needs a
+ * human intervention is skipped for the rest of the run. The work that met the block is skipped only
+ * while a person can still solve its verification, and failed otherwise. When the works of a source are
+ * done, [sourceFinished] receives the discoveries they produced.
  */
 class ChapterCheckCoordinator(
     private val store: ChapterCheckStore,
@@ -182,12 +185,35 @@ class ChapterCheckCoordinator(
         return start(DiscoveryOrigin.MANUAL, libraryId) ?: throw AutomationFailure(AutomationFailure.CHECK_ALREADY_RUNNING)
     }
 
+    /** Starts a manual run of just [libraryIds], in that order, ignoring every rule; works without a linked source stay out. */
+    @Synchronized
+    fun startRetry(libraryIds: List<String>): ChapterCheckRun {
+        if (store.running() != null) throw AutomationFailure(AutomationFailure.CHECK_ALREADY_RUNNING)
+        val entries = sources.libraryEntries(libraryIds)
+        val works = libraryIds.distinct().mapNotNull(entries::get).filter { it.binding != null }
+        if (works.isEmpty()) throw AutomationFailure(AutomationFailure.NOTHING_TO_RETRY)
+        return start(DiscoveryOrigin.MANUAL, null, Selection(works), CheckRunScope.RETRY)
+            ?: throw AutomationFailure(AutomationFailure.CHECK_ALREADY_RUNNING)
+    }
+
     private fun start(
         origin: DiscoveryOrigin,
         libraryId: String?,
     ): ChapterCheckRun? {
         if (store.running() != null) return null
-        val selection = if (libraryId != null) Selection(work(libraryId)) else select()
+        return if (libraryId != null) {
+            start(origin, libraryId, Selection(work(libraryId)), CheckRunScope.WORK)
+        } else {
+            start(origin, null, select(), CheckRunScope.LIBRARY)
+        }
+    }
+
+    private fun start(
+        origin: DiscoveryOrigin,
+        libraryId: String?,
+        selection: Selection,
+        scope: CheckRunScope,
+    ): ChapterCheckRun? {
         val works = selection.works
         val at = now()
         val planned =
@@ -200,15 +226,23 @@ class ChapterCheckCoordinator(
                     at = at,
                 )
             }
-        val run = store.start(newId(), origin, libraryId, at, planned) ?: return null
+        val run = store.start(newId(), origin, libraryId, at, planned, scope) ?: return null
         log.within(mapOf("check" to run.id)) {
-            if (libraryId != null) {
-                log.info("Chapter check run started origin=${origin.name} scope=work library=$libraryId works=${works.size}")
-            } else {
-                log.info(
-                    "Chapter check run started origin=${origin.name} scope=library works=${works.size} " +
-                        "leftOut=${selection.leftOut.size} notDue=${selection.notDue} disabled=${selection.disabled}",
-                )
+            when (scope) {
+                CheckRunScope.WORK -> {
+                    log.info("Chapter check run started origin=${origin.name} scope=work library=$libraryId works=${works.size}")
+                }
+
+                CheckRunScope.RETRY -> {
+                    log.info("Chapter check run started origin=${origin.name} scope=retry works=${works.size}")
+                }
+
+                CheckRunScope.LIBRARY -> {
+                    log.info(
+                        "Chapter check run started origin=${origin.name} scope=library works=${works.size} " +
+                            "leftOut=${selection.leftOut.size} notDue=${selection.notDue} disabled=${selection.disabled}",
+                    )
+                }
             }
         }
         selection.leftOut.forEach { (entry, reason) ->
@@ -391,6 +425,9 @@ class ChapterCheckCoordinator(
         title: String,
         discoveries: MutableList<ChapterDiscovery>,
     ): String? {
+        // The binding is read again at the query, so a work migrated since the run was planned keeps its failure.
+        val startedAt = now()
+        val bindingRevision = sources.libraryMembershipById(entry.libraryId)?.bindingRevision ?: entry.bindingRevision
         try {
             val discovery = sources.checkLibraryEntry(entry.libraryId, run.origin, run.id)
             discovery?.let(discoveries::add)
@@ -407,20 +444,49 @@ class ChapterCheckCoordinator(
             )
             log.info("Chapter check work checked library=${entry.libraryId} discovered=${discovery?.chapters?.size ?: 0}")
         } catch (failure: SourceFailure) {
-            if (failure.code in BLOCKING || failure.work?.state == SourceWorkState.WAITING) {
-                val reason =
-                    when (failure.code) {
-                        SERVER_BLOCKED, CHALLENGE_SOLVER_TIMEOUT -> failure.code
-                        else -> INTERVENTION_REQUIRED
-                    }
-                store.record(run.id, ChapterCheckItem(entry.libraryId, title, sourceId, CheckOutcome.SKIPPED, reason, at = now()))
+            val attempt = CheckAttempt(startedAt, bindingRevision)
+            val waiting = failure.work?.takeIf { it.state == SourceWorkState.WAITING }?.interventionId
+            val blocked = failure.code in BLOCKING || failure.work?.state == SourceWorkState.WAITING
+            // What skips the rest of the source, and this work too while a person can solve its verification.
+            val reason =
+                when (failure.code) {
+                    SERVER_BLOCKED, CHALLENGE_SOLVER_TIMEOUT -> failure.code
+                    else -> INTERVENTION_REQUIRED
+                }
+            if (waiting != null) {
+                store.record(
+                    run.id,
+                    ChapterCheckItem(entry.libraryId, title, sourceId, CheckOutcome.SKIPPED, reason, at = now()),
+                    attempt.copy(waitingInterventionId = waiting),
+                )
                 log.warn("Chapter check work skipped library=${entry.libraryId} reason=$reason; skipping the rest of the source")
                 return reason
             }
-            store.record(run.id, ChapterCheckItem(entry.libraryId, title, sourceId, CheckOutcome.FAILED, failure.code, at = now()))
-            log.warn("Chapter check work failed library=${entry.libraryId} code=${failure.code}")
+            val status = (failure.work?.httpStatus ?: failure.httpStatus).takeIf { failure.code == HTTP_ERROR }
+            store.record(
+                run.id,
+                ChapterCheckItem(
+                    entry.libraryId,
+                    title,
+                    sourceId,
+                    CheckOutcome.FAILED,
+                    failure.code,
+                    at = now(),
+                    httpStatus = status,
+                ),
+                attempt,
+            )
+            log.warn(
+                "Chapter check work failed library=${entry.libraryId} code=${failure.code}${status?.let { " status=$it" }.orEmpty()}" +
+                    if (blocked) "; skipping the rest of the source" else "",
+            )
+            if (blocked) return reason
         } catch (_: RuntimeException) {
-            store.record(run.id, ChapterCheckItem(entry.libraryId, title, sourceId, CheckOutcome.FAILED, UNEXPECTED, at = now()))
+            store.record(
+                run.id,
+                ChapterCheckItem(entry.libraryId, title, sourceId, CheckOutcome.FAILED, UNEXPECTED, at = now()),
+                CheckAttempt(startedAt, bindingRevision),
+            )
             log.warn("Chapter check work failed library=${entry.libraryId} code=$UNEXPECTED")
         }
         return null
@@ -459,6 +525,7 @@ class ChapterCheckCoordinator(
         const val INTERVENTION_REQUIRED = "INTERVENTION_REQUIRED"
         const val SERVER_BLOCKED = "SERVER_BLOCKED"
         const val CHALLENGE_SOLVER_TIMEOUT = "CHALLENGE_SOLVER_TIMEOUT"
+        const val HTTP_ERROR = "HTTP_ERROR"
         const val LIBRARY_NOT_FOUND = "LIBRARY_NOT_FOUND"
         const val UNKNOWN_SOURCE = "unknown"
 

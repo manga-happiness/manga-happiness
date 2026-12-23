@@ -992,6 +992,38 @@
     }
   },
   {
+    "call": "anonymous GET /api/library/update-errors unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous GET /api/library/update-errors/count unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "anonymous GET /api/library/{sourceId}/{mangaId} unknown",
     "status": 401,
     "headers": {
@@ -2998,6 +3030,38 @@
   },
   {
     "call": "anonymous POST /api/library/entries/{id}/migration/confirm unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous POST /api/library/update-errors/clear unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous POST /api/library/update-errors/retry unknown",
     "status": 401,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -5877,6 +5941,38 @@
     }
   },
   {
+    "call": "reader GET /api/library/update-errors unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader GET /api/library/update-errors/count unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "reader GET /api/logs unknown",
     "status": 403,
     "headers": {
@@ -6934,6 +7030,38 @@
   },
   {
     "call": "reader POST /api/library/entries/{id}/migration/confirm unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader POST /api/library/update-errors/clear unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader POST /api/library/update-errors/retry unknown",
     "status": 403,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -9072,6 +9200,34 @@
       "operationId": null,
       "pausedUntil": null,
       "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "admin GET /api/library/update-errors seeded",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "asOf": 0,
+      "groups": [],
+      "hiddenNsfw": 0,
+      "items": [],
+      "next": null,
+      "running": false,
+      "total": 0
+    }
+  },
+  {
+    "call": "admin GET /api/library/update-errors/count seeded",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "total": 0
     }
   },
   {
@@ -12065,6 +12221,7 @@
       "id": "<uuid>",
       "libraryId": null,
       "origin": "MANUAL",
+      "scope": "LIBRARY",
       "startedAt": "<epoch-millis>",
       "state": "RUNNING"
     }
@@ -12528,6 +12685,38 @@
     },
     "body": {
       "code": "INVALID_REQUEST",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "admin POST /api/library/update-errors/clear unknown",
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "INVALID_REQUEST",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "admin POST /api/library/update-errors/retry unknown",
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "NOTHING_TO_RETRY",
       "httpStatus": null,
       "message": null,
       "operationId": null,
@@ -13587,6 +13776,7 @@
         "id": "<uuid>",
         "libraryId": null,
         "origin": "MANUAL",
+        "scope": "LIBRARY",
         "startedAt": "<epoch-millis>",
         "state": "COMPLETED"
       },
@@ -13626,6 +13816,7 @@
         "id": "<uuid>",
         "libraryId": null,
         "origin": "MANUAL",
+        "scope": "LIBRARY",
         "startedAt": "<epoch-millis>",
         "state": "COMPLETED"
       },

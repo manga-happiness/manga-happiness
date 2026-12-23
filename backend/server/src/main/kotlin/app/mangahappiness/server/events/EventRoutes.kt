@@ -28,7 +28,8 @@ import kotlinx.serialization.Serializable
  * buffer revision, at most once per tick however many records arrive; screens fetch the records
  * themselves. A chapter maintenance notice likewise carries only the maintenance revision (the runs
  * of every kind and the chapter in progress), sent on every (re)connection and then at most once per
- * tick whenever it changes. The
+ * tick whenever it changes. A library update error notice, for curators and administrators, carries only
+ * the revision of the works with a failed chapter check and of the runs that change them. The
  * session is checked again on keepalive; once it ends or the user is disabled a `session` event is
  * sent and the stream closes. A role change applies from that check on. The stream ends after
  * [STREAM_MILLIS], and the browser reconnects with a new snapshot.
@@ -65,6 +66,8 @@ fun Route.eventRoutes() {
                     var maintenanceRevision = -1L
                     // Likewise for the chapter imports, so an open queue reloads after a reconnection.
                     var importsRevision = -1L
+                    // Likewise for the works with a failed chapter check, so the counter and the page reload.
+                    var updateErrorsRevision = -1L
                     var idleTicks = 0
                     var sessionTicks = 0
                     // The headers go out at once, before the first event, but only once the revisions above are
@@ -136,6 +139,17 @@ fun Route.eventRoutes() {
                             importsRevision = currentImports
                             sent = true
                         }
+                        val currentErrors = components.library.updateErrorChanges.revision()
+                        if (allowed("library-update-errors") && currentErrors != updateErrorsRevision) {
+                            send(
+                                StreamEvent(
+                                    ApiJson.encodeToString(RevisionEvent.serializer(), RevisionEvent(currentErrors)),
+                                    "library-update-errors",
+                                ),
+                            )
+                            updateErrorsRevision = currentErrors
+                            sent = true
+                        }
                         val currentLibrary = components.library.changes.revision()
                         val local =
                             if (observedQueue != current) {
@@ -194,6 +208,7 @@ val EVENT_ROLES =
         "snapshot" to UserRole.CURATOR,
         "source-management" to UserRole.CURATOR,
         "imports" to UserRole.CURATOR,
+        "library-update-errors" to UserRole.CURATOR,
         "library" to UserRole.READER,
         "chapter-status" to UserRole.READER,
         "reading-history" to UserRole.READER,

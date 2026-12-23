@@ -559,6 +559,17 @@ class SourceService(
             }
         }
 
+    /**
+     * The verifications of the running generation, none while the runner is stopped, or null while its
+     * state is unavailable. Never starts the runner.
+     */
+    fun liveInterventions(): List<Intervention>? =
+        try {
+            runtime.state().interventions
+        } catch (_: SourceFailure) {
+            null
+        }
+
     fun cancelIntervention(id: String) = runtime.cancelIntervention(id)
 
     fun retrySource(sourceId: String) {

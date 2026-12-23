@@ -27,6 +27,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -106,6 +107,18 @@ class RuntimeWaitClassTest {
     }
 
     @Test
+    fun `an HTTP failure brings its status with the operation and not as the status of the request`() {
+        states["getSearchManga"] = "FAILED"
+        withRunner(Duration.ofSeconds(5)) { runtime, _ ->
+            val failure = assertThrows(SourceFailure::class.java) { runtime.search("test.wait", 1, "gone", emptyMap()) }
+            assertEquals("HTTP_ERROR", failure.code)
+            assertEquals(404, failure.work?.httpStatus)
+            // The API forwards this one, and the interface explains it with texts about repositories.
+            assertNull(failure.httpStatus)
+        }
+    }
+
+    @Test
     fun `the challenge solver limit stays on the Kotlin side and never reaches the runner`() {
         withRunner(Duration.ofSeconds(5)) { runtime, runner ->
             assertEquals(RuntimeChallengeSolver(1, false), runtime.challengeSolver())
@@ -180,6 +193,15 @@ class RuntimeWaitClassTest {
                     put("code", "CHALLENGE_SOLVER_TIMEOUT")
                     put("message", "Timed out")
                     put("retryable", true)
+                }
+        }
+        if (state == "FAILED") {
+            extra["error"] =
+                buildJsonObject {
+                    put("code", "HTTP_ERROR")
+                    put("message", "Source operation failed")
+                    put("retryable", false)
+                    put("httpStatus", 404)
                 }
         }
         if (state == "SUCCEEDED") {

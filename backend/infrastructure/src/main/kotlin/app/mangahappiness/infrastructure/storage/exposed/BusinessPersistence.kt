@@ -27,6 +27,8 @@ import app.mangahappiness.infrastructure.storage.exposed.adapters.LibraryAutomat
 import app.mangahappiness.infrastructure.storage.exposed.adapters.LibraryChapterRecords
 import app.mangahappiness.infrastructure.storage.exposed.adapters.LibraryCoverPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.LibraryPersistenceAdapter
+import app.mangahappiness.infrastructure.storage.exposed.adapters.LibraryUpdateErrorEvents
+import app.mangahappiness.infrastructure.storage.exposed.adapters.LibraryUpdateErrorPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.LogSettingsPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.MihonImportPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.OpdsSettingsPersistenceAdapter
@@ -121,12 +123,14 @@ class BusinessPersistence(
             val domainEvents = DomainEventWriter(now)
             val categories = CategoryPersistenceAdapter(db, now)
             val chapterUpdates = ChapterUpdateEvents(db)
+            val updateErrors = LibraryUpdateErrorEvents(db)
             val library =
                 LibraryPersistenceAdapter(
                     db,
                     now,
                     chapters = LibraryChapterRecords(updates = chapterUpdates, zone = zone),
                     checkZone = zone,
+                    errorEvents = updateErrors,
                 )
             library.fillReleaseDates()
             val coverMetadata = LibraryCoverPersistenceAdapter(db)
@@ -140,6 +144,7 @@ class BusinessPersistence(
                     events,
                     domainEvents,
                     chapterUpdates,
+                    updateErrors,
                     categories,
                     library,
                     coverMetadata,
@@ -179,7 +184,8 @@ class BusinessPersistence(
                     CatalogPersistenceAdapter(db),
                     PersonalLibraryPersistenceAdapter(db),
                     ChapterUpdatePersistenceAdapter(db),
-                    ChapterCheckPersistenceAdapter(db),
+                    ChapterCheckPersistenceAdapter(db, errorEvents = updateErrors),
+                    LibraryUpdateErrorPersistenceAdapter(db, updateErrors),
                     LibraryAutomationPersistenceAdapter(db),
                     WebhookPersistenceAdapter(db, cipher),
                     ChallengeSolverSettingsPersistenceAdapter(db),

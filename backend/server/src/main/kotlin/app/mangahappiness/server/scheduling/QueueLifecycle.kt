@@ -36,6 +36,8 @@ object QueueLifecycle {
         loops.every("chapter-checks", settings.long("manga.chapter-check-delay-ms", 60_000)) {
             runCatching { components.library.chapterChecks.tick() }
         }
+        // Turns the works that waited for a verification nobody solved into update errors.
+        loops.every("update-errors", queueDelay) { components.library.updateErrors.reconcile() }
         // Admits the chapters discovered outside a running check, such as by opening a stale work.
         loops.every("automatic-downloads", settings.long("manga.automatic-download-delay-ms", 5000)) {
             runCatching {

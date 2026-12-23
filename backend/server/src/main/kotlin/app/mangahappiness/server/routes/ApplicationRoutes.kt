@@ -15,6 +15,7 @@ import app.mangahappiness.server.routes.library.automationRoutes
 import app.mangahappiness.server.routes.library.categoryRoutes
 import app.mangahappiness.server.routes.library.chapterMaintenanceRoutes
 import app.mangahappiness.server.routes.library.chapterUpdateRoutes
+import app.mangahappiness.server.routes.library.libraryUpdateErrorRoutes
 import app.mangahappiness.server.routes.library.personalLibraryRoutes
 import app.mangahappiness.server.routes.library.workClassificationRoutes
 import app.mangahappiness.server.routes.logs.logRoutes
@@ -74,6 +75,7 @@ fun Route.applicationRoutes() {
     sourceManagementRoutes()
     repositoryRefreshRoutes()
     automationRoutes()
+    libraryUpdateErrorRoutes()
     chapterMaintenanceRoutes()
     challengeSolverRoutes()
     runnerRoutes()

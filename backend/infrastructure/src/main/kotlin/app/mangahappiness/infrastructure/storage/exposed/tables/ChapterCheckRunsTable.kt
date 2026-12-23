@@ -12,6 +12,7 @@ internal object ChapterCheckRunsTable : Table("chapter_check_runs") {
     val state = text("state")
     val startedAt = long("started_at")
     val finishedAt = long("finished_at").nullable()
+    val scope = text("scope")
 
     override val primaryKey = PrimaryKey(id)
 

@@ -281,6 +281,9 @@ object RoutePolicy {
             "/api/interventions/{id}/cancel",
             "/api/categories",
             "/api/automation/checks/run",
+            // Works whose chapter check failed: a new attempt and the cleanup of their list.
+            "/api/library/update-errors/retry",
+            "/api/library/update-errors/clear",
         )
         rule(
             RouteAccess.CURATOR,
@@ -292,6 +295,8 @@ object RoutePolicy {
             "/api/downloads/{id}/cover",
             "/api/runtime",
             "/api/library/entries/{id}/check-schedule",
+            "/api/library/update-errors",
+            "/api/library/update-errors/count",
             "/api/sources/{sourceId}/preferences",
             "/api/source-installations",
             "/api/source-operations",

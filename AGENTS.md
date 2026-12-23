@@ -617,8 +617,19 @@ Library, chapters and reading:
   retry in a loop. Each cron time is attended once: times missed while the server was down
   make one run, a time that comes during a run waits as one pending run, and an automatic
   run a restart interrupted resumes with its unchecked works. **Verificar agora** uses the
-  automatic selection; only the work page buttons ignore its rules, and opening a work
-  queries its source only when it is due and its list outlived the details TTL.
+  automatic selection; only the work page buttons and the retry of failed works ignore its
+  rules, and opening a work queries its source only when it is due and its list outlived the
+  details TTL.
+- A work whose latest check failed keeps one pending error in `library_update_errors`, recorded
+  in the transaction of its run item and deleted in the transaction that updates its chapter
+  list by any path, migrates the work or removes it (never by a refresh of the details alone).
+  The work whose query met a block is skipped, and no error yet, only while a person can still
+  solve its verification: any end but `RESOLVED` turns the run item and the pending error into
+  a failure, and a block without a verification fails at once. The other works of the source
+  stay skipped and never get an error from that block. "Erros na atualização da biblioteca"
+  (curator or above) lists, retries (one manual run of just those works) and clears them, its
+  bulk actions follow its filters, and the table stays out of backups. The API sends only the
+  code and HTTP status of a failure; Angular explains them.
 - The chapter import is the only creator of local chapters: entries of a work's list for a
   chapter its source does not list, created with their imported downloaded chapter in one
   transaction, when no listed chapter has the item's number (the review fills one in with the

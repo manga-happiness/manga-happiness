@@ -10,4 +10,6 @@ data class SourceWork(
     val retryable: Boolean = false,
     /** For `SERVER_BLOCKED`: when the source's pause of verifications ends (epoch milliseconds). */
     val pausedUntil: Long? = null,
+    /** For `HTTP_ERROR`: the status the site answered with, when the source reported one. */
+    val httpStatus: Int? = null,
 )

@@ -1,5 +1,6 @@
 package app.mangahappiness.infrastructure.storage.exposed.adapters
 
+import app.mangahappiness.application.models.CheckAttempt
 import app.mangahappiness.application.stores.ChapterCheckStore
 import app.mangahappiness.domain.models.library.ChapterCheckCounts
 import app.mangahappiness.domain.models.library.ChapterCheckItem
@@ -8,6 +9,7 @@ import app.mangahappiness.domain.models.library.ChapterCheckRun
 import app.mangahappiness.domain.models.library.ChapterCheckSettings
 import app.mangahappiness.domain.models.library.CheckIntervalMode
 import app.mangahappiness.domain.models.library.CheckOutcome
+import app.mangahappiness.domain.models.library.CheckRunScope
 import app.mangahappiness.domain.models.library.CheckRunState
 import app.mangahappiness.domain.models.library.DiscoveryOrigin
 import app.mangahappiness.domain.models.library.LibraryChapter
@@ -48,7 +50,10 @@ import java.time.LocalDate
 internal class ChapterCheckPersistenceAdapter(
     private val db: BusinessDatabase,
     private val chapters: LibraryChapterRecords = LibraryChapterRecords(),
+    private val errorEvents: LibraryUpdateErrorEvents = LibraryUpdateErrorEvents(db),
 ) : ChapterCheckStore {
+    private val updateErrors = LibraryUpdateErrorRecords(errorEvents)
+
     override fun settings(): ChapterCheckSettings = db.read { settings(settingsRow()) }
 
     override fun saveSettings(
@@ -95,6 +100,7 @@ internal class ChapterCheckPersistenceAdapter(
         libraryId: String?,
         at: Long,
         planned: List<ChapterCheckItem>,
+        scope: CheckRunScope,
     ): ChapterCheckRun? =
         db.write {
             if (runningRows().isNotEmpty()) return@write null
@@ -105,6 +111,7 @@ internal class ChapterCheckPersistenceAdapter(
                 it[state] = CheckRunState.RUNNING.name
                 it[startedAt] = at
                 it[finishedAt] = null
+                it[ChapterCheckRunsTable.scope] = scope.name
             }
             ChapterCheckItemsTable.batchInsert(planned, shouldReturnGeneratedValues = false) { item ->
                 this[ChapterCheckItemsTable.runId] = id
@@ -115,14 +122,18 @@ internal class ChapterCheckPersistenceAdapter(
                 this[ChapterCheckItemsTable.reason] = null
                 this[ChapterCheckItemsTable.discovered] = 0
                 this[ChapterCheckItemsTable.checkedAt] = at
+                this[ChapterCheckItemsTable.httpStatus] = null
+                this[ChapterCheckItemsTable.waitingInterventionId] = null
             }
             prune()
-            ChapterCheckRun(id, origin, libraryId, CheckRunState.RUNNING, at, counts = counts(id))
+            errorEvents.changed()
+            ChapterCheckRun(id, origin, libraryId, CheckRunState.RUNNING, at, counts = counts(id), scope = scope)
         }
 
     override fun record(
         runId: String,
         item: ChapterCheckItem,
+        attempt: CheckAttempt?,
     ) = db.write {
         val pending =
             ChapterCheckItemsTable
@@ -140,6 +151,8 @@ internal class ChapterCheckPersistenceAdapter(
                 it[reason] = item.reason
                 it[discovered] = item.discovered
                 it[checkedAt] = item.at
+                it[httpStatus] = item.httpStatus
+                it[waitingInterventionId] = attempt?.waitingInterventionId
             }
         } else {
             ChapterCheckItemsTable.insert {
@@ -151,8 +164,11 @@ internal class ChapterCheckPersistenceAdapter(
                 it[reason] = item.reason
                 it[discovered] = item.discovered
                 it[checkedAt] = item.at
+                it[httpStatus] = item.httpStatus
+                it[waitingInterventionId] = attempt?.waitingInterventionId
             }
         }
+        attempt?.let { updateErrors.record(item, it) }
         Unit
     }
 
@@ -167,7 +183,7 @@ internal class ChapterCheckPersistenceAdapter(
             it[ChapterCheckRunsTable.state] = state.name
             it[finishedAt] = at
         }
-        Unit
+        errorEvents.changed()
     }
 
     override fun recoverRunning(at: Long): ChapterCheckRun? =
@@ -434,6 +450,7 @@ internal class ChapterCheckPersistenceAdapter(
             row[ChapterCheckRunsTable.startedAt],
             row[ChapterCheckRunsTable.finishedAt],
             counts(runId),
+            CheckRunScope.valueOf(row[ChapterCheckRunsTable.scope]),
         )
     }
 
@@ -446,6 +463,7 @@ internal class ChapterCheckPersistenceAdapter(
             row[ChapterCheckItemsTable.reason],
             row[ChapterCheckItemsTable.discovered],
             row[ChapterCheckItemsTable.checkedAt],
+            row[ChapterCheckItemsTable.httpStatus],
         )
 
     private fun progress(row: ResultRow): ChapterProgress {

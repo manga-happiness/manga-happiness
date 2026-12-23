@@ -68,9 +68,12 @@ internal class LibraryPersistenceAdapter(
     private val revision: () -> String = { UUID.randomUUID().toString() },
     private val chapters: LibraryChapterRecords? = null,
     private val checkZone: ZoneId = ZoneId.systemDefault(),
+    errorEvents: LibraryUpdateErrorEvents = LibraryUpdateErrorEvents(db),
 ) : LibraryRepository,
     CatalogCacheSettingsStore,
     WorkClassificationStore {
+    private val updateErrors = LibraryUpdateErrorRecords(errorEvents)
+
     override fun library(): List<LibraryEntry> =
         db.read {
             val rows =
@@ -256,6 +259,7 @@ internal class LibraryPersistenceAdapter(
         val mangaId = entry[ServerLibraryEntriesTable.mangaId]
         ReaderWorkPreferenceKeys.toSource(libraryId, sourceId, mangaId)
         TrackerLinkKeys.toSource(libraryId, sourceId, mangaId)
+        updateErrors.delete(libraryId)
         val key = entry[ServerLibraryEntriesTable.id]
         ServerLibraryEntriesTable.deleteWhere { ServerLibraryEntriesTable.id eq key }
     }
@@ -293,6 +297,8 @@ internal class LibraryPersistenceAdapter(
                     it[sourceRevision] = snapshot.details.sourceRevision
                 } == 1
             if (!changed) return@write SnapshotRefresh(false)
+            // A refresh of the details alone keeps the time of the chapter list, and the work stays outdated.
+            if (snapshot.chaptersObtainedAt != current[ServerLibraryEntriesTable.chaptersObtainedAt]) updateErrors.delete(libraryId)
             val discovery = chapters?.merge(libraryId, stored, snapshot.details, now(), origin, runId)
             chapters?.let { planCheck(libraryId, it.load(libraryId)) }
             SnapshotRefresh(true, discovery)
@@ -341,6 +347,7 @@ internal class LibraryPersistenceAdapter(
                     it[membershipRevision] = membership
                 }
             if (changed != 1) throw SourceFailure("STALE_LIBRARY_BINDING")
+            updateErrors.delete(libraryId)
             chapters?.baseline(libraryId, snapshot.details, snapshot.chaptersObtainedAt ?: snapshot.obtainedAt)?.let { baseline ->
                 planCheck(libraryId, baseline)
             }

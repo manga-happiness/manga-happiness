@@ -1,6 +1,6 @@
 package app.mangahappiness.domain.models.library
 
-/** One chapter check of the whole library ([libraryId] null) or of one work, with how its works ended. */
+/** One chapter check, what it covers ([libraryId] names the work of a [CheckRunScope.WORK] run) and how its works ended. */
 data class ChapterCheckRun(
     val id: String,
     val origin: DiscoveryOrigin,
@@ -9,4 +9,5 @@ data class ChapterCheckRun(
     val startedAt: Long,
     val finishedAt: Long? = null,
     val counts: ChapterCheckCounts = ChapterCheckCounts(),
+    val scope: CheckRunScope = CheckRunScope.LIBRARY,
 )

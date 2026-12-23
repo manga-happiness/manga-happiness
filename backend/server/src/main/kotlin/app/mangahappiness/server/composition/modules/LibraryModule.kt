@@ -6,16 +6,19 @@ import app.mangahappiness.application.services.CategoryService
 import app.mangahappiness.application.services.ChapterCheckCoordinator
 import app.mangahappiness.application.services.ChapterUpdateService
 import app.mangahappiness.application.services.LibraryMigrationService
+import app.mangahappiness.application.services.LibraryUpdateErrorService
 import app.mangahappiness.application.services.ManagementService
 import app.mangahappiness.application.services.PersonalLibraryService
 import app.mangahappiness.application.services.ServerWorkRemovalService
 import app.mangahappiness.application.services.WorkClassificationService
 import app.mangahappiness.application.stores.ChapterCheckStore
 import app.mangahappiness.application.stores.ChapterUpdateStore
+import app.mangahappiness.application.stores.LibraryUpdateErrorStore
 import app.mangahappiness.application.stores.ServerWorkRemovalStore
 import app.mangahappiness.application.stores.WorkClassificationStore
 import app.mangahappiness.infrastructure.logging.MdcWorkLog
 import app.mangahappiness.infrastructure.storage.exposed.adapters.ChapterUpdateEvents
+import app.mangahappiness.infrastructure.storage.exposed.adapters.LibraryUpdateErrorEvents
 import app.mangahappiness.server.events.LibraryEvents
 import java.time.Clock
 
@@ -127,6 +130,23 @@ class LibraryModule(
                 zone = clock.zone,
                 sourceFinished = automaticDownloads::admit,
                 leases = sources.supervisor,
+                log = MdcWorkLog(),
+            ),
+        )
+
+    /** Revisions of the works with a failed chapter check, and of the runs that change them. */
+    val updateErrorChanges = stores.stored<LibraryUpdateErrorEvents>()
+    val updateErrors =
+        registry.add(
+            LibraryUpdateErrorService(
+                stores.stored<LibraryUpdateErrorStore>(),
+                chapterChecks,
+                sources.service,
+                stores.queue,
+                stores.installations,
+                management,
+                sources.libraryCovers,
+                now = clock::millis,
                 log = MdcWorkLog(),
             ),
         )

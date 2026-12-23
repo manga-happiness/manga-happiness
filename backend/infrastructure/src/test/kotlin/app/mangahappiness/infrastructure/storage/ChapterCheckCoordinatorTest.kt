@@ -4,11 +4,15 @@ import app.mangahappiness.application.AutomationFailure
 import app.mangahappiness.application.SourceFailure
 import app.mangahappiness.application.SourceRuntime
 import app.mangahappiness.application.WorkLog
+import app.mangahappiness.application.models.PendingUpdateError
 import app.mangahappiness.application.models.RuntimeState
+import app.mangahappiness.application.models.SourceWork
+import app.mangahappiness.application.models.SourceWorkState
 import app.mangahappiness.application.services.ChapterCheckCoordinator
 import app.mangahappiness.application.services.SourceService
 import app.mangahappiness.application.stores.CategoryStore
 import app.mangahappiness.application.stores.ChapterCheckStore
+import app.mangahappiness.application.stores.LibraryUpdateErrorStore
 import app.mangahappiness.application.stores.PersonalLibraryStore
 import app.mangahappiness.application.stores.ReadingProgressStore
 import app.mangahappiness.application.stores.UserStore
@@ -24,6 +28,7 @@ import app.mangahappiness.domain.models.library.ChapterCheckSettings
 import app.mangahappiness.domain.models.library.ChapterDiscovery
 import app.mangahappiness.domain.models.library.CheckIntervalMode
 import app.mangahappiness.domain.models.library.CheckOutcome
+import app.mangahappiness.domain.models.library.CheckRunScope
 import app.mangahappiness.domain.models.library.CheckRunState
 import app.mangahappiness.domain.models.library.DiscoveryOrigin
 import app.mangahappiness.domain.models.progress.ChapterIdentity
@@ -64,10 +69,16 @@ class ChapterCheckCoordinatorTest {
     /** Chapters each work lists right now, by manga ID, newest first. */
     private val listed = mutableMapOf<String, List<Chapter>>()
 
-    /** Works whose next refresh needs a human intervention. */
+    /** Works whose next refresh waits for a person to solve a verification. */
     private val challenged = mutableSetOf<String>()
 
     private val refusing = mutableSetOf<String>()
+
+    /** Failures the next refresh of a work ends with. */
+    private val failing = mutableMapOf<String, SourceFailure>()
+
+    /** What happens while the source answers the refresh of a work. */
+    private var during: (String) -> Unit = {}
     private val refreshed = CopyOnWriteArrayList<String>()
 
     @Volatile private var gate: CountDownLatch? = null
@@ -114,7 +125,15 @@ class ChapterCheckCoordinatorTest {
                     val previous = (args!![0] as? MangaDetails)?.manga ?: error("details by reference are not expected")
                     val id = previous.reference.id
                     refreshed += id
-                    if (id in challenged) throw SourceFailure("INTERVENTION_REQUIRED", true)
+                    during(id)
+                    if (id in challenged) {
+                        throw SourceFailure(
+                            "INTERVENTION_REQUIRED",
+                            true,
+                            SourceWork("operation-$id", SourceWorkState.WAITING, "session", 1, "verification-$id"),
+                        )
+                    }
+                    failing[id]?.let { throw it }
                     if (id in refusing) throw SourceFailure("SERVER_BLOCKED", true)
                     MangaDetails(previous, listed.getValue(id), "fixture-a")
                 }
@@ -234,6 +253,11 @@ class ChapterCheckCoordinatorTest {
             val run = store.running() ?: store.latestFinished()?.takeIf { it.id != before } ?: return null
             return await(run)
         }
+
+        val errors = database.bean<LibraryUpdateErrorStore>()
+
+        /** The pending errors by work title. */
+        fun pending(): Map<String, PendingUpdateError> = errors.pending().associateBy { it.work.title }
 
         fun items(run: ChapterCheckRun): List<ChapterCheckItem> = checkNotNull(store.items(run.id, null, 100)).items
     }
@@ -485,11 +509,137 @@ class ChapterCheckCoordinatorTest {
         assertEquals(listOf("a", "b"), refreshed.toList())
         assertEquals(1, run.counts.checked)
         assertEquals(2, run.counts.skipped)
+        // The work that met the block waits for its verification and is no error yet; the rest wait for nothing.
+        assertTrue(context.pending().isEmpty())
+        assertEquals(setOf("verification-b"), context.errors.waitingInterventions())
         context.coordinator.close()
     }
 
     @Test
-    fun `a source that blocks the server skips its works with that reason and leaves no intervention`() {
+    fun `a failed work becomes its only pending error and keeps the status of an HTTP failure`() {
+        val context = Context()
+        context.coordinator.saveSettings(unfollowed)
+        context.add("a")
+        context.add("b")
+        context.add("c")
+        failing["a"] = SourceFailure("HTTP_ERROR", false, SourceWork("op", SourceWorkState.FAILED, "", 1, httpStatus = 404))
+        failing["b"] = SourceFailure("NO_CHAPTERS")
+        time += day
+        val run = context.await(context.coordinator.startManual())
+        assertEquals(CheckRunScope.LIBRARY, run.scope)
+        assertEquals(2 to 1, run.counts.failed to run.counts.checked)
+        assertEquals(404, context.items(run).first { it.title == "Obra a" }.httpStatus)
+        val pending = context.pending()
+        assertEquals(setOf("Obra a", "Obra b"), pending.keys)
+        assertEquals("HTTP_ERROR" to 404, pending.getValue("Obra a").let { it.code to it.httpStatus })
+        assertEquals("NO_CHAPTERS" to null, pending.getValue("Obra b").let { it.code to it.httpStatus })
+        assertEquals(time, pending.getValue("Obra a").failedAt)
+
+        // A later run that succeeds removes the error by itself; another failure replaces its reason.
+        failing["b"] = failing.getValue("a")
+        failing.remove("a")
+        time += hour
+        context.await(context.coordinator.startManual())
+        val left = context.pending()
+        assertEquals(setOf("Obra b"), left.keys)
+        assertEquals(Triple("HTTP_ERROR", 404, time), left.getValue("Obra b").let { Triple(it.code, it.httpStatus, it.failedAt) })
+        context.coordinator.close()
+    }
+
+    @Test
+    fun `a work skipped by the block of another keeps its earlier error`() {
+        val context = Context()
+        context.coordinator.saveSettings(unfollowed)
+        context.add("a")
+        context.add("b")
+        failing["b"] = SourceFailure("TIMEOUT", true)
+        time += day
+        context.await(context.coordinator.startManual())
+        val before = context.pending().getValue("Obra b")
+        refusing += "a"
+        time += hour
+        context.await(context.coordinator.startManual())
+        assertEquals(before, context.pending().getValue("Obra b"))
+        assertEquals("SERVER_BLOCKED", context.pending().getValue("Obra a").code)
+        context.coordinator.close()
+    }
+
+    @Test
+    fun `a failure overtaken by an update or a migration of the work leaves no error`() {
+        val context = Context()
+        val a = context.add("a")
+        failing["a"] = SourceFailure("TIMEOUT", true)
+        time += day
+        during = {
+            time++
+            val entry = checkNotNull(context.library.entryById(a))
+            val details = MangaDetails(manga("a"), listed.getValue("a"), "fixture-a")
+            assertTrue(context.library.updateSnapshot(entry.identity, entry.membershipRevision, CatalogSnapshot(details, time)))
+        }
+        val run = context.await(context.coordinator.startManual(a))
+        assertEquals(CheckRunScope.WORK, run.scope)
+        assertEquals(1, run.counts.failed)
+        assertTrue(context.pending().isEmpty(), "the list was updated after the query started")
+
+        during = {
+            val entry = checkNotNull(context.library.entryById(a))
+            val details = MangaDetails(manga("a2"), listOf(chapter("a2", 1)), "fixture-a")
+            // The list of the target was read before this check started.
+            context.library.migrate(a, entry.bindingRevision, CatalogSnapshot(details, time - hour), "fixture-a")
+        }
+        context.await(context.coordinator.startManual(a))
+        assertTrue(context.pending().isEmpty(), "the failure belongs to the previous source")
+        context.coordinator.close()
+    }
+
+    @Test
+    fun `a retry checks only the given works, ignoring every rule, and never moves the cron`() {
+        val context = Context()
+        context.coordinator.saveSettings(unfollowed)
+        context.runOf { context.coordinator.tick() }
+        val a = context.add("a", status = "completed")
+        val b = context.add("b")
+        context.add("c")
+        val excluded = context.categories.create("Fora")
+        context.categories.assign(b, setOf(excluded.id))
+        context.categories.saveRule(CategoryUse.CHECK.key, CategoryRule(exclude = setOf(excluded.id)))
+        context.coordinator.saveMode(b, CheckIntervalMode.DISABLED, null)
+        val fires = context.coordinator.nextFires()
+
+        // Neither work is due today.
+        val run = context.await(context.coordinator.startRetry(listOf(b, a, "missing")))
+        assertEquals(CheckRunScope.RETRY, run.scope)
+        assertEquals(DiscoveryOrigin.MANUAL, run.origin)
+        assertNull(run.libraryId)
+        assertEquals(listOf("b", "a"), refreshed.toList())
+        assertEquals(2, run.counts.checked)
+        assertEquals(fires, context.coordinator.nextFires())
+        assertEquals(
+            AutomationFailure.NOTHING_TO_RETRY,
+            assertThrows<AutomationFailure> { context.coordinator.startRetry(listOf("missing")) }.code,
+        )
+
+        // A block stops the rest of the source, as in any run.
+        refreshed.clear()
+        refusing += "a"
+        val blocked = context.await(context.coordinator.startRetry(listOf(a, b)))
+        assertEquals(listOf("a"), refreshed.toList())
+        assertEquals(1 to 1, blocked.counts.failed to blocked.counts.skipped)
+
+        gate = CountDownLatch(1)
+        val running = context.coordinator.startRetry(listOf(b))
+        assertEquals(
+            AutomationFailure.CHECK_ALREADY_RUNNING,
+            assertThrows<AutomationFailure> { context.coordinator.startRetry(listOf(a)) }.code,
+        )
+        gate?.countDown()
+        context.await(running)
+        gate = null
+        context.coordinator.close()
+    }
+
+    @Test
+    fun `a source that blocks the server fails the work that met it and skips the rest with that reason`() {
         val context = Context()
         context.coordinator.saveSettings(unfollowed)
         context.add("a")
@@ -498,11 +648,14 @@ class ChapterCheckCoordinatorTest {
         time += day
         val run = context.await(context.coordinator.startManual())
         val byWork = context.items(run).associateBy { it.title }
-        assertEquals(CheckOutcome.SKIPPED, byWork.getValue("Obra a").outcome)
+        assertEquals(CheckOutcome.FAILED, byWork.getValue("Obra a").outcome)
         assertEquals("SERVER_BLOCKED", byWork.getValue("Obra a").reason)
         assertEquals(CheckOutcome.SKIPPED, byWork.getValue("Obra b").outcome)
         assertEquals("SERVER_BLOCKED", byWork.getValue("Obra b").reason)
         assertEquals(listOf("a"), refreshed.toList(), "the rest of the source is not queried")
+        assertEquals("SERVER_BLOCKED", context.pending().getValue("Obra a").code)
+        assertEquals(setOf("Obra a"), context.pending().keys)
+        assertTrue(context.errors.waitingInterventions().isEmpty())
         context.coordinator.close()
     }
 
@@ -564,6 +717,15 @@ class ChapterCheckCoordinatorTest {
         assertEquals(listOf("b"), refreshed.toList())
         assertEquals(2, resumed.counts.checked)
         assertEquals(0, resumed.counts.pending)
+
+        // A planned work that left the library while the server was down fails in the run and is no pending error.
+        context.coordinator.close()
+        val gone = listOf(ChapterCheckItem("gone", "Obra gone", "toon", CheckOutcome.PENDING, at = time))
+        val second = checkNotNull(context.store.start("second", DiscoveryOrigin.SCHEDULED, null, time, gone))
+        context.coordinator = context.coordinator()
+        val ended = context.await(second)
+        assertEquals("LIBRARY_NOT_FOUND", context.items(ended).single().reason)
+        assertTrue(context.pending().isEmpty())
         context.coordinator.close()
     }
 

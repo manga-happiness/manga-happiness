@@ -1,7 +1,7 @@
 CREATE TEMP TABLE business_schema_checks (valid INTEGER NOT NULL CHECK (valid = 1));
 
 INSERT INTO business_schema_checks
-SELECT count(*) = 87 AND count(*) FILTER (WHERE name IN (
+SELECT count(*) = 88 AND count(*) FILTER (WHERE name IN (
     'settings', 'source_preferences', 'mangas', 'chapters', 'jobs', 'pages',
     'attempts', 'runtime_sessions', 'interventions', 'queue_events',
     'users', 'user_sessions', 'catalog_cache_settings',
@@ -12,7 +12,7 @@ SELECT count(*) = 87 AND count(*) FILTER (WHERE name IN (
     'tracker_clients', 'secret_key_check', 'repository_headers',
     'tracker_links', 'tracker_operations', 'server_library_chapters', 'chapter_discoveries',
     'chapter_discovery_items', 'chapter_update_items', 'domain_events', 'server_categories', 'server_library_entry_categories', 'server_category_rules',
-    'chapter_check_settings', 'chapter_check_runs', 'chapter_check_items',
+    'chapter_check_settings', 'chapter_check_runs', 'chapter_check_items', 'library_update_errors',
     'library_automation_settings', 'removal_rule_users', 'pending_removals',
     'webhooks', 'webhook_headers', 'webhook_events', 'webhook_deliveries', 'reading_api_keys',
     'chapter_import_sessions', 'chapter_import_items', 'chapter_import_settings',
@@ -26,7 +26,7 @@ SELECT count(*) = 87 AND count(*) FILTER (WHERE name IN (
     'chapter_maintenance_runs', 'chapter_maintenance_run_categories', 'chapter_maintenance_items',
     'real_time_conversion_rules', 'real_time_conversion_rule_consumers', 'real_time_conversion_rule_sources',
     'real_time_conversion_settings', 'opds_settings'
-)) = 87
+)) = 88
 FROM sqlite_schema
 WHERE type = 'table' AND name NOT IN ('sqlite_sequence', 'flyway_schema_history');
 

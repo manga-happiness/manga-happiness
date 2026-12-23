@@ -751,6 +751,7 @@ class RuntimeSourceAdapter(
             optional(error, "code"),
             flag(error.path("retryable")),
             integral(error.path("pausedUntil")),
+            integral(error.path("httpStatus"))?.toInt(),
         )
     }
 

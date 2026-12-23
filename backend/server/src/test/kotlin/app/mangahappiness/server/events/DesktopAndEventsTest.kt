@@ -3,6 +3,8 @@ package app.mangahappiness.server.events
 import app.mangahappiness.application.BrowserAccessFailure
 import app.mangahappiness.application.BrowserPeer
 import app.mangahappiness.application.BrowserPipe
+import app.mangahappiness.application.stores.ChapterCheckStore
+import app.mangahappiness.domain.models.library.DiscoveryOrigin
 import app.mangahappiness.server.http.components
 import app.mangahappiness.server.http.session
 import app.mangahappiness.server.security.SessionCookies
@@ -130,6 +132,7 @@ class DesktopAndEventsTest {
                 assertEquals("snapshot", adminEvents.next())
                 assertEquals("source-management", adminEvents.next())
                 assertEquals("imports", adminEvents.next())
+                assertEquals("library-update-errors", adminEvents.next())
                 // Wait for both streams to take their initial library revision before changing it.
                 assertEquals("chapter-status", adminEvents.next())
                 assertEquals("chapter-status", readerEvents.next())
@@ -139,8 +142,16 @@ class DesktopAndEventsTest {
                     assertEquals("chapter-status", events.next(skip = setOf("reading-history", "updates")))
                     assertEquals("library", events.next())
                 }
+                // A run that starts changes what the update errors page offers, for curators and administrators.
+                server.components.persistence
+                    .component<ChapterCheckStore>()
+                    .start("run", DiscoveryOrigin.MANUAL, null, 1)
+                assertEquals("library-update-errors", adminEvents.next(skip = setOf("reading-history", "updates")))
+                server.components.library.changes
+                    .changed()
+                assertEquals("library", readerEvents.next(skip = setOf("chapter-status", "reading-history", "updates")))
                 assertFalse(
-                    readerEvents.seen.any { it == "snapshot" || it == "source-management" || it == "imports" },
+                    readerEvents.seen.any { it in setOf("snapshot", "source-management", "imports", "library-update-errors") },
                     "reader saw ${readerEvents.seen}",
                 )
             } finally {

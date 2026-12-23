@@ -20,6 +20,8 @@ data class CheckItemView(
     val coverUrl: String?,
     val url: String?,
     val librarySourceId: String?,
+    /** The status of an HTTP failure, when the source reported one. */
+    val httpStatus: Int?,
 ) {
     companion object {
         fun of(value: ChapterCheckWork) =
@@ -35,6 +37,7 @@ data class CheckItemView(
                 value.coverUrl,
                 value.url,
                 value.librarySourceId,
+                value.item.httpStatus,
             )
     }
 }

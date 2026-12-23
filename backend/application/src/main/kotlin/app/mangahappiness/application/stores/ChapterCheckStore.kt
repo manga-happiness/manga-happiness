@@ -1,9 +1,11 @@
 package app.mangahappiness.application.stores
 
+import app.mangahappiness.application.models.CheckAttempt
 import app.mangahappiness.domain.models.library.ChapterCheckItem
 import app.mangahappiness.domain.models.library.ChapterCheckItemPage
 import app.mangahappiness.domain.models.library.ChapterCheckRun
 import app.mangahappiness.domain.models.library.ChapterCheckSettings
+import app.mangahappiness.domain.models.library.CheckRunScope
 import app.mangahappiness.domain.models.library.CheckRunState
 import app.mangahappiness.domain.models.library.DiscoveryOrigin
 import app.mangahappiness.domain.models.library.WorkCheckSchedule
@@ -44,12 +46,18 @@ interface ChapterCheckStore {
         libraryId: String?,
         at: Long,
         planned: List<ChapterCheckItem> = emptyList(),
+        scope: CheckRunScope = if (libraryId == null) CheckRunScope.LIBRARY else CheckRunScope.WORK,
     ): ChapterCheckRun?
 
-    /** Records how a work of [runId] ended, over its pending item when it was planned. */
+    /**
+     * Records how a work of [runId] ended, over its pending item when it was planned. The [attempt]
+     * of a work whose own query failed or was blocked becomes, in the same transaction, the pending
+     * update error of the work or the verification it waits for.
+     */
     fun record(
         runId: String,
         item: ChapterCheckItem,
+        attempt: CheckAttempt? = null,
     )
 
     fun finish(

@@ -25,6 +25,7 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.DownloadedChapte
 import app.mangahappiness.infrastructure.storage.exposed.tables.InterventionsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.JobsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.LibraryAutomationSettingsTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.LibraryUpdateErrorsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.LogSettingsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.MangasTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.MihonImportCredentialsTable
@@ -180,5 +181,6 @@ internal object BusinessTables {
             RealTimeConversionRuleSourcesTable,
             RealTimeConversionSettingsTable,
             OpdsSettingsTable,
+            LibraryUpdateErrorsTable,
         )
 }
