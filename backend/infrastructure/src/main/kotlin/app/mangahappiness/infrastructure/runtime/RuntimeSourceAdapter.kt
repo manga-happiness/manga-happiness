@@ -784,10 +784,11 @@ class RuntimeSourceAdapter(
             flag(value.path("ownUserAgent")),
         )
 
+    /** The choices of a filter or preference; a source may leave the name of its "no selection" choice blank. */
     private fun choices(value: JsonElement?): List<Choice> =
         if (value.path("choices") is JsonArray) {
             items(value.path("choices")).map {
-                Choice(text(it, "value", false), text(it, "label"))
+                Choice(text(it, "value", false), text(it, "label", false))
             }
         } else {
             emptyList()

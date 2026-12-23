@@ -261,7 +261,10 @@ export const createSource = defineSource(manifest, (context) => ({
         label: 'Order',
         type: 'select',
         defaultValue: 'popular',
-        choices: [{ value: 'popular', label: 'Popular' }],
+        choices: [
+          { value: '', label: '' },
+          { value: 'popular', label: 'Popular' },
+        ],
       },
     ];
   },

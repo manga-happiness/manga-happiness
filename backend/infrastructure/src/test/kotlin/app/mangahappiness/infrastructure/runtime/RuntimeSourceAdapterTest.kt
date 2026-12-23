@@ -11,6 +11,7 @@ import app.mangahappiness.application.models.UpstreamChapterInput
 import app.mangahappiness.application.models.UpstreamWorkInput
 import app.mangahappiness.application.services.SourceService
 import app.mangahappiness.domain.models.library.LibraryEntry
+import app.mangahappiness.domain.models.source.Choice
 import app.mangahappiness.domain.models.source.session.Intervention
 import app.mangahappiness.infrastructure.json.JsonValues
 import app.mangahappiness.infrastructure.json.JsonValues.obj
@@ -190,7 +191,10 @@ class RuntimeSourceAdapterTest {
                         runtime.toLocal("test.kotlin", "online", listOf(UpstreamWorkInput("w", "/manga/1")), "identity-online-1")
                     }.code,
                 )
-                assertEquals("sortBy", service.filters("test.kotlin").single().id)
+                val filter = service.filters("test.kotlin").single()
+                assertEquals("sortBy", filter.id)
+                // A choice without a name never fails the filters, which every search of the source loads first.
+                assertEquals(listOf(Choice("", ""), Choice("popular", "Popular")), filter.choices)
                 assertEquals(false, service.preferences("test.kotlin").single().defaultValue)
                 service.savePreferences("test.kotlin", mapOf("alternativeTitlePref" to true))
                 assertEquals(
