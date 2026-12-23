@@ -5,6 +5,8 @@ import app.mangahappiness.application.SourceRuntime
 import app.mangahappiness.application.models.HistoryRecord
 import app.mangahappiness.application.models.OpdsCompletion
 import app.mangahappiness.application.models.RuntimeState
+import app.mangahappiness.application.models.StatusFilter
+import app.mangahappiness.application.models.StatusLookup
 import app.mangahappiness.application.services.ReadingHistoryService
 import app.mangahappiness.application.services.ReadingProgressService
 import app.mangahappiness.application.services.SourceService
@@ -516,6 +518,59 @@ class ReadingProgressServiceTest {
         val ana = context.service.statuses(context.ana, emptySet(), listOf(current)).getValue(entry.identity)
         assertEquals(setOf(ChapterStatus.COMPLETED), ana.chapters[id("c2-new")])
         assertNull(ana.chapters[id("unknown")])
+    }
+
+    @Test
+    fun `a work read through OPDS stays read when its source lists another variant of a read chapter`() {
+        val context = Context()
+        val entry = context.library.add(snapshot())
+        // OPDS serves downloaded chapters, and the downloaded variant stays the one shown.
+        context.repositories.register(
+            DownloadedOutputs
+                .chapter("copy", "library/manga-work-12345678/chapter-copy.cbz", "c3", sourceId = "toon", mangaId = "42")
+                .copy(libraryId = entry.libraryId, chapterKey = checkNotNull(context.library.entry(entry.identity)).chapter("c3")?.key),
+        )
+        listOf("c1", "c2", "c3").forEach {
+            context.service.recordFromOpds(context.ana, id(it), ProgressChange.Complete, OpdsCompletion(false, emptySet()))
+        }
+        context.library.refreshSnapshot(
+            entry.identity,
+            entry.membershipRevision,
+            snapshot(listOf(chapter("c3-v2", "3"), chapter("c3", "3"), chapter("c2", "2"), chapter("c1", "1"))).copy(obtainedAt = 200),
+        )
+
+        assertEquals(setOf(ChapterStatus.COMPLETED, ChapterStatus.DOWNLOADED), context.workStatus(context.ana, entry.libraryId))
+        assertEquals(setOf(ChapterStatus.UNREAD, ChapterStatus.DOWNLOADED), context.workStatus(context.bia, entry.libraryId))
+    }
+
+    @Test
+    fun `a download kept from a previous source never makes a read work unread`() {
+        val context = Context()
+        val entry = context.library.add(snapshot())
+        listOf("c1", "c2", "c3").forEach { context.service.complete(context.ana, id(it), 0) }
+        context.repositories.register(
+            DownloadedOutputs
+                .chapter("kept", "library/manga-work-12345678/chapter-kept.cbz", "f1", sourceId = "flix", mangaId = "7")
+                .copy(libraryId = entry.libraryId, chapterKey = checkNotNull(context.library.entry(entry.identity)).chapter("c1")?.key),
+        )
+
+        assertEquals(
+            setOf(ChapterStatus.COMPLETED, ChapterStatus.DOWNLOADED),
+            context.workStatus(context.ana, entry.libraryId),
+        )
+    }
+
+    /** The statuses the library filters use for the work, checked against the unread count its card shows. */
+    private fun Context.workStatus(
+        userId: String,
+        libraryId: String,
+    ): Set<ChapterStatus> {
+        val statuses = service.statuses(userId, listOf(StatusLookup(null, libraryId, null))).single()
+        val filtered = service.matchingLibraryIds(listOf(libraryId), StatusFilter(userId, setOf(ChapterStatus.UNREAD)))
+        val unread = service.libraryReading(userId).getValue(libraryId).unread
+        assertEquals(unread > 0, ChapterStatus.UNREAD in statuses)
+        assertEquals(unread > 0, libraryId in filtered)
+        return statuses
     }
 
     private fun Context.fixture() = database

@@ -169,7 +169,7 @@ class ReadingProgressService(
                     ?.chapters
                     .orEmpty()
             val keys = ChapterKeyBusinessService.keys(entry?.chapters)
-            val (_, effective) = grouped(entry, listed, saved, local)
+            val (shown, effective) = grouped(entry, listed, saved, local)
             val known =
                 listed.map(ReadingProgressBusinessService::identity) +
                     entry?.chapters.orEmpty().map { ReadingProgressBusinessService.identity(it.chapter) } +
@@ -186,9 +186,28 @@ class ReadingProgressService(
                     val downloaded = DownloadedChapterBusinessService.of(local, keys, identity, entry?.libraryId) != null
                     ChapterStatusBusinessService.statuses(state, downloaded)
                 }
-            WorkChapterStatuses(byChapter.values.flatten().toSet(), byChapter)
+            val all = byChapter.values.flatten().toSet()
+            WorkChapterStatuses(if (entry == null) all else libraryStatuses(shown, effective, ChapterStatus.DOWNLOADED in all), byChapter)
         }
     }
+
+    /**
+     * The statuses of a library work, read from the same [shown] chapters as its [libraryReading]
+     * summary, so a work whose card has nothing left to read is never unread: another variant of a read
+     * number, or a download or progress of a chapter it no longer lists, does not count.
+     */
+    private fun libraryStatuses(
+        shown: List<Chapter>,
+        progress: Map<ChapterIdentity, ChapterProgress>,
+        downloaded: Boolean,
+    ): Set<ChapterStatus> =
+        buildSet {
+            for (chapter in shown) {
+                val state = progress[ReadingProgressBusinessService.identity(chapter)]?.state
+                addAll(ChapterStatusBusinessService.statuses(state, false))
+            }
+            if (downloaded) add(ChapterStatus.DOWNLOADED)
+        }
 
     fun chapter(
         userId: String,

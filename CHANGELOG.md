@@ -7,6 +7,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 ### Fixed
 
 - Searching a source no longer fails with "The source returned a response in an unexpected format" when one of its filters has a choice without a name, as Asura Scans did. Global searches and **Migrate source** showed the same error for that source.
+- The **Unread** filter no longer lists works with nothing left to read. A work read to the end, for example through an OPDS client, still matched it when its source listed another version of a chapter already read, or when it kept a download from a previous source.
 - Library searches from Komikku, OPDS clients and the library pages treat typographic apostrophes, quotes and dashes as their plain forms, so "Academy's Genius Swordmaster" finds "Academy’s Genius Swordmaster" and the other way around.
 - Chapter imports and downloads accept images that end with a line break, spaces or zeros after the image, as some tools and sites save them. Such chapters failed with "not a valid image" although every viewer opens them; images cut before their end, or followed by other data, are still refused.
 - Searching the library from Komikku, OPDS clients and the library pages no longer reads every work's stored details or looks at the cover files. The server keeps each work's title and cover in the database and searches only those; existing works are filled in once when the server updates.
