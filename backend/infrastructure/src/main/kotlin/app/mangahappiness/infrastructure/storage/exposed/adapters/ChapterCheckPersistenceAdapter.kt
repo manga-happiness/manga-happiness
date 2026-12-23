@@ -17,12 +17,14 @@ import app.mangahappiness.domain.models.progress.ChapterIdentity
 import app.mangahappiness.domain.models.progress.ChapterProgress
 import app.mangahappiness.domain.models.progress.ReadingPosition
 import app.mangahappiness.domain.models.progress.ReadingState
+import app.mangahappiness.domain.services.ChapterVariantBusinessService
 import app.mangahappiness.domain.services.ReadingProgressBusinessService
 import app.mangahappiness.infrastructure.storage.exposed.BusinessDatabase
 import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterCheckItemsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterCheckRunsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterCheckSettingsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterProgressTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.DownloadedChaptersTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryEntriesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.UserLibraryEntriesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.UsersTable
@@ -272,23 +274,35 @@ internal class ChapterCheckPersistenceAdapter(
                             (it[ServerLibraryEntriesTable.sourceId] to it[ServerLibraryEntriesTable.mangaId])
                     }
             val lists = chapters.loadAll(followers.keys)
+            val downloads =
+                DownloadedChaptersTable
+                    .select(DownloadedChaptersTable.libraryId, DownloadedChaptersTable.chapterKey, DownloadedChaptersTable.createdAt)
+                    .where { DownloadedChaptersTable.libraryId inList followers.keys }
+                    .groupBy { it[DownloadedChaptersTable.libraryId] }
+                    .mapValues { (_, rows) ->
+                        rows.associate { it[DownloadedChaptersTable.chapterKey] to it[DownloadedChaptersTable.createdAt] }
+                    }
             libraryIds.associateWith { libraryId ->
                 val users = followers[libraryId].orEmpty()
                 val (sourceId, mangaId) = bindings[libraryId] ?: (null to null)
                 if (users.isEmpty() || sourceId == null || mangaId == null) return@associateWith WorkReadingSummary(users.size)
-                summary(users, sourceId, mangaId, lists[libraryId].orEmpty())
+                summary(users, sourceId, mangaId, lists[libraryId].orEmpty(), downloads[libraryId].orEmpty())
             }
         }
 
     /**
      * Reads, inside a transaction, how [users] read the work: a chapter counts as read by the
-     * effective progress of its version, with read and unread marks following its chapter key.
+     * effective progress of its version, with read and unread marks following its chapter key. The
+     * variants of one number count as the one chapter the library shows, read by its own progress or a
+     * later mark on another variant; [downloads] holds when each chapter key was downloaded, which decides
+     * the variant shown. Numbers the source no longer lists do not count.
      */
     private fun summary(
         users: List<Int>,
         sourceId: String,
         mangaId: String,
         list: List<LibraryChapter>,
+        downloads: Map<String?, Long>,
     ): WorkReadingSummary {
         val keys = list.mapNotNull { it.key }.distinct()
         val rows =
@@ -302,22 +316,40 @@ internal class ChapterCheckPersistenceAdapter(
                         )
                 }.toList()
                 .groupBy { it[ChapterProgressTable.userId] }
-        val current = list.filter { it.availableAtSource && !it.superseded }
+        val current = list.filter { !it.superseded }.associateBy { it.id }
+        val groups =
+            ChapterVariantBusinessService
+                .groups(
+                    current.values.map { it.chapter },
+                    available = { current.getValue(it.reference.id).availableAtSource },
+                    downloadedAt = { chapter -> current.getValue(chapter.reference.id).key?.let(downloads::get) },
+                ).filter { group -> group.variants.any { current.getValue(it.reference.id).availableAtSource } }
         var caughtUp = false
         var started = false
         for (user in users) {
             val own = rows[user].orEmpty()
             if (own.any { it[ChapterProgressTable.state] != ReadingState.UNREAD.wire }) started = true
+            val progressOf = { id: String ->
+                val key = current.getValue(id).key
+                val mine =
+                    own.firstOrNull {
+                        it[ChapterProgressTable.sourceId] == sourceId && it[ChapterProgressTable.mangaId] == mangaId &&
+                            it[ChapterProgressTable.chapterId] == id
+                    }
+                val others = own.filter { it !== mine && key != null && it[ChapterProgressTable.chapterKey] == key }
+                ReadingProgressBusinessService.effective(
+                    ChapterIdentity(sourceId, mangaId, id),
+                    mine?.let(::progress),
+                    others.map(::progress),
+                )
+            }
             val read =
-                current.all { chapter ->
-                    val identity = ChapterIdentity(sourceId, mangaId, chapter.id)
-                    val mine =
-                        own.firstOrNull {
-                            it[ChapterProgressTable.sourceId] == sourceId && it[ChapterProgressTable.mangaId] == mangaId &&
-                                it[ChapterProgressTable.chapterId] == chapter.id
-                        }
-                    val others = own.filter { it !== mine && chapter.key != null && it[ChapterProgressTable.chapterKey] == chapter.key }
-                    ReadingProgressBusinessService.effective(identity, mine?.let(::progress), others.map(::progress))?.read == true
+                groups.all { group ->
+                    val shown = group.shown.reference.id
+                    val others = group.others.mapNotNull { progressOf(it.reference.id) }
+                    ReadingProgressBusinessService
+                        .effective(ChapterIdentity(sourceId, mangaId, shown), progressOf(shown), others)
+                        ?.read == true
                 }
             if (read) caughtUp = true
         }

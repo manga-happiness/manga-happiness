@@ -416,6 +416,37 @@ class ChapterCheckCoordinatorTest {
     }
 
     @Test
+    fun `another variant of a read chapter number leaves its follower caught up`() {
+        val context = Context()
+        val a = context.add("a")
+        val ana = context.user("ana")
+        context.database.bean<PersonalLibraryStore>().add(ana, setOf(a))
+        val progress = context.database.bean<ReadingProgressStore>()
+        val read = listOf(ChapterIdentity("toon", "a", "a-1"), ChapterIdentity("toon", "a", "a-2"))
+        progress.markRead(ana, read)
+        val variant = Chapter(SourceReference("toon", "a-2v2", """{"id":"a-2v2"}"""), "a", "Capítulo 2v2", "2")
+        listed["a"] = listOf(variant) + listed.getValue("a")
+        context.await(context.coordinator.startManual(a))
+        refreshed.clear()
+
+        time += 2 * day
+        context.await(context.coordinator.startManual())
+        assertEquals(listOf("a"), refreshed.toList(), "the new variant is shown with the read mark of the other")
+
+        // The downloaded variant is the one shown.
+        context.repositories.register(
+            DownloadedOutputs.chapter("copy", "library/manga-work-12345678/chapter-copy.cbz", "a-2", sourceId = "toon", mangaId = "a"),
+        )
+        context.await(context.coordinator.startManual())
+        assertEquals(listOf("a", "a"), refreshed.toList(), "the read downloaded variant is shown")
+
+        progress.markUnread(ana, listOf(read.last()))
+        context.await(context.coordinator.startManual())
+        assertEquals(listOf("a", "a"), refreshed.toList(), "no variant of the number is read")
+        context.coordinator.close()
+    }
+
+    @Test
     fun `an excluded category and a disabled work stay out of library runs, a run of one work forces them`() {
         val context = Context()
         context.coordinator.saveSettings(unfollowed)
