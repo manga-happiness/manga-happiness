@@ -33,9 +33,12 @@ export interface BackupOverview {
   passwordSet: boolean;
   lastFailure: { code: string; at: number } | null;
   backups: StoredBackup[];
+  /** The bytes the stored covers take now, which a backup with that group adds. */
+  coversBytes: number;
 }
 
 export const SECRETS_GROUP = 'secrets';
+export const COVERS_GROUP = 'covers';
 export const INTERVAL_RANGE = { min: 1, max: 720 } as const;
 export const RETENTION_RANGE = { min: 1, max: 365 } as const;
 export const DEFAULT_RETENTION = 5;

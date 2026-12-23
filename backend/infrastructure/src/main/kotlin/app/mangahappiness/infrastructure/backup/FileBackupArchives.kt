@@ -27,7 +27,7 @@ import kotlin.io.path.name
 
 /**
  * Backups as `.mhbackup` files in [directory]. A backup is built in a private work folder (snapshot,
- * `sources.json`, `secrets.json`, the ZIP body), written as a partial file and moved into place
+ * `sources.json`, `secrets.json`, the chosen covers, the ZIP body), written as a partial file and moved into place
  * atomically; the work folder is removed in every case. Logs carry ids and codes, never content.
  */
 class FileBackupArchives internal constructor(
@@ -37,6 +37,7 @@ class FileBackupArchives internal constructor(
     private val applicationVersion: String,
     private val now: () -> Long,
     private val usableSpace: (Path) -> Long,
+    private val covers: BackupCoverFiles,
 ) : BackupArchives {
     private val logger = LoggerFactory.getLogger(FileBackupArchives::class.java)
     private val random = SecureRandom()
@@ -52,7 +53,7 @@ class FileBackupArchives internal constructor(
         origin: BackupOrigin,
         password: String?,
     ): StoredBackup {
-        val estimate = snapshots.liveBytes()
+        val estimate = snapshots.liveBytes() + if (BackupGroup.COVERS in groups) covers.bytes() else 0
         if (usableSpace(directory) < estimate * SPACE_FACTOR) throw BackupFailure(BackupFailure.INSUFFICIENT_SPACE)
         val createdAt = now()
         val id = name(createdAt, origin)
@@ -61,6 +62,9 @@ class FileBackupArchives internal constructor(
         try {
             val database = work.resolve(DATABASE_ENTRY)
             val snapshot = snapshots.snapshot(database, groups)
+            // Covers are read after the snapshot: one that is gone or changed since leaves the backup with its row.
+            val images = work.resolve("covers")
+            snapshots.dropCovers(database, snapshot.covers - covers.gather(snapshot.covers, images).toSet())
             val body = work.resolve("body.zip")
             ZipOutputStream(Files.newOutputStream(body).buffered()).use { zip ->
                 zip.putNextEntry(ZipEntry(DATABASE_ENTRY))
@@ -81,6 +85,7 @@ class FileBackupArchives internal constructor(
                     zip.write(JSON.encodeToString(ListSerializer(SecretEntry.serializer()), secrets).encodeToByteArray())
                     zip.closeEntry()
                 }
+                covers.write(zip, images)
             }
             val header =
                 BackupHeader(
@@ -104,6 +109,8 @@ class FileBackupArchives internal constructor(
             deleteTree(work)
         }
     }
+
+    override fun coversBytes(): Long = covers.bytes()
 
     override fun list(): List<StoredBackup> =
         Files

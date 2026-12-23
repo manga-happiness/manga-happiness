@@ -460,13 +460,17 @@ Backups and restore:
   the body SHA-256; with one the body is AES-256-GCM in 64 KiB STREAM segments
   (random nonce prefix, counter and last-segment flag, header as AAD) under an
   Argon2id key whose parameters are in the header and whose derivation shares
-  the password hasher's concurrency limit. A format version never changes.
-- Backups contain only business SQLite data: never downloads, covers, source
-  packages, runner releases (their table is excluded), user sessions, CookieJars,
+  the password hasher's concurrency limit. A format version never changes: version 1 holds only
+  business data and version 2, written only for a backup with the covers group, also `covers/<library
+id>.<extension>` entries.
+- Backups contain only business SQLite data and, with the "Capas" group, the stored covers: never
+  downloads, chapter thumbnails, source packages, runner releases (their table is excluded), user sessions, CookieJars,
   Chromium profiles or the runtime volume; runner settings belong to the
   "Configurações do servidor" group.
   Every table belongs to a backup group or is always excluded, and a test fails for
-  a table without one. "Usuários" is optional; the groups kept per account require
+  a table without one. "Capas" needs the server library, is never selected by default (a schedule
+  included) and does not count for a file "with every group"; a cover missing from the disk leaves the
+  backup with its row, and a restore refuses a file whose covers are not exactly what their rows say. "Usuários" is optional; the groups kept per account require
   it. Sources are kept as references (source, repository, version, hash), never as
   packages.
 - A restore applies every group the file contains, and only those. The restored
@@ -488,9 +492,9 @@ Backups and restore:
 - A restore runs as a durable session in its work folder (never in the database it
   replaces) and changes nothing before the confirmation, except source
   installations the administrator confirmed. Applying it stops the queue and
-  schedulers, keeps one local safety copy, writes the restored database with a
-  completion marker and stops the process; at the next start, before Flyway, the
-  backend swaps the files (with `-wal`/`-shm`), recreates `secret_key_check` and
+  schedulers, keeps one local safety copy (with links to the stored covers), writes the restored
+  database with a completion marker and stops the process; at the next start, before Flyway, the
+  backend swaps the files (with `-wal`/`-shm`) and the covers folder when the file has them, recreates `secret_key_check` and
   deletes the excluded outputs. Without a complete marker nothing is swapped.
 - Direct JDBC and native SQL (`VACUUM INTO`, opening the snapshot, deleting excluded
   rows, reading and writing secrets in the copy) are allowed only in
@@ -618,13 +622,29 @@ Files and outputs:
 
 Library, chapters and reading:
 
+- The snapshot of a library work holds only what its source said. What a person chose (**Editar obra**,
+  or a value kept in a migration) stays apart: `kept_title` and `kept_description` (empty for none,
+  NULL follows the source), `server_library_covers.chosen` for the cover. `libraryEntryOf` is the only
+  place where the chosen name and description replace the source's, and `LibraryEntry.metadata` tells
+  them apart; a source refresh never changes them and starts from `sourceSnapshot`. Chapter numbers are
+  recognized with `Manga.recognizedTitle`, the source's title, so editing never changes numbers, keys,
+  progress or downloads. An edit carries `metadata_revision` and a mismatch is a 409, never an overwrite.
+- Alternative names live in `server_library_titles`, once per work by the form
+  `WorkTitleBusinessService.folded` compares, the only definition of how searches compare names. The
+  source's names follow each refresh of the details and each migration, never a query of their own; a
+  source name a person removed stays recorded as removed, and a name a person replaced becomes an
+  alternative one. Every library search matches the shown name or any alternative one from columns;
+  searches of a source or a tracker use an alternative name only when a person chooses it.
+- An uploaded cover is recognized by its content, never its name or declared type, and limited to
+  8 MiB while it is read. A chosen cover is never replaced by a source on its own; refreshing it,
+  adopting the new source's in a migration or deleting every cover returns the work to the source's.
 - Only an explicit library admission creates membership; guard conditional updates
   with the membership or binding revision. Allow at most one installed origin per
   textual source ID; reinstalling requires explicit rebinding and new jobs.
 - Library searches and lists (the reading API catalog, OPDS, the library pages) choose, order and
-  page works from database columns only (`title`, `source_cover`, the NSFW classification) and
-  link covers from their records: they never parse a work's snapshot or look at a file. Every
-  write of a work's snapshot writes those columns in the same statement.
+  page works from database columns only (`title`, `source_cover`, the alternative names, the NSFW
+  classification) and link covers from their records: they never parse a work's snapshot or look at a
+  file. Every write of a work's snapshot writes `title` and `source_cover` in the same statement.
 - Keep discovery results in bounded process memory, never in business storage;
   catalog expiry never affects jobs, history or outputs.
 - Every replacement of a library chapter list goes through one pure domain diff. An

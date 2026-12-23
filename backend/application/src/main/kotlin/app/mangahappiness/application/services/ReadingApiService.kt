@@ -90,7 +90,7 @@ class ReadingApiService(
         val text = query?.trim()?.takeIf { it.isNotEmpty() }
         if (text != null && text.length > MAX_QUERY) throw ReadingApiFailure(ReadingApiFailure.INVALID_REQUEST)
         val needle = text?.let(::foldedLibraryTitle)
-        val titled = personal.candidates(owner).filter { needle == null || foldedLibraryTitle(it.title).contains(needle) }
+        val titled = personal.candidates(owner).filter { needle == null || it.named(needle) }
         val downloaded = if (downloadedOnly) chapters.withDownloadedChapters(titled.map { it.libraryId }) else null
         val matching =
             titled

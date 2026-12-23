@@ -27,6 +27,10 @@
           }
         </select>
       </label>
+      <label class="field mb-0">
+        <span>{{ 'imports.filterWorks' | translate }}</span>
+        <input type="search" maxlength="200" [value]="workQuery()" (input)="workQuery.set($any($event.target).value)" />
+      </label>
       <app-chapter-status-filter [(selected)]="workStatuses.selected" [feedback]="workStatuses" />
       <app-nsfw-toggle [labelled]="false" [hide]="nsfw()" (hideChange)="nsfw.set($event)" />
       <p-button

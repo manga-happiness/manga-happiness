@@ -11,12 +11,14 @@ import app.mangahappiness.application.services.ManagementService
 import app.mangahappiness.application.services.PersonalLibraryService
 import app.mangahappiness.application.services.ServerWorkRemovalService
 import app.mangahappiness.application.services.WorkClassificationService
+import app.mangahappiness.application.services.WorkMetadataService
 import app.mangahappiness.application.stores.ChapterCheckStore
 import app.mangahappiness.application.stores.ChapterUpdateStore
 import app.mangahappiness.application.stores.LibraryUpdateErrorStore
 import app.mangahappiness.application.stores.ServerWorkRemovalStore
 import app.mangahappiness.application.stores.WorkClassificationStore
 import app.mangahappiness.infrastructure.logging.MdcWorkLog
+import app.mangahappiness.infrastructure.storage.HeaderImageInspector
 import app.mangahappiness.infrastructure.storage.exposed.adapters.ChapterUpdateEvents
 import app.mangahappiness.infrastructure.storage.exposed.adapters.LibraryUpdateErrorEvents
 import app.mangahappiness.server.events.LibraryEvents
@@ -58,6 +60,9 @@ class LibraryModule(
 
     /** The NSFW classification of works and whether admissions copy it from the source. */
     val classification = registry.add(WorkClassificationService(stores.stored<WorkClassificationStore>(), stores.library))
+
+    /** The name, description, alternative names and cover people choose for a work. */
+    val metadata = registry.add(WorkMetadataService(stores.library, sources.libraryCovers, HeaderImageInspector()))
     val personalLibrary = registry.add(PersonalLibraryService(stores.personalLibrary, stores.categories, sources.libraryCovers, management))
     val chapterUpdates = registry.add(ChapterUpdateService(stores.stored<ChapterUpdateStore>(), sources.libraryCovers, management))
     val migration =

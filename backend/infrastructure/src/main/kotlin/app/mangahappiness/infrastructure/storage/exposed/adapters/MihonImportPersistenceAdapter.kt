@@ -4,6 +4,7 @@ import app.mangahappiness.application.models.TrackerCredentials
 import app.mangahappiness.application.stores.MihonImportStore
 import app.mangahappiness.domain.models.mihon.MihonCredential
 import app.mangahappiness.domain.models.mihon.MihonCredentialState
+import app.mangahappiness.domain.models.mihon.MihonCustomization
 import app.mangahappiness.domain.models.mihon.MihonImportKind
 import app.mangahappiness.domain.models.mihon.MihonImportSession
 import app.mangahappiness.domain.models.mihon.MihonImportState
@@ -302,6 +303,10 @@ internal class MihonImportPersistenceAdapter(
                 ),
             )
         statement[MihonImportWorksTable.reviewGroup] = work.group
+        statement[MihonImportWorksTable.customization] =
+            work.customization?.let {
+                json.encodeToString(CustomizationRecord.serializer(), CustomizationRecord(it.title, it.description, it.alternativeTitles))
+            }
         statement[MihonImportWorksTable.result] =
             work.result?.let {
                 json.encodeToString(
@@ -391,6 +396,11 @@ internal class MihonImportPersistenceAdapter(
                     val result = json.decodeFromString(ResultRecord.serializer(), it)
                     MihonWorkResult(result.chaptersApplied, result.chaptersUnmatched, result.categoriesAdded, result.admitted, result.error)
                 },
+            customization =
+                row[MihonImportWorksTable.customization]?.let {
+                    val record = json.decodeFromString(CustomizationRecord.serializer(), it)
+                    MihonCustomization(record.title, record.description, record.alternativeTitles)
+                },
         )
     }
 
@@ -455,6 +465,13 @@ internal class MihonImportPersistenceAdapter(
         val categoriesAdded: Int,
         val admitted: Boolean,
         val error: String? = null,
+    )
+
+    @Serializable
+    private data class CustomizationRecord(
+        val title: String? = null,
+        val description: String? = null,
+        val alternativeTitles: List<String> = emptyList(),
     )
 
     @Serializable

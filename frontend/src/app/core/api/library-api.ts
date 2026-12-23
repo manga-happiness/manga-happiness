@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import type { Details, Manga, RefreshPart, Source } from './catalog.models.js';
+import type { Details, Manga, RefreshPart, Source, WorkMetadataEdit } from './catalog.models.js';
 import type { LibraryPageResult } from './library.models.js';
 import { request, segment } from './http-request.js';
 
@@ -83,6 +83,16 @@ export class LibraryApi {
     return request(this.http.post<{ coverUrl: string }>(`api/library/entries/${segment(libraryId)}/cover/refresh`, {}));
   }
 
+  /** Stores [file] as the cover of the work; anything refused or interrupted keeps the previous one. */
+  uploadCover(libraryId: string, file: Blob) {
+    return request(this.http.put<{ coverUrl: string }>(`api/library/entries/${segment(libraryId)}/cover`, file));
+  }
+
+  /** Saves what a person chose for the work, unless another edit came first (`STALE_WORK_METADATA`). */
+  editMetadata(libraryId: string, edit: WorkMetadataEdit) {
+    return request(this.http.put<Details>(`api/library/entries/${segment(libraryId)}/metadata`, edit));
+  }
+
   migrationTargets(libraryId: string) {
     return request(this.http.get<Source[]>(`api/library/entries/${segment(libraryId)}/migration/targets`));
   }
@@ -90,14 +100,14 @@ export class LibraryApi {
   /**
    * Binds the work to [mangaId] of [sourceId], a result of the catalog search. Without
    * [keepDownloads] its downloaded chapters are deleted once the migration commits; without
-   * [useSourceTitle] the work keeps its current title.
+   * [useSourceTitle], [useSourceCover] or [useSourceDescription] the work keeps its current one.
    */
   confirmMigration(
     libraryId: string,
     expectedBindingRevision: number,
     sourceId: string,
     mangaId: string,
-    options: { keepDownloads: boolean; useSourceTitle: boolean },
+    options: { keepDownloads: boolean; useSourceTitle: boolean; useSourceCover: boolean; useSourceDescription: boolean },
   ) {
     return request(
       this.http.post<Details>(`api/library/entries/${segment(libraryId)}/migration/confirm`, {

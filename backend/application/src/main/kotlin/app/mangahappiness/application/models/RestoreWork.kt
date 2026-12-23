@@ -16,6 +16,8 @@ data class RestoreWork(
     val selected: Boolean = true,
     val replacement: MangaDetails? = null,
     val mangaSnapshot: Manga? = null,
+    /** A person chose the name, which stays with another source. */
+    val titleChosen: Boolean = false,
 ) {
     /** The source the restored work will use. */
     val targetSourceId: String? get() = replacement?.manga?.reference?.sourceId ?: sourceId

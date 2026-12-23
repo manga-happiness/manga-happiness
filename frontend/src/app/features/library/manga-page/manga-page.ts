@@ -24,10 +24,12 @@ import {
   navigationToken,
   searchQueryParams,
 } from '../../catalog/search-context.js';
+import { CoverUpload } from '../cover-upload/cover-upload.js';
 import { MangaEntry } from '../data-access/manga-entry.js';
 import { LibraryMigration } from '../library-migration/library-migration.js';
 import { WorkCategories } from '../work-categories/work-categories.js';
 import { WorkCheckSchedule } from '../work-check-schedule/work-check-schedule.js';
+import { WorkEditor } from '../work-editor/work-editor.js';
 import { WorkNsfw } from '../work-nsfw/work-nsfw.js';
 
 /**
@@ -46,7 +48,9 @@ import { WorkNsfw } from '../work-nsfw/work-nsfw.js';
     LibraryMigration,
     WorkCategories,
     WorkCheckSchedule,
+    WorkEditor,
     WorkNsfw,
+    CoverUpload,
   ],
   providers: [MangaEntry, ChapterDownloads],
   templateUrl: './manga-page.html',
@@ -80,6 +84,8 @@ export class MangaPage {
   private readonly libraryId = computed(() => this.entry.data()?.manga.libraryId);
   private visit = 0;
   protected readonly migrationOpen = signal(false);
+  protected readonly editorOpen = signal(false);
+  protected readonly coverUploadOpen = signal(false);
   protected readonly fromSearch = signal(false);
   private searchToken: string | undefined;
 
@@ -94,6 +100,7 @@ export class MangaPage {
   protected readonly originParams = computed(() => mangaOriginParams(this.fromServer()));
   protected readonly libraryRoute = computed(() => originLibraryRoute(this.fromServer()));
   protected readonly libraryBackLabel = computed(() => (this.fromServer() ? 'library.backServer' : 'library.back'));
+  private readonly editLabel = translate('workEditor.title');
   private readonly migrateLabel = translate('migration.title');
   private readonly removeServerLabel = translate('library.remove');
   protected readonly workActions = computed<MenuItem[]>(() => {
@@ -101,6 +108,7 @@ export class MangaPage {
 
     if (this.curator()) {
       actions.push(
+        { label: this.editLabel(), disabled: this.entry.busy(), command: () => this.editorOpen.set(true) },
         { label: this.migrateLabel(), disabled: this.entry.busy(), command: () => this.migrationOpen.set(true) },
         {
           label: this.removeServerLabel(),
@@ -131,6 +139,8 @@ export class MangaPage {
         this.removingState.set(false);
         this.removalErrorState.set('');
         this.migrationOpen.set(false);
+        this.editorOpen.set(false);
+        this.coverUploadOpen.set(false);
         this.downloads.reset();
       }
     });
@@ -282,6 +292,18 @@ export class MangaPage {
     const visit = this.visit;
 
     return () => !this.destroyRef.destroyed && this.visit === visit && this.libraryId() === id;
+  }
+
+  /** The saved names and description replace the shown ones; the lists of other screens read them again. */
+  protected edited(details: Details) {
+    this.editorOpen.set(false);
+    this.entry.replace(details);
+    void this.library.reload().catch(() => undefined);
+  }
+
+  protected coverUploaded(coverUrl: string) {
+    this.coverUploadOpen.set(false);
+    this.entry.coverChosen(coverUrl);
   }
 
   protected migrated(details: Details) {

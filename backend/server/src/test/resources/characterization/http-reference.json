@@ -4453,6 +4453,38 @@
     }
   },
   {
+    "call": "anonymous PUT /api/library/entries/{id}/cover unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous PUT /api/library/entries/{id}/metadata unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "anonymous PUT /api/library/entries/{id}/nsfw unknown",
     "status": 401,
     "headers": {
@@ -8021,6 +8053,38 @@
     }
   },
   {
+    "call": "reader PUT /api/library/entries/{id}/cover unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader PUT /api/library/entries/{id}/metadata unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "reader PUT /api/library/entries/{id}/nsfw unknown",
     "status": 403,
     "headers": {
@@ -8643,6 +8707,10 @@
           "requires": []
         },
         {
+          "id": "covers",
+          "requires": ["server-library"]
+        },
+        {
           "id": "server-default-categories",
           "requires": ["server-library"]
         },
@@ -8707,7 +8775,8 @@
         "nextRunAt": null,
         "retention": 5,
         "usePassword": false
-      }
+      },
+      "coversBytes": 69
     }
   },
   {
@@ -8988,13 +9057,15 @@
         "libraryId": "<library-id>",
         "nsfw": false,
         "sourceId": "test.kotlin",
-        "title": "Empty"
+        "title": "Empty",
+        "alternativeTitles": []
       },
       {
         "libraryId": "<library-id>",
         "nsfw": false,
         "sourceId": "test.kotlin",
-        "title": "Work"
+        "title": "Work",
+        "alternativeTitles": []
       }
     ]
   },
@@ -9296,7 +9367,17 @@
         "title": "Work",
         "url": null
       },
-      "obtainedAt": 10
+      "obtainedAt": 10,
+      "alternativeTitles": [],
+      "metadata": {
+        "coverChosen": false,
+        "coverStored": true,
+        "descriptionChosen": false,
+        "revision": 1,
+        "sourceDescription": "About Work",
+        "sourceTitle": "Work",
+        "titleChosen": false
+      }
     }
   },
   {
@@ -9903,7 +9984,8 @@
       "id": "<library-id>",
       "nsfw": false,
       "status": "ongoing",
-      "title": "Work"
+      "title": "Work",
+      "alternativeTitles": []
     }
   },
   {
@@ -9982,7 +10064,8 @@
               "id": "lib-<uuid>",
               "nsfw": false,
               "status": "ongoing",
-              "title": "Example work"
+              "title": "Example work",
+              "alternativeTitles": ["Another name"]
             }
           },
           "MangaPage": {
@@ -10280,6 +10363,13 @@
               },
               "title": {
                 "type": "string"
+              },
+              "alternativeTitles": {
+                "description": "The other names of the work, in the order the library shows them; empty when it has none. Servers before this field leave it out.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               }
             },
             "required": ["id", "title", "description", "genres", "status", "coverUrl", "chaptersUrl", "nsfw"],
@@ -10507,11 +10597,11 @@
         },
         "/manga": {
           "get": {
-            "description": "Works of the library in a stable order: by title (case- and accent-insensitive), then by title as written, then by ID. Works without downloaded chapters are included unless `downloaded` is `true`. `q` filters by title, ignoring case and accents; blank text lists everything. Filters apply before pagination.",
+            "description": "Works of the library in a stable order: by title (case- and accent-insensitive), then by title as written, then by ID. Works without downloaded chapters are included unless `downloaded` is `true`. `q` filters by title or by any alternative title, ignoring case and accents; blank text lists everything. Filters apply before pagination.",
             "operationId": "listManga",
             "parameters": [
               {
-                "description": "Text the title must contain.",
+                "description": "Text the title or an alternative title must contain.",
                 "in": "query",
                 "name": "q",
                 "schema": {
@@ -14014,6 +14104,38 @@
   },
   {
     "call": "admin PUT /api/library/entries/{id}/check-schedule unknown",
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "INVALID_REQUEST",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "admin PUT /api/library/entries/{id}/cover unknown",
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "INVALID_COVER_FILE",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "admin PUT /api/library/entries/{id}/metadata unknown",
     "status": 400,
     "headers": {
       "content-type": "application/json",

@@ -6,6 +6,7 @@ import app.mangahappiness.domain.models.catalog.CatalogSnapshot
 import app.mangahappiness.domain.models.catalog.MangaIdentity
 import app.mangahappiness.domain.models.library.DiscoveryOrigin
 import app.mangahappiness.domain.models.library.LibraryEntry
+import app.mangahappiness.domain.models.library.WorkMetadataEdit
 
 interface LibraryRepository {
     fun library(): List<LibraryEntry>
@@ -28,8 +29,11 @@ interface LibraryRepository {
     fun removeById(libraryId: String)
 
     /**
-     * Binds [libraryId] to the work of [snapshot]. With [keptTitle] the work keeps that title instead
-     * of the source's, in this snapshot and every later one, until a migration without it.
+     * Binds [libraryId] to the work of [snapshot]. With [keptTitle] or [keptDescription] (empty for
+     * none) the work keeps that value instead of the source's, through every later refresh, until a
+     * person returns to the source's; without them it follows the new source. With [keepCover] its
+     * stored cover stays until a person changes it. The alternative names of the previous source are
+     * replaced and the previous name, when it changes, keeps finding the work.
      */
     fun migrate(
         libraryId: String,
@@ -37,6 +41,19 @@ interface LibraryRepository {
         snapshot: CatalogSnapshot,
         targetInstallationRevision: String,
         keptTitle: String? = null,
+        keptDescription: String? = null,
+        keepCover: Boolean = false,
+    ): LibraryEntry
+
+    /**
+     * Saves what a person chose for [libraryId] when its metadata still has [expectedRevision],
+     * else fails with `STALE_WORK_METADATA` and changes nothing. A new name also asks for the
+     * work's download folder to be renamed.
+     */
+    fun editMetadata(
+        libraryId: String,
+        expectedRevision: Long,
+        edit: WorkMetadataEdit,
     ): LibraryEntry
 
     /** Idempotent insert: an existing membership and its revision are preserved. */

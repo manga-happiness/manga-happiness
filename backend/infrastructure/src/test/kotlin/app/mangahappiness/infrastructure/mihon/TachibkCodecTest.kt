@@ -128,6 +128,7 @@ class TachibkCodecTest {
                     message(601) { long(1, 1) }
                     int(602, 2)
                     string(800, "Custom title")
+                    string(804, "Custom description")
                 }
                 message(600) { string(1, "saved search") }
             }.bytes()
@@ -192,7 +193,11 @@ class TachibkCodecTest {
         val work = backup.works.single()
 
         assertEquals(listOf(MihonTracking(1, 21)), work.tracking)
+        assertEquals("A Espada", work.title)
+        assertEquals("Custom title", work.customTitle)
+        assertEquals("Custom description", work.customDescription)
         assertEquals(1, backup.ignored[MihonBackup.SAVED_SEARCHES])
+        // Only the customized status has no equivalent.
         assertEquals(1, backup.ignored[MihonBackup.CUSTOM_METADATA])
         assertEquals(1, backup.ignored[MihonBackup.UNSUPPORTED_TRACKERS])
         assertTrue(backup.trackerTokens.bySyncId.isEmpty())
@@ -215,6 +220,23 @@ class TachibkCodecTest {
         assertEquals(1, backup.ignored[MihonBackup.FEEDS])
         assertEquals(1, backup.ignored[MihonBackup.SOURCE_PREFERENCES])
         assertEquals(1, backup.ignored[MihonBackup.CUSTOM_METADATA])
+    }
+
+    @Test
+    fun `carries customized names and alternative titles without changing the common fields`() {
+        val plain = MihonWork(source = 1, url = "/a", title = "Shown", description = "Text", chapters = listOf(MihonChapter("/a/1", "1")))
+        val edited = plain.copy(customTitle = "Shown", customDescription = "", alternativeTitles = listOf("Other", "Outro"))
+
+        fun written(work: MihonWork) =
+            ByteArrayOutputStream()
+                .also { TachibkCodec().write(MihonBackup(listOf(work)), it) }
+                .toByteArray()
+        assertEquals(edited, read(written(edited)).works.single())
+        assertEquals(plain, read(written(plain)).works.single())
+        assertEquals(null, read(written(edited)).ignored[MihonBackup.CUSTOM_METADATA])
+        // A blank name is no name, and one without the fields keeps none.
+        assertEquals(null, read(written(plain.copy(customTitle = " "))).works.single().customTitle)
+        assertEquals(emptyList<String>(), read(written(plain)).works.single().alternativeTitles)
     }
 
     @Test

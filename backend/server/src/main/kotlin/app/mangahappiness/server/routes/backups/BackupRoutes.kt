@@ -117,6 +117,7 @@ private fun overview(backups: BackupService): BackupOverview =
         passwordSet = backups.passwordSet(),
         lastFailure = backups.lastFailure()?.let { FailureView(it.code, it.at) },
         backups = backups.backups().map(BackupView::of),
+        coversBytes = backups.coversBytes(),
     )
 
 internal fun backupSettingsView(backups: BackupService): BackupSettingsView {
@@ -174,6 +175,8 @@ private data class BackupOverview(
     val passwordSet: Boolean,
     val lastFailure: FailureView?,
     val backups: List<BackupView>,
+    /** The bytes the stored covers take now, which a backup with that group adds. */
+    val coversBytes: Long,
 )
 
 /** The password, when given, is taken exactly as typed and used for this file only. */

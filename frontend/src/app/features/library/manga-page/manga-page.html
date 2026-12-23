@@ -85,6 +85,12 @@
       (cancelled)="migrationOpen.set(false)"
     />
   }
+  @if (editorOpen()) {
+    <app-work-editor [data]="details" (saved)="edited($event)" (cancelled)="editorOpen.set(false)" />
+  }
+  @if (coverUploadOpen() && details.manga.libraryId; as libraryId) {
+    <app-cover-upload [libraryId]="libraryId" (saved)="coverUploaded($event)" (cancelled)="coverUploadOpen.set(false)" />
+  }
   <app-manga-details
     [data]="details"
     [loading]="entry.busy()"
@@ -98,6 +104,7 @@
     [sent]="downloads.sent()"
     [downloadError]="downloads.error()"
     [coverRefresh]="curator() && details.manga.sourceId !== 'unknown'"
+    [coverUpload]="curator()"
     [editable]="curator()"
     [syncOnOpen]="true"
     [coverRefreshing]="entry.coverRefreshing()"
@@ -105,6 +112,7 @@
     (remove)="entry.remove()"
     (refresh)="entry.refresh($event)"
     (refreshCover)="entry.refreshCover()"
+    (uploadCover)="coverUploadOpen.set(true)"
     (chaptersChanged)="entry.load()"
     (download)="downloads.submit(details.manga, $event)"
   >

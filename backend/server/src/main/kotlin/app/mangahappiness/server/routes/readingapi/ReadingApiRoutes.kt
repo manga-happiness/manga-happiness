@@ -59,6 +59,7 @@ fun Route.readingApiRoutes() {
                     coverUrl(work),
                     "manga/${work.libraryId}/chapters",
                     WorkNsfwBusinessService.effective(work.entry),
+                    work.entry.metadata.alternativeTitles,
                 ),
             )
         }
@@ -191,6 +192,8 @@ private data class ReadingMangaView(
     val coverUrl: String?,
     val chaptersUrl: String,
     val nsfw: Boolean,
+    /** The other names of the work, in the order the library shows them; empty when it has none. */
+    val alternativeTitles: List<String>,
 )
 
 @Serializable

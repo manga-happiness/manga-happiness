@@ -78,12 +78,14 @@ internal object BackupTablePlan {
             "chapters" to grouped(BackupGroup.SERVER_LIBRARY),
             "server_library_entries" to keyed(BackupGroup.SERVER_LIBRARY, "library_id"),
             "server_library_aliases" to grouped(BackupGroup.SERVER_LIBRARY),
+            "server_library_titles" to grouped(BackupGroup.SERVER_LIBRARY),
             "server_library_chapters" to grouped(BackupGroup.SERVER_LIBRARY),
             // Categories are referenced by the default groups: their textual id is their stable key.
             "server_categories" to keyed(BackupGroup.SERVER_LIBRARY, "category_id"),
             "server_library_entry_categories" to grouped(BackupGroup.SERVER_LIBRARY),
             "server_category_rules" to grouped(BackupGroup.SERVER_LIBRARY),
-            "server_library_covers" to BackupTableTreatment.Excluded,
+            // Capas, with their files; a restore without the group keeps the current ones.
+            "server_library_covers" to keyed(BackupGroup.COVERS, "library_id"),
             "server_library_chapter_thumbnails" to BackupTableTreatment.Excluded,
             // Categorias padrão do servidor.
             "server_default_categories" to grouped(BackupGroup.SERVER_DEFAULT_CATEGORIES),

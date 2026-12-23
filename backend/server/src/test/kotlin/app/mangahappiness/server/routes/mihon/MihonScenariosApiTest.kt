@@ -1010,6 +1010,103 @@ class MihonScenariosApiTest {
     }
 
     @Test
+    fun `a server import names only the works it admits and the export carries the names to another server`() {
+        fun export(
+            app: TestServer,
+            cookie: String,
+        ): ByteArray =
+            http
+                .send(
+                    HttpRequest.newBuilder(URI("${app.base}/api/mihon/export/file")).header("Cookie", cookie).build(),
+                    HttpResponse.BodyHandlers.ofByteArray(),
+                ).body()
+
+        fun imported(
+            app: TestServer,
+            kind: String,
+            file: ByteArray,
+            cookie: String,
+        ): JsonNode {
+            val started = upload(app, "/mihon/$kind", file, cookie)
+            assertEquals(201, started.statusCode(), started.body())
+            val path = "/mihon/$kind/${started.tree().path("id").asString()}"
+            waitFor(app, path, "REVIEW", cookie)
+            assertEquals(200, call(app, "$path/confirm", "POST", cookie = cookie).statusCode())
+            return waitFor(app, path, "REPORTED", cookie)
+        }
+        Files.writeString(control, """{"chapterCount":3,"alternateTitles":["From the source"],"description":"Source text"}""")
+        val exported =
+            app().use { app ->
+                install(app, "test.kotlin", UPSTREAM)
+                val (_, curator) = reader(app, "names", "curator")
+                val named =
+                    work("/manga/9007199254740993")
+                        .copy(
+                            customTitle = "Meu nome",
+                            customDescription = "Minha descrição",
+                            alternativeTitles = listOf("Outro nome", "OUTRO NOME"),
+                        )
+                val report = imported(app, "server", backup(listOf(named)), curator)
+                assertTrue(report.path("ignored").path("workNames").isMissingNode)
+                val libraryId =
+                    report
+                        .work(0)
+                        .path("target")
+                        .path("libraryId")
+                        .asString()
+
+                fun details() = call(app, "/library/entries/$libraryId", cookie = curator).tree()
+                val first = details()
+                assertEquals("Meu nome", first.path("manga").path("title").asString())
+                assertEquals("Minha descrição", first.path("manga").path("description").asString())
+                assertEquals("Wire round trip", first.path("metadata").path("sourceTitle").asString())
+                assertEquals(
+                    setOf("Wire round trip", "From the source", "Outro nome"),
+                    first.path("alternativeTitles").map { it.asString() }.toSet(),
+                )
+
+                // The same file again: the work is already in the library, so nothing changes and it is counted.
+                val again = imported(app, "server", backup(listOf(named.copy(customTitle = "Outra coisa"))), curator)
+                assertEquals(1, again.path("ignored").path("workNames").asInt())
+                assertEquals(first.toString(), details().toString())
+                // A personal import never touches the server's work.
+                val personal = imported(app, "personal", backup(listOf(named.copy(customTitle = "Outra coisa"))), curator)
+                assertEquals(1, personal.path("ignored").path("workNames").asInt())
+                assertEquals(first.toString(), details().toString())
+
+                // The catalog of the review finds the work by any of its names.
+                val found = call(app, "/mihon/personal/catalog?query=FROM%20the", cookie = curator).tree()
+                assertEquals(libraryId, found.path(0).path("libraryId").asString())
+                export(app, curator)
+            }
+        val written = codec.read(ByteArrayInputStream(exported), 10_000_000).works.single()
+        assertEquals("Meu nome", written.title)
+        assertEquals("Meu nome", written.customTitle)
+        assertEquals("Minha descrição", written.description)
+        assertEquals("Minha descrição", written.customDescription)
+
+        val second = Files.createDirectories(directory.resolve("second"))
+        directory = second
+        app().use { app ->
+            install(app, "test.kotlin", UPSTREAM)
+            val (_, curator) = reader(app, "names", "curator")
+            val report = imported(app, "server", exported, curator)
+            val details =
+                call(
+                    app,
+                    "/library/entries/${report.work(0).path("target").path("libraryId").asString()}",
+                    cookie = curator,
+                ).tree()
+            assertEquals("Meu nome", details.path("manga").path("title").asString())
+            assertEquals("Minha descrição", details.path("manga").path("description").asString())
+            assertEquals(
+                setOf("Wire round trip", "From the source", "Outro nome"),
+                details.path("alternativeTitles").map { it.asString() }.toSet(),
+            )
+        }
+    }
+
+    @Test
     fun `cancelling online analysis aborts the runner operation in both libraries and releases the queue`() {
         val stats = directory.resolve("identity-calls.json")
         val held = "/manga/hold-first"

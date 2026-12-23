@@ -105,6 +105,16 @@
                         ></ng-template>
                       </p-button>
                     </div>
+                    @if (otherNames().length) {
+                      <div class="search-terms" role="group" [attr.aria-label]="'search.otherNames' | translate">
+                        <span class="text-sm text-muted" aria-hidden="true">{{ 'search.otherNames' | translate }}</span>
+                        @for (name of otherNames(); track name) {
+                          <button type="button" class="button subtle" [disabled]="trackers.searching()" (click)="searchTerm(name)">
+                            {{ name }}
+                          </button>
+                        }
+                      </div>
+                    }
                   </div>
                   @if (replacing()) {
                     <div>

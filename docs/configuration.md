@@ -40,7 +40,7 @@ library/
     chapter-Chapter 2-<download id>.cbz
 ```
 
-The folder keeps its ID when the work moves to another source, and its name follows the name a curator gives the work; a source that renames the work changes neither. Each chapter number has one file: downloading it again, from any source or version, replaces the previous file. You can keep other files, such as a cover for another reader, in the folder; the server never touches them. Do not rename the folders or the chapters: the server manages them.
+The folder keeps its ID when the work moves to another source, and its name follows the name a curator gives the work (**Edit work**, or the choice made in a migration); a source that renames the work changes neither. Each chapter number has one file: downloading it again, from any source or version, replaces the previous file. You can keep other files, such as a cover for another reader, in the folder; the server never touches them. Do not rename the folders or the chapters: the server manages them.
 
 ## File ownership
 

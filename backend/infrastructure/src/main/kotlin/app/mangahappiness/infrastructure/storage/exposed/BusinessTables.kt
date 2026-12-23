@@ -63,6 +63,7 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryCha
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryCoversTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryEntriesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryEntryCategoriesTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryTitlesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.SettingsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.SourceAdmissionBarriersTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.SourceInstallationsTable
@@ -184,5 +185,6 @@ internal object BusinessTables {
             OpdsSettingsTable,
             LibraryUpdateErrorsTable,
             WorkFoldersTable,
+            ServerLibraryTitlesTable,
         )
 }

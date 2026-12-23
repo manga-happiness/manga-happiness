@@ -192,6 +192,8 @@ export interface ImportWork {
   sourceId: string;
   /** Whether the work is NSFW; hidden among the suggestions while the review's NSFW switch is on. */
   nsfw?: boolean;
+  /** Its other names, so it can be found by any of them. */
+  alternativeTitles?: string[];
 }
 
 export interface ImportUpload {

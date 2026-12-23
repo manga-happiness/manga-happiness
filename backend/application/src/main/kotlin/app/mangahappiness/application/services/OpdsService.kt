@@ -69,7 +69,7 @@ class OpdsService(
         val text = query?.trim()?.takeIf { it.isNotEmpty() }
         if (text != null && text.length > MAX_QUERY) throw ReadingApiFailure(ReadingApiFailure.INVALID_REQUEST)
         val needle = text?.let(::foldedLibraryTitle)
-        return works(client, page) { needle == null || foldedLibraryTitle(it.title).contains(needle) }
+        return works(client, page) { needle == null || it.named(needle) }
     }
 
     /** The owner's personal categories, by name. */

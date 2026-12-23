@@ -68,7 +68,7 @@ internal class ChapterUpdatePersistenceAdapter(
                 .join(links, JoinType.INNER, users.id, links.userId)
                 .join(works, JoinType.INNER, links.libraryId, works.libraryId)
                 .join(SourceInstallationsTable, JoinType.LEFT, works.sourceId, SourceInstallationsTable.sourceId)
-                .select(works.libraryId, works.sourceId, works.snapshotJson, works.predictedReleaseDate)
+                .select(works.libraryId, works.sourceId, works.title, works.snapshotJson, works.predictedReleaseDate)
                 .where {
                     (users.publicId eq owner) and works.sourceId.isNotNull() and works.mangaId.isNotNull() and
                         (works.removalPending eq false) and (works.predictedReleaseDate greaterEq from.toString()) and
@@ -81,7 +81,7 @@ internal class ChapterUpdatePersistenceAdapter(
                         UpcomingRelease(
                             row[works.libraryId],
                             checkNotNull(row[works.sourceId]),
-                            manga.title,
+                            row[works.title],
                             LocalDate.parse(checkNotNull(row[works.predictedReleaseDate])),
                         )
                     } else {
@@ -136,6 +136,7 @@ internal class ChapterUpdatePersistenceAdapter(
                     })
                     .select(
                         items.libraryId,
+                        works.title,
                         works.snapshotJson,
                         works.sourceId,
                         works.mangaId,
@@ -178,7 +179,7 @@ internal class ChapterUpdatePersistenceAdapter(
                         }
                     ChapterUpdate(
                         libraryId = row[items.libraryId],
-                        workTitle = manga.title,
+                        workTitle = row[works.title],
                         sourceId = chapter.reference.sourceId,
                         mangaId = chapter.mangaId,
                         bindingRevision = row[works.bindingRevision].takeIf { bound },

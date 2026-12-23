@@ -1,5 +1,6 @@
 package app.mangahappiness.infrastructure.storage.exposed
 
+import app.mangahappiness.infrastructure.backup.BackupCoverFiles
 import app.mangahappiness.infrastructure.backup.BackupFileFormat
 import app.mangahappiness.infrastructure.backup.FileBackupArchives
 import app.mangahappiness.infrastructure.backup.FileRestoreWorkspace
@@ -218,7 +219,16 @@ class BusinessPersistence(
         applicationVersion: String,
         now: () -> Long = System::currentTimeMillis,
         usableSpace: (Path) -> Long = { Files.getFileStore(it).usableSpace },
-    ): FileBackupArchives = FileBackupArchives(directory, backupSnapshots, BackupFileFormat(hasher), applicationVersion, now, usableSpace)
+    ): FileBackupArchives =
+        FileBackupArchives(
+            directory,
+            backupSnapshots,
+            BackupFileFormat(hasher),
+            applicationVersion,
+            now,
+            usableSpace,
+            backupCovers,
+        )
 
     /**
      * The restore work folder [directory] for this database: it reads the live database only for the
@@ -239,10 +249,13 @@ class BusinessPersistence(
             SqliteRestoreDatabase(dataSource, flyway, cipher, now),
             cipher,
             now,
+            backupCovers,
         )
 
     /** The snapshot adapter of this database, the only code allowed to copy it with native SQL. */
     internal val backupSnapshots: SqliteBackupSnapshot get() = SqliteBackupSnapshot(dataSource, cipher)
+
+    private val backupCovers = BackupCoverFiles(coversDirectory)
 
     /** Applies one settings-page update. Runtime work and notices are registered for after the commit. */
     fun <T> writePageSettings(update: ((Any, () -> Unit) -> Unit) -> T): T = db.write { update(db::afterCommit) }

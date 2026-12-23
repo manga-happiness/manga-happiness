@@ -19,6 +19,7 @@ import app.mangahappiness.application.models.SearchView
 import app.mangahappiness.application.models.SessionView
 import app.mangahappiness.application.models.StatusFilter
 import app.mangahappiness.application.models.StoredCover
+import app.mangahappiness.application.models.WorkEditingView
 import app.mangahappiness.application.stores.CategoryStore
 import app.mangahappiness.application.stores.DownloadedChapterStore
 import app.mangahappiness.application.stores.QueueStore
@@ -46,6 +47,7 @@ import app.mangahappiness.domain.services.DownloadAdmissionBusinessService
 import app.mangahappiness.domain.services.DownloadedChapterBusinessService
 import app.mangahappiness.domain.services.ReaderChapterOrderBusinessService
 import app.mangahappiness.domain.services.WorkNsfwBusinessService
+import app.mangahappiness.domain.services.WorkTitleBusinessService
 import java.io.ByteArrayInputStream
 import java.net.URI
 import java.net.URLEncoder
@@ -195,6 +197,12 @@ class ManagementService(
         return requireNotNull(libraryCoverUrl(sources.libraryEntryById(id), stored))
     }
 
+    /** The address of [stored], the cover a person just gave the work [id]. */
+    fun storedCoverUrl(
+        id: String,
+        stored: StoredCover,
+    ): String = requireNotNull(libraryCoverUrl(id, hasSourceCover = false, stored))
+
     fun libraryCover(id: String): CoverContent = covers?.serve(id) ?: sourceCover(sources.libraryEntryById(id))
 
     /** A cover not stored yet, read from the bound source. */
@@ -223,12 +231,20 @@ class ManagementService(
             nsfwClassification = entry.nsfw.name,
         )
 
-    private fun libraryView(entry: LibraryEntry): DetailsView =
-        details(
+    private fun libraryView(entry: LibraryEntry): DetailsView {
+        val cover = covers?.stored(entry.libraryId)
+        return details(
             entry.snapshot,
             "library",
             entry,
-        ).copy(manga = libraryManga(entry), obtainedAt = entry.snapshot.obtainedAt, addedAt = entry.addedAt)
+        ).copy(
+            manga = libraryManga(entry, cover),
+            obtainedAt = entry.snapshot.obtainedAt,
+            addedAt = entry.addedAt,
+            alternativeTitles = entry.metadata.alternativeTitles,
+            editing = WorkEditingView(entry.metadata, cover != null, cover?.chosen == true),
+        )
+    }
 
     fun libraryEntry(
         sourceId: String,
@@ -643,6 +659,11 @@ class ManagementService(
                 )
             },
             chaptersObtainedAt = snapshot.chaptersObtainedAt,
+            alternativeTitles =
+                snapshot.details.manga.let { manga ->
+                    val shown = foldedLibraryTitle(manga.title)
+                    WorkTitleBusinessService.informed(manga.alternateTitles).filter { foldedLibraryTitle(it) != shown }
+                },
         )
     }
 

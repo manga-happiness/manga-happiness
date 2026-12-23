@@ -57,10 +57,12 @@ internal class FileLibraryCoverStore(
         contentType: String,
         bytes: ByteArray,
         sourceCoverUrl: String?,
+        chosen: Boolean,
+        automatic: Boolean,
     ): StoredCover? {
         require(bytes.isNotEmpty())
-        require(LIBRARY_ID.matches(libraryId)) { "Library ID is not a safe file name" }
-        val extension = requireNotNull(EXTENSIONS[contentType]) { "Unsupported cover type" }
+        require(CoverFileNames.safe(libraryId)) { "Library ID is not a safe file name" }
+        val extension = requireNotNull(CoverFileNames.extension(contentType)) { "Unsupported cover type" }
         val sha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
         Files.createDirectories(root)
         val temporary = Files.createTempFile(root, TEMPORARY_PREFIX, TEMPORARY_SUFFIX)
@@ -81,6 +83,8 @@ internal class FileLibraryCoverStore(
                         bytes.size.toLong(),
                         sourceCoverUrl,
                         now(),
+                        chosen,
+                        automatic,
                     ) {
                         Files.move(temporary, target, ATOMIC_MOVE, REPLACE_EXISTING)
                         syncDirectory()
@@ -154,7 +158,7 @@ internal class FileLibraryCoverStore(
         return Files.list(root).use { it.toList() }
     }
 
-    private fun isCoverFile(name: String): Boolean = COVER.matches(name)
+    private fun isCoverFile(name: String): Boolean = CoverFileNames.isCover(name)
 
     private fun regularSize(path: Path): Long =
         try {
@@ -167,8 +171,8 @@ internal class FileLibraryCoverStore(
     private fun present(cover: StoredCover): Boolean = Files.isRegularFile(file(cover))
 
     private fun file(cover: StoredCover): Path {
-        require(LIBRARY_ID.matches(cover.libraryId))
-        return root.resolve("${cover.libraryId}.${EXTENSIONS[cover.contentType] ?: "bin"}")
+        require(CoverFileNames.safe(cover.libraryId))
+        return root.resolve("${cover.libraryId}.${CoverFileNames.extension(cover.contentType) ?: "bin"}")
     }
 
     private fun syncDirectory() {
@@ -180,16 +184,6 @@ internal class FileLibraryCoverStore(
     }
 
     private companion object {
-        val EXTENSIONS =
-            mapOf(
-                "image/jpeg" to "jpg",
-                "image/png" to "png",
-                "image/webp" to "webp",
-                "image/gif" to "gif",
-                "image/avif" to "avif",
-            )
-        val LIBRARY_ID = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
-        val COVER = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}\\.(jpg|png|webp|gif|avif|bin)")
         const val TEMPORARY_PREFIX = ".cover-"
         const val TEMPORARY_SUFFIX = ".tmp"
     }

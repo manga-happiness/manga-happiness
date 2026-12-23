@@ -23,8 +23,9 @@ interface LibraryCoverStore {
     fun open(cover: StoredCover): InputStream?
 
     /**
-     * Atomically writes the file and then replaces the entry's cover. Returns null without changing
-     * anything when the entry no longer exists or its binding revision changed.
+     * Atomically writes the file and then replaces the entry's cover, [chosen] by a person or
+     * obtained from the source. Returns null without changing anything when the entry no longer
+     * exists, its binding revision changed or an [automatic] capture would replace a chosen cover.
      */
     fun save(
         libraryId: String,
@@ -32,6 +33,8 @@ interface LibraryCoverStore {
         contentType: String,
         bytes: ByteArray,
         sourceCoverUrl: String?,
+        chosen: Boolean = false,
+        automatic: Boolean = false,
     ): StoredCover?
 
     /** Forgets the entry's cover and deletes files that are no longer referenced. */

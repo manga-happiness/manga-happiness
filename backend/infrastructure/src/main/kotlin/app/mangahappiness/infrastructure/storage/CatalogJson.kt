@@ -98,6 +98,7 @@ internal object CatalogJson {
                 "genres" to JsonArray(value.genres.map { JsonPrimitive(it) }),
                 "status" to JsonPrimitive(value.status),
                 "completed" to JsonPrimitive(value.completed),
+                "alternateTitles" to JsonArray(value.alternateTitles.map { JsonPrimitive(it) }),
             ),
         )
 
@@ -141,6 +142,8 @@ internal object CatalogJson {
             text(node, "description"),
             node.field("genres").elements().map(::scalar),
             text(node, "status"),
+            // Snapshots stored before these names were read have no such field.
+            node.field("alternateTitles").elements().map(::scalar),
         )
 
     private fun reference(node: JsonElement?): SourceReference =

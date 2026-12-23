@@ -52,6 +52,8 @@ export class TrackerLinkDialog {
   readonly open = input(false);
   /** The work title, the initial search term. */
   readonly workTitle = input('');
+  /** The work's other names, offered as terms; one is searched only when the person chooses it. */
+  readonly otherNames = input<readonly string[]>([]);
   readonly closed = output<void>();
   protected readonly statuses = LIST_STATUSES;
   protected readonly scores = SCORES;
@@ -170,6 +172,11 @@ export class TrackerLinkDialog {
 
     this.searched.set(true);
     await this.trackers.search(this.connectionId(), this.query());
+  }
+
+  protected searchTerm(term: string) {
+    this.query.set(term);
+    void this.search();
   }
 
   /** Linking the chosen result shows its entry in the same tab. */

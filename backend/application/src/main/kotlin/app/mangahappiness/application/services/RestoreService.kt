@@ -504,20 +504,21 @@ class RestoreService(
             } ?: work.chapters.first { it.chapterId == output.targetChapterId }.let { Triple(it.name, it.numberCanonical, it.key) }
         val (sessionId, item) = workspace.stage(output.jobId) ?: return null
         val time = now()
+        val manga = replacement?.manga?.let { if (work.titleChosen) it.copy(title = work.title) else it } ?: work.mangaSnapshot
         val job =
             DownloadJob(
                 id = newId(),
                 sourceId = sourceId,
                 mangaId = mangaId,
                 chapterId = checkNotNull(output.targetChapterId),
-                mangaTitle = replacement?.manga?.title ?: work.title,
+                mangaTitle = manga?.title ?: work.title,
                 chapterName = chapter.first,
                 chapterReference = SourceReference(sourceId, checkNotNull(output.targetChapterId), "{}"),
                 options = settings.settings().outputOptions(),
                 status = JobStatus.COMPLETED,
                 createdAt = time,
                 updatedAt = time,
-                mangaSnapshot = replacement?.manga ?: work.mangaSnapshot,
+                mangaSnapshot = manga,
                 libraryId = work.libraryId,
                 chapterNumber = chapter.second,
                 origin = JobOrigin.MANUAL,

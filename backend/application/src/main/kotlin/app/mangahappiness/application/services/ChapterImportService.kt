@@ -298,8 +298,15 @@ class ChapterImportService(
     fun works(): List<ImportWork> =
         library
             .library()
-            .map { ImportWork(it.libraryId, it.snapshot.details.manga.title, it.canonicalSourceId, WorkNsfwBusinessService.effective(it)) }
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+            .map {
+                ImportWork(
+                    it.libraryId,
+                    it.snapshot.details.manga.title,
+                    it.canonicalSourceId,
+                    WorkNsfwBusinessService.effective(it),
+                    it.metadata.alternativeTitles,
+                )
+            }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
 
     /** The durable chapter list of a library work, with whether each chapter has a download. */
     fun chapters(libraryId: String): List<ImportWorkChapter> {
@@ -803,7 +810,7 @@ class ChapterImportService(
                     )
                 }
                 // Another chapter with its number is only suggested: an unknown chapter never decides it.
-                val number = ChapterImportBusinessService.number(pending, entry.title())
+                val number = ChapterImportBusinessService.number(pending, ChapterImportBusinessService.titleIn(pending, entry))
                 val listed = ChapterImportBusinessService.matchChapter(entry, number)
                 if (listed != null) return pending.copy(suggestedLibraryId = entry.libraryId)
                 // The manifest names this work, whose list has no chapter with its number: a local chapter keeps it.
@@ -928,7 +935,7 @@ class ChapterImportService(
         val chapter =
             if (local != null) {
                 // The source may have listed the chapter since the review: it then takes the import, as a merge would.
-                val number = ChapterNumber.recognize(local.number, local.name, entry.title())
+                val number = ChapterNumber.recognize(local.number, local.name, entry.snapshot.details.manga.recognizedTitle)
                 ChapterImportBusinessService.matchChapter(entry, number)
                     ?: ChapterImportBusinessService.localChapter(
                         entry,
@@ -1029,10 +1036,7 @@ class ChapterImportService(
                 val title =
                     (item.assignment?.libraryId ?: item.suggestedLibraryId)
                         ?.let(::entry)
-                        ?.snapshot
-                        ?.details
-                        ?.manga
-                        ?.title
+                        ?.let { ChapterImportBusinessService.titleIn(item, it) }
                 item.id to ChapterImportBusinessService.number(item, title)?.text
             }
         val queue = if (session.state.queued || session.state == ImportSessionState.REVIEW) orderedQueue() else emptyList()

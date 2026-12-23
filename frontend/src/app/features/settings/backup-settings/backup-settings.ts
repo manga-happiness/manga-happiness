@@ -9,6 +9,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { TagModule } from '@openng/optimus-ui/tag';
 import {
+  COVERS_GROUP,
   INTERVAL_RANGE,
   RETENTION_RANGE,
   SECRETS_GROUP,
@@ -56,6 +57,7 @@ export class BackupSettings {
 
   protected readonly intervalRange = INTERVAL_RANGE;
   protected readonly retentionRange = RETENTION_RANGE;
+  protected readonly coversGroup = COVERS_GROUP;
 
   /** The groups and password of a backup made now; the password is never stored. */
   protected readonly manual = signal<string[]>([]);

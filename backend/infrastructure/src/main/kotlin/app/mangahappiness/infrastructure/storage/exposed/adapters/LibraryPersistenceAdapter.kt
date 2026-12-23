@@ -15,11 +15,15 @@ import app.mangahappiness.domain.models.library.DiscoveryOrigin
 import app.mangahappiness.domain.models.library.LibraryChapter
 import app.mangahappiness.domain.models.library.LibraryEntry
 import app.mangahappiness.domain.models.library.WorkCheckSchedule
+import app.mangahappiness.domain.models.library.WorkMetadata
+import app.mangahappiness.domain.models.library.WorkMetadataEdit
 import app.mangahappiness.domain.models.library.WorkNsfw
+import app.mangahappiness.domain.models.library.WorkTitle
 import app.mangahappiness.domain.models.source.lifecycle.InstallationStatus
 import app.mangahappiness.domain.models.source.lifecycle.SourceOperationKind
 import app.mangahappiness.domain.services.ChapterIntervalBusinessService
 import app.mangahappiness.domain.services.WorkNsfwBusinessService
+import app.mangahappiness.domain.services.WorkTitleBusinessService
 import app.mangahappiness.infrastructure.json.JsonValues
 import app.mangahappiness.infrastructure.storage.CatalogJson
 import app.mangahappiness.infrastructure.storage.exposed.BusinessDatabase
@@ -27,6 +31,7 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.CatalogCacheSett
 import app.mangahappiness.infrastructure.storage.exposed.tables.JobsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerDefaultCategoriesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryAliasesTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryCoversTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryEntriesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryEntryCategoriesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.SourceAdmissionBarriersTable
@@ -84,7 +89,11 @@ internal class LibraryPersistenceAdapter(
                     .toList()
             val lists = chapters?.loadAll(rows.map { it[ServerLibraryEntriesTable.libraryId] }).orEmpty()
             val installed = installedNsfw()
-            rows.map { libraryEntryOf(it, lists[it[ServerLibraryEntriesTable.libraryId]].orEmpty(), installed) }
+            val titles = WorkTitleRecords.loadAll(rows.map { it[ServerLibraryEntriesTable.libraryId] })
+            rows.map { row ->
+                val id = row[ServerLibraryEntriesTable.libraryId]
+                libraryEntryOf(row, lists[id].orEmpty(), installed, titles[id].orEmpty())
+            }
         }
 
     override fun candidates(): List<LibraryCandidate> = db.read { libraryCandidates(null) }
@@ -126,9 +135,10 @@ internal class LibraryPersistenceAdapter(
             .flatMap { chunk ->
                 val rows = ServerLibraryEntriesTable.selectAll().where { ServerLibraryEntriesTable.libraryId inList chunk }.toList()
                 val lists = chapters?.loadAll(chunk).orEmpty()
+                val titles = WorkTitleRecords.loadAll(chunk)
                 rows.map { row ->
                     val id = row[ServerLibraryEntriesTable.libraryId]
-                    id to libraryEntryOf(row, lists[id].orEmpty(), installed)
+                    id to libraryEntryOf(row, lists[id].orEmpty(), installed, titles[id].orEmpty())
                 }
             }.toMap()
     }
@@ -174,7 +184,7 @@ internal class LibraryPersistenceAdapter(
                 it[sourceRevision] = snapshot.details.sourceRevision
                 it[ServerLibraryEntriesTable.addedAt] = value.addedAt
                 it[membershipRevision] = value.membershipRevision
-                it.writeSnapshot(snapshot.details)
+                it.writeSnapshot(snapshot.details, null)
                 it[obtainedAt] = snapshot.obtainedAt
                 it[chaptersObtainedAt] = snapshot.chaptersObtainedAt
                 it[checkMode] = "AUTO"
@@ -184,7 +194,10 @@ internal class LibraryPersistenceAdapter(
                 it[removalPending] = false
                 it[nsfw] = classification.stored
                 it[keptTitle] = null
+                it[keptDescription] = null
+                it[metadataRevision] = 1
             }
+            WorkTitleRecords.save(id, WorkTitleBusinessService.fromSource(emptyList(), snapshot.details.manga))
             applyServerDefaults(id)
             val baseline = chapters?.baseline(id, snapshot.details, snapshot.chaptersObtainedAt ?: snapshot.obtainedAt).orEmpty()
             planCheck(id, baseline)
@@ -293,12 +306,19 @@ internal class LibraryPersistenceAdapter(
                     (ServerLibraryEntriesTable.libraryId eq libraryId) and
                         (ServerLibraryEntriesTable.membershipRevision eq membershipRevision)
                 }) {
-                    it.writeSnapshot(snapshot.details.titled(current[ServerLibraryEntriesTable.keptTitle]))
+                    it.writeSnapshot(snapshot.details, current[ServerLibraryEntriesTable.keptTitle])
                     it[obtainedAt] = snapshot.obtainedAt
                     it[chaptersObtainedAt] = snapshot.chaptersObtainedAt
                     it[sourceRevision] = snapshot.details.sourceRevision
                 } == 1
             if (!changed) return@write SnapshotRefresh(false)
+            if (WorkTitleRecords.save(
+                    libraryId,
+                    WorkTitleBusinessService.fromSource(WorkTitleRecords.load(libraryId), snapshot.details.manga),
+                )
+            ) {
+                advanceMetadata(libraryId)
+            }
             // A refresh of the details alone keeps the time of the chapter list, and the work stays outdated.
             if (snapshot.chaptersObtainedAt != current[ServerLibraryEntriesTable.chaptersObtainedAt]) updateErrors.delete(libraryId)
             val discovery = chapters?.merge(libraryId, stored, snapshot.details, now(), origin, runId)
@@ -312,6 +332,8 @@ internal class LibraryPersistenceAdapter(
         snapshot: CatalogSnapshot,
         targetInstallationRevision: String,
         keptTitle: String?,
+        keptDescription: String?,
+        keepCover: Boolean,
     ): LibraryEntry =
         db.write {
             val identity = snapshot.validatedIdentity()
@@ -343,7 +365,9 @@ internal class LibraryPersistenceAdapter(
                     it[bindingRevision] = bindingRevision + 1L
                     it[sourceRevision] = targetInstallationRevision
                     it[ServerLibraryEntriesTable.keptTitle] = keptTitle
-                    it.writeSnapshot(snapshot.details.titled(keptTitle))
+                    it[ServerLibraryEntriesTable.keptDescription] = keptDescription
+                    it[metadataRevision] = metadataRevision + 1L
+                    it.writeSnapshot(snapshot.details, keptTitle)
                     it[obtainedAt] = snapshot.obtainedAt
                     it[chaptersObtainedAt] = snapshot.chaptersObtainedAt
                     it[membershipRevision] = membership
@@ -353,6 +377,9 @@ internal class LibraryPersistenceAdapter(
             // The work keeps its folder, which follows the name the person chose for the work, and the
             // chapters downloaded from the new source before it was in the library join it.
             val title = keptTitle ?: snapshot.details.manga.title
+            val titles = WorkTitleBusinessService.fromSource(WorkTitleRecords.load(libraryId), snapshot.details.manga)
+            WorkTitleRecords.save(libraryId, WorkTitleBusinessService.renamed(titles, current[ServerLibraryEntriesTable.title], title))
+            ServerLibraryCoversTable.update({ ServerLibraryCoversTable.libraryId eq libraryId }) { it[chosen] = keepCover }
             WorkFolderRecords.retitle(libraryId, title)
             DownloadedChapterRecords.link(libraryId, identity.sourceId, identity.mangaId)
             WorkFolderRecords.adopt(identity, libraryId, title)
@@ -362,6 +389,43 @@ internal class LibraryPersistenceAdapter(
             }
             domain(checkNotNull(byLibraryId(libraryId)))
         }
+
+    override fun editMetadata(
+        libraryId: String,
+        expectedRevision: Long,
+        edit: WorkMetadataEdit,
+    ): LibraryEntry =
+        db.write {
+            WorkTitleBusinessService.validate(edit)
+            val current = byLibraryId(libraryId) ?: throw SourceFailure("LIBRARY_NOT_FOUND")
+            if (current[ServerLibraryEntriesTable.removalPending]) throw SourceFailure("LIBRARY_REMOVAL_PENDING")
+            if (current[ServerLibraryEntriesTable.metadataRevision] != expectedRevision) throw SourceFailure("STALE_WORK_METADATA")
+            val source = CatalogJson.details(current[ServerLibraryEntriesTable.snapshotJson]).manga
+            val chosen = edit.title?.trim()
+            val before = current[ServerLibraryEntriesTable.title]
+            val after = chosen ?: source.title
+            WorkTitleRecords.save(
+                libraryId,
+                WorkTitleBusinessService.edited(WorkTitleRecords.load(libraryId), source, before, after, edit),
+            )
+            ServerLibraryEntriesTable.update({ ServerLibraryEntriesTable.libraryId eq libraryId }) {
+                it[keptTitle] = chosen
+                it[keptDescription] = edit.description?.let { text -> text.ifBlank { "" } }
+                it[title] = after
+            }
+            advanceMetadata(libraryId)
+            if (after != before) {
+                WorkFolderRecords.retitle(libraryId, after)
+                folderEvents.changed()
+            }
+            domain(checkNotNull(byLibraryId(libraryId)))
+        }
+
+    private fun advanceMetadata(libraryId: String) {
+        ServerLibraryEntriesTable.update({ ServerLibraryEntriesTable.libraryId eq libraryId }) {
+            it[metadataRevision] = metadataRevision + 1L
+        }
+    }
 
     /**
      * Fills, in short transactions of [batch] works, the release date of every chapter stored
@@ -498,13 +562,16 @@ private fun CatalogSnapshot.validatedIdentity(): MangaIdentity {
     return MangaIdentity(reference.sourceId, reference.id)
 }
 
-/** These details under [title] when a migration kept one, otherwise as the source gave them. */
-private fun MangaDetails.titled(title: String?): MangaDetails = if (title == null) this else copy(manga = manga.copy(title = title))
-
-/** Writes [details] as the stored snapshot with the columns searches read from it, so they never parse it. */
-internal fun UpdateBuilder<*>.writeSnapshot(details: MangaDetails) {
+/**
+ * Writes [details], as the source gave them, as the stored snapshot with the columns searches read,
+ * so they never parse it: the title is [keptTitle] when a person chose one.
+ */
+internal fun UpdateBuilder<*>.writeSnapshot(
+    details: MangaDetails,
+    keptTitle: String?,
+) {
     this[ServerLibraryEntriesTable.snapshotJson] = CatalogJson.encodeDetails(details)
-    this[ServerLibraryEntriesTable.title] = details.manga.title
+    this[ServerLibraryEntriesTable.title] = keptTitle ?: details.manga.title
     this[ServerLibraryEntriesTable.sourceCover] = hasSourceCover(details.manga.coverUrl)
 }
 
@@ -514,15 +581,26 @@ internal fun hasSourceCover(coverUrl: String?): Boolean = coverUrl?.trim(' ')?.i
 /**
  * The entry of a `server_library_entries` row with its durable chapter list. The snapshot lists
  * the durable chapters that were not superseded, unavailable ones included; without a durable
- * list, the stored snapshot is used.
+ * list, the stored snapshot is used. This is the only place where the name and description a person
+ * chose take the place of the source's, which stay in the entry's metadata.
  */
 internal fun libraryEntryOf(
     row: ResultRow,
     durable: List<LibraryChapter> = emptyList(),
     installed: Map<String, Boolean>? = null,
+    titles: List<WorkTitle> = WorkTitleRecords.load(row[ServerLibraryEntriesTable.libraryId]),
 ): LibraryEntry {
     val obtainedAt = row[ServerLibraryEntriesTable.obtainedAt]
-    val stored = CatalogJson.details(row[ServerLibraryEntriesTable.snapshotJson])
+    val source = CatalogJson.details(row[ServerLibraryEntriesTable.snapshotJson])
+    val keptTitle = row[ServerLibraryEntriesTable.keptTitle]
+    val keptDescription = row[ServerLibraryEntriesTable.keptDescription]
+    val shown =
+        source.manga.copy(
+            title = keptTitle ?: source.manga.title,
+            description = if (keptDescription == null) source.manga.description else keptDescription.ifEmpty { null },
+            sourceTitle = source.manga.title.takeIf { keptTitle != null && keptTitle != it },
+        )
+    val stored = source.copy(manga = shown)
     val details = if (durable.isEmpty()) stored else stored.copy(chapters = durable.filterNot { it.superseded }.map { it.chapter })
     val snapshot = CatalogSnapshot(details, obtainedAt, row[ServerLibraryEntriesTable.chaptersObtainedAt])
     val reference = snapshot.details.manga.reference
@@ -541,6 +619,14 @@ internal fun libraryEntryOf(
         chapters,
         WorkNsfw.of(row[ServerLibraryEntriesTable.nsfw]),
         sourceId?.let { if (installed == null) installedNsfw(it) else installed[it] },
+        WorkMetadata(
+            source.manga.title,
+            source.manga.description,
+            keptTitle != null,
+            keptDescription != null,
+            WorkTitleBusinessService.visible(titles, shown.title),
+            row[ServerLibraryEntriesTable.metadataRevision],
+        ),
     )
 }
 
@@ -572,8 +658,9 @@ internal val effectiveWorkNsfw: Expression<Boolean> =
  * unbound entry reports the source `unknown` and never has a source cover, and a cover URL counts
  * only when it is not blank after trimming spaces. Whether each one is NSFW comes from [effectiveWorkNsfw].
  */
-internal fun libraryCandidates(where: Op<Boolean>?): List<LibraryCandidate> =
-    ServerLibraryEntriesTable
+internal fun libraryCandidates(where: Op<Boolean>?): List<LibraryCandidate> {
+    val names = WorkTitleRecords.searchable()
+    return ServerLibraryEntriesTable
         .join(SourceInstallationsTable, JoinType.LEFT, ServerLibraryEntriesTable.sourceId, SourceInstallationsTable.sourceId)
         .select(
             ServerLibraryEntriesTable.libraryId,
@@ -591,5 +678,7 @@ internal fun libraryCandidates(where: Op<Boolean>?): List<LibraryCandidate> =
                 row[ServerLibraryEntriesTable.title],
                 sourceId != null && row[ServerLibraryEntriesTable.sourceCover],
                 row[effectiveWorkNsfw],
+                names[row[ServerLibraryEntriesTable.libraryId]].orEmpty(),
             )
         }
+}

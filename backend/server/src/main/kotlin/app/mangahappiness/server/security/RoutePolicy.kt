@@ -251,6 +251,8 @@ object RoutePolicy {
             "PUT",
             "/api/library/{sourceId}/{mangaId}",
             "/api/library/entries/{id}/categories",
+            "/api/library/entries/{id}/cover",
+            "/api/library/entries/{id}/metadata",
             "/api/library/entries/{id}/nsfw",
             "/api/categories/{id}",
         )

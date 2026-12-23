@@ -13,6 +13,9 @@ internal object ServerLibraryCoversTable : Table("server_library_covers") {
     val sourceCoverUrl = text("source_cover_url").nullable()
     val storedAt = long("stored_at")
 
+    /** A person uploaded it or kept it in a migration, so a change at the source never replaces it. */
+    val chosen = bool("chosen")
+
     override val primaryKey = PrimaryKey(id)
 
     init {

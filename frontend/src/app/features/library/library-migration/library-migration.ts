@@ -19,12 +19,28 @@ import { UiNumber } from '../../../shared/presentation/ui-number.js';
 import { MangaCover } from '../../../shared/ui/manga-cover/manga-cover.js';
 import { catalogMangaRoute } from '../../catalog/catalog-route.js';
 import { SearchPage } from '../../catalog/search-page/search-page.js';
+import { initialChoices, keepableCover, type MigrationChoices } from './migration-choices.js';
+
+/** One value the work can take from its new source, as the confirmation shows it. */
+interface MigrationOption {
+  readonly id: keyof MigrationChoices;
+  readonly label: string;
+  readonly checked: boolean;
+  readonly disabled?: boolean;
+  readonly help: string;
+  readonly params?: Readonly<Record<string, string>>;
+  /** Why the choice starts, or stays, as it is. */
+  readonly reason: string | null;
+  /** The new source has nothing to give for a checked choice. */
+  readonly warning: string | null;
+}
 
 /**
  * Explicit migration of a library work to another installed source, in a dialog of two steps: the
  * global search of the eligible sources for the work's title, then the confirmation of the chosen
  * result with its source, its chapter count, links to both works here and on their source sites,
- * and whether the downloads are kept. Closing the dialog
+ * which of the name, the cover and the description come from the new source, and whether the
+ * downloads are kept. Closing the dialog
  * cancels every search still running or waiting; going back keeps the results.
  */
 @Component({
@@ -61,25 +77,65 @@ export class LibraryMigration implements OnInit {
   readonly cancelled = output<void>();
   private readonly targetState = signal<Source[] | null>(null);
   private readonly selectedState = signal<Manga | null>(null);
-  private readonly chaptersState = signal<number | null>(null);
-  private readonly detailsUrlState = signal<string | null>(null);
+  /** The chosen result's details, which the migration reads again: its chapters and the values it would bring. */
+  private readonly detailsState = signal<Details | null>(null);
   private readonly chaptersErrorState = signal('');
   private readonly errorState = signal('');
   private readonly confirmingState = signal(false);
   private readonly keepDownloadsState = signal(true);
-  private readonly useSourceTitleState = signal(true);
+  private readonly choicesState = signal<MigrationChoices>(initialChoices(null));
   /** The eligible sources, null while they load. */
   protected readonly targets = this.targetState.asReadonly();
   protected readonly targetIds = computed(() => this.targetState()?.map((source) => source.id) ?? []);
   /** The search starts once the eligible and the available sources are known. */
   protected readonly searchReady = computed(() => this.targetState() !== null && this.availability.managementReady());
   protected readonly selected = this.selectedState.asReadonly();
-  protected readonly chapters = this.chaptersState.asReadonly();
+  protected readonly chapters = computed(() => this.detailsState()?.chapters.length ?? null);
   protected readonly chaptersError = this.chaptersErrorState.asReadonly();
   protected readonly error = this.errorState.asReadonly();
   protected readonly confirming = this.confirmingState.asReadonly();
   protected readonly keepDownloads = this.keepDownloadsState.asReadonly();
-  protected readonly useSourceTitle = this.useSourceTitleState.asReadonly();
+  /** The work as the new source gives it: from its details once they are read, from the search result before. */
+  protected readonly target = computed(() => this.detailsState()?.manga ?? this.selectedState());
+  /** The names the search can use besides the one the work shows. */
+  protected readonly otherNames = computed(() => this.data().alternativeTitles ?? []);
+  /** The three independent choices of what comes from the new source, with what each one changes. */
+  protected readonly choices = computed<MigrationOption[]>(() => {
+    const target = this.target();
+    const metadata = this.data().metadata;
+    const values = this.choicesState();
+    const read = this.detailsState() !== null;
+    const kept = (chosen: boolean | undefined) => (chosen ? 'migration.chosenByPerson' : null);
+
+    return [
+      {
+        id: 'title',
+        label: 'migration.useSourceTitle',
+        checked: values.title,
+        help: values.title ? 'migration.useSourceTitleOn' : 'migration.useSourceTitleOff',
+        params: { title: (values.title ? target?.title : this.data().manga.title) ?? '' },
+        reason: kept(metadata?.titleChosen),
+        warning: null,
+      },
+      {
+        id: 'cover',
+        label: 'migration.useSourceCover',
+        checked: values.cover,
+        disabled: !keepableCover(metadata),
+        help: values.cover ? 'migration.useSourceCoverOn' : 'migration.useSourceCoverOff',
+        reason: keepableCover(metadata) ? kept(metadata?.coverChosen) : 'migration.noStoredCover',
+        warning: values.cover && read && !target?.coverUrl ? 'migration.noSourceCover' : null,
+      },
+      {
+        id: 'description',
+        label: 'migration.useSourceDescription',
+        checked: values.description,
+        help: values.description ? 'migration.useSourceDescriptionOn' : 'migration.useSourceDescriptionOff',
+        reason: kept(metadata?.descriptionChosen),
+        warning: values.description && read && !target?.description ? 'migration.noSourceDescription' : null,
+      },
+    ];
+  });
   /** The work as it is now: the "from" side of the confirmation. */
   protected readonly current = computed(() => {
     const { manga, chapters } = this.data();
@@ -94,7 +150,7 @@ export class LibraryMigration implements OnInit {
     return manga && catalogMangaRoute(manga.sourceId, manga.id);
   });
   /** The chosen work on its source's site; some sources give the address only in the details. */
-  protected readonly targetUrl = computed(() => this.selectedState()?.url ?? this.detailsUrlState());
+  protected readonly targetUrl = computed(() => this.selectedState()?.url ?? this.detailsState()?.manga.url ?? null);
   /** Each choice of a result; a late chapter count of an earlier choice is ignored. */
   private choice = 0;
   private reads: AbortController | undefined;
@@ -115,7 +171,7 @@ export class LibraryMigration implements OnInit {
   protected choose(manga: Manga) {
     this.selectedState.set(manga);
     this.keepDownloadsState.set(true);
-    this.useSourceTitleState.set(true);
+    this.choicesState.set(initialChoices(this.data().metadata));
     this.errorState.set('');
     void this.loadChapters(manga);
   }
@@ -132,8 +188,10 @@ export class LibraryMigration implements OnInit {
     this.keepDownloadsState.set((event.target as HTMLInputElement).checked);
   }
 
-  protected setUseSourceTitle(event: Event) {
-    this.useSourceTitleState.set((event.target as HTMLInputElement).checked);
+  protected setChoice(id: keyof MigrationChoices, event: Event) {
+    const checked = (event.target as HTMLInputElement).checked;
+
+    this.choicesState.update((choices) => ({ ...choices, [id]: checked }));
   }
 
   /** Back to the search with its results; the pending chapter count is dropped. */
@@ -141,7 +199,7 @@ export class LibraryMigration implements OnInit {
     this.choice++;
     this.reads?.abort();
     this.selectedState.set(null);
-    this.chaptersState.set(null);
+    this.detailsState.set(null);
     this.chaptersErrorState.set('');
     this.errorState.set('');
   }
@@ -160,7 +218,9 @@ export class LibraryMigration implements OnInit {
       const work = this.data().manga;
       const result = await this.api.confirmMigration(work.libraryId!, work.bindingRevision!, manga.sourceId, manga.id, {
         keepDownloads: this.keepDownloadsState(),
-        useSourceTitle: this.useSourceTitleState(),
+        useSourceTitle: this.choicesState().title,
+        useSourceCover: this.choicesState().cover,
+        useSourceDescription: this.choicesState().description,
       });
 
       if (this.destroyRef.destroyed) {
@@ -208,16 +268,14 @@ export class LibraryMigration implements OnInit {
     this.reads?.abort();
     const reads = (this.reads = new AbortController());
 
-    this.detailsUrlState.set(null);
-    this.chaptersState.set(null);
+    this.detailsState.set(null);
     this.chaptersErrorState.set('');
 
     try {
       const details = await this.catalog.details(manga.sourceId, manga.id, false, 'ALL', reads.signal);
 
       if (choice === this.choice) {
-        this.detailsUrlState.set(details.manga.url);
-        this.chaptersState.set(details.chapters.length);
+        this.detailsState.set(details);
       }
     } catch (error) {
       if (choice === this.choice && !reads.signal.aborted) {

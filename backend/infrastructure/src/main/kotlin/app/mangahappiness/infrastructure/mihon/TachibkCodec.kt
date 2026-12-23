@@ -127,6 +127,7 @@ class TachibkCodec(
                 long(2, history.lastRead)
             }
         }
+        work.alternativeTitles.forEach { string(114, it) }
         work.mergedWorks.forEach { member ->
             message(600) {
                 bool(1, false)
@@ -139,6 +140,8 @@ class TachibkCodec(
                 long(8, member.source)
             }
         }
+        work.customTitle?.let { string(800, it) }
+        work.customDescription?.let { string(804, it) }
     }
 
     private fun looksLikeJson(bytes: ByteArray): Boolean {
@@ -276,6 +279,9 @@ class TachibkCodec(
             val tracking = mutableListOf<MihonTracking>()
             val history = mutableListOf<MihonHistory>()
             val mergedWorks = mutableListOf<MihonWorkIdentity>()
+            val alternativeTitles = mutableListOf<String>()
+            var customTitle: String? = null
+            var customDescription: String? = null
             var customized = false
 
             while (reader.hasMore()) {
@@ -347,6 +353,11 @@ class TachibkCodec(
                         if (expect(reader, wire, WIRE_LENGTH).string().isNotBlank()) count(MihonBackup.NOTES)
                     }
 
+                    114 -> {
+                        val name = expect(reader, wire, WIRE_LENGTH).string()
+                        if (name.isNotBlank() && alternativeTitles.size < MAX_NAMES) alternativeTitles += name
+                    }
+
                     600 -> {
                         mergedWork(expect(reader, wire, WIRE_LENGTH).message())?.let(mergedWorks::add)
                     }
@@ -355,7 +366,15 @@ class TachibkCodec(
                         if (expect(reader, wire, WIRE_VARINT).varint() != 0L) customized = true
                     }
 
-                    603, 800, 801, 802, 804, 805 -> {
+                    800 -> {
+                        customTitle = expect(reader, wire, WIRE_LENGTH).string().takeIf(String::isNotBlank)
+                    }
+
+                    804 -> {
+                        customDescription = expect(reader, wire, WIRE_LENGTH).string()
+                    }
+
+                    603, 801, 802, 805 -> {
                         reader.skip(wire)
                         customized = true
                     }
@@ -386,6 +405,9 @@ class TachibkCodec(
                 tracking = tracking,
                 history = history,
                 mergedWorks = mergedWorks,
+                customTitle = customTitle,
+                customDescription = customDescription,
+                alternativeTitles = alternativeTitles,
             )
         }
 
@@ -642,6 +664,9 @@ class TachibkCodec(
 
     private companion object {
         val SUPPORTED_TRACKERS = setOf(1, 2, 3)
+
+        /** Alternative names read per work; the import keeps fewer. */
+        const val MAX_NAMES = 1_000
         val TOKEN_KEY = Regex("""__PRIVATE_track_token_(\d+)""")
     }
 }

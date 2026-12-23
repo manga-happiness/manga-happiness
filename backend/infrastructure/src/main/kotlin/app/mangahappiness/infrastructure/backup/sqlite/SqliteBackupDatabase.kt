@@ -1,5 +1,6 @@
 package app.mangahappiness.infrastructure.backup.sqlite
 
+import app.mangahappiness.infrastructure.backup.BackupCover
 import java.nio.file.Path
 import java.sql.Connection
 import java.sql.DriverManager
@@ -80,6 +81,11 @@ internal object SqliteBackupDatabase {
                 buildList { while (result.next()) add(columns.indices.map { result.getString(it + 1) }) }
             }
         }
+
+    /** The covers the rows of [connection] describe. */
+    fun covers(connection: Connection): List<BackupCover> =
+        rows(connection, "server_library_covers", listOf("library_id", "sha256", "content_type", "bytes"))
+            .map { BackupCover(it[0]!!, it[1]!!, it[2]!!, it[3]!!.toLong()) }
 
     /** The newest successfully applied Flyway version recorded in [connection], or null without a history. */
     fun schemaVersion(connection: Connection): String? {

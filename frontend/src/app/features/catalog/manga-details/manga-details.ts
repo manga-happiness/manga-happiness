@@ -7,6 +7,7 @@ import {
   LucideDownload,
   LucideExternalLink,
   LucideHistory,
+  LucideImageUp,
   LucideLink,
   LucideLoaderCircle,
   LucidePlay,
@@ -51,6 +52,9 @@ import { chaptersInReadingOrder } from './chapter-order.js';
 /** The first option is the default page size. */
 const CHAPTERS_PER_PAGE_OPTIONS = [10, 20, 50, 100];
 
+/** How many alternative names show before the person asks for all of them. */
+const OTHER_NAMES_SHOWN = 3;
+
 const identity = (details: Details) => details.manga.libraryId ?? `${details.manga.sourceId}\u0000${details.manga.id}`;
 
 /**
@@ -79,6 +83,7 @@ interface VerificationNotice {
     LucidePlay,
     LucideExternalLink,
     LucideHistory,
+    LucideImageUp,
     LucideLink,
     LucideLoaderCircle,
     TranslatePipe,
@@ -120,6 +125,8 @@ export class MangaDetails {
   /** Only the library page offers refreshing the stored cover, and only for bound entries. */
   readonly coverRefresh = input(false);
   readonly coverRefreshing = input(false);
+  /** Only the library page lets curators choose a cover, also for a work without a source. */
+  readonly coverUpload = input(false);
   /** False for readers: stored details only, without refresh or downloads. */
   readonly editable = input(true);
   /** The library page synchronizes linked trackers that ask for it when the work opens. */
@@ -130,12 +137,20 @@ export class MangaDetails {
   readonly refresh = output<RefreshPart>();
   readonly download = output<string[]>();
   readonly refreshCover = output<void>();
+  readonly uploadCover = output<void>();
   /** The stored chapter list changed here (a local chapter left with its files); no source is queried. */
   readonly chaptersChanged = output<void>();
 
   protected readonly busy = computed(() => this.submitting() || this.loading());
   protected readonly updatingDetails = computed(() => this.refreshing() === 'DETAILS' || this.refreshing() === 'ALL');
   protected readonly updatingChapters = computed(() => this.refreshing() === 'CHAPTERS' || this.refreshing() === 'ALL');
+  /** The other names of the work; a long list starts with the first ones. */
+  protected readonly otherNames = computed(() => this.data().alternativeTitles ?? []);
+  protected readonly otherNamesExpanded = signal(false);
+  protected readonly shownNames = computed(() =>
+    this.otherNamesExpanded() ? this.otherNames() : this.otherNames().slice(0, OTHER_NAMES_SHOWN),
+  );
+  protected readonly hiddenNames = computed(() => Math.max(this.otherNames().length - OTHER_NAMES_SHOWN, 0));
   protected readonly synopsisExpanded = signal(false);
   protected readonly synopsisPreview = computed(() => {
     const description = this.data().manga.description;
@@ -417,6 +432,7 @@ export class MangaDetails {
         this.page.set(1);
         this.selectedStatuses.set([]);
         this.synopsisExpanded.set(false);
+        this.otherNamesExpanded.set(false);
       }
     });
     // Each new or refreshed list brings the downloaded state; the work's downloaded chapters follow it.

@@ -108,6 +108,10 @@ class MihonExportService(
                             MihonTracking(syncId, media, trackingUrl = link.remoteUrl.orEmpty(), title = link.remoteTitle)
                         },
                     history = listOfNotNull(lastRead),
+                    // The common fields already show what the library shows; Komikku also marks what a person chose.
+                    customTitle = manga.title.takeIf { entry.metadata.titleChosen },
+                    customDescription = manga.description.orEmpty().takeIf { entry.metadata.descriptionChosen },
+                    alternativeTitles = entry.metadata.alternativeTitles,
                 )
             }
         val names = sources.sources().associate { it.primaryUpstreamSourceId to it.name }
@@ -171,7 +175,7 @@ class MihonExportService(
                                     LocalWorkInput(
                                         it.libraryId,
                                         it.snapshot.details.manga.reference,
-                                        it.snapshot.details.manga.title,
+                                        it.metadata.sourceTitle,
                                         // A local chapter names no source chapter, so it has no upstream URL.
                                         it.chapters.filterNot { listed -> listed.local }.map { listed -> listed.chapter },
                                     )

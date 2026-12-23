@@ -2,6 +2,7 @@ package app.mangahappiness.infrastructure.backup.sqlite
 
 import app.mangahappiness.application.models.BackupSourceReference
 import app.mangahappiness.domain.models.backup.BackupGroup
+import app.mangahappiness.infrastructure.backup.BackupCover
 import app.mangahappiness.infrastructure.backup.BackupSecret
 import app.mangahappiness.infrastructure.backup.BackupSnapshot
 import app.mangahappiness.infrastructure.security.SecretCipher
@@ -53,12 +54,34 @@ internal class SqliteBackupSnapshot(
                 copy.autoCommit = true
                 if (preserveHistoryReferences) restoreHistoryReferences(copy)
                 copy.createStatement().use { it.execute("VACUUM") }
-                BackupSnapshot(SqliteBackupDatabase.schemaVersion(copy) ?: error("The snapshot has no schema history"), sources, secrets)
+                BackupSnapshot(
+                    SqliteBackupDatabase.schemaVersion(copy) ?: error("The snapshot has no schema history"),
+                    sources,
+                    secrets,
+                    SqliteBackupDatabase.covers(copy),
+                )
             }
         } catch (failure: Throwable) {
             Files.deleteIfExists(target)
             Files.deleteIfExists(target.resolveSibling("${target.fileName}-journal"))
             throw failure
+        }
+    }
+
+    /** Removes from the snapshot [target] the rows of [covers], whose files are gone or changed since it was taken. */
+    fun dropCovers(
+        target: Path,
+        covers: List<BackupCover>,
+    ) {
+        if (covers.isEmpty()) return
+        SqliteBackupDatabase.open(target).use { copy ->
+            copy.prepareStatement("DELETE FROM server_library_covers WHERE library_id = ?").use { statement ->
+                covers.forEach {
+                    statement.setString(1, it.libraryId)
+                    statement.addBatch()
+                }
+                statement.executeBatch()
+            }
         }
     }
 

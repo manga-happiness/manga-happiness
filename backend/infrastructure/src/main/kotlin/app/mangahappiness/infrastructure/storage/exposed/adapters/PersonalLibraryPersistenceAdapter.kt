@@ -45,11 +45,14 @@ internal class PersonalLibraryPersistenceAdapter(
     override fun works(owner: String): List<LibraryEntry> =
         db.read {
             val userId = ownerId(owner)
-            ServerLibraryEntriesTable
-                .selectAll()
-                .where { ServerLibraryEntriesTable.libraryId inSubQuery personalLibraryIds(userId) }
-                .orderBy(ServerLibraryEntriesTable.addedAt to SortOrder.ASC, ServerLibraryEntriesTable.libraryId to SortOrder.ASC)
-                .map { libraryEntryOf(it) }
+            val rows =
+                ServerLibraryEntriesTable
+                    .selectAll()
+                    .where { ServerLibraryEntriesTable.libraryId inSubQuery personalLibraryIds(userId) }
+                    .orderBy(ServerLibraryEntriesTable.addedAt to SortOrder.ASC, ServerLibraryEntriesTable.libraryId to SortOrder.ASC)
+                    .toList()
+            val titles = WorkTitleRecords.loadAll(rows.map { it[ServerLibraryEntriesTable.libraryId] })
+            rows.map { libraryEntryOf(it, titles = titles[it[ServerLibraryEntriesTable.libraryId]].orEmpty()) }
         }
 
     override fun candidates(owner: String): List<LibraryCandidate> =

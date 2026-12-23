@@ -36,16 +36,30 @@ class LibraryCoverService(
     fun captureQuietly(libraryId: String) {
         runCatching {
             val entry = library.entryById(libraryId) ?: return
-            if (entry.binding != null) capture(entry)
+            if (entry.binding != null) capture(entry, automatic = true)
         }
     }
 
-    /** Captures only when the entry's cover address differs from the stored copy's. */
+    /** Stores [bytes], a cover a person chose, which stays until a person changes it; the entry needs no source. */
+    fun upload(
+        libraryId: String,
+        contentType: String,
+        bytes: ByteArray,
+    ): StoredCover {
+        val entry = entry(libraryId)
+        return store.save(libraryId, entry.bindingRevision, contentType, bytes, entry.snapshot.details.manga.coverUrl, chosen = true)
+            ?: throw SourceFailure("STALE_LIBRARY_BINDING")
+    }
+
+    /** Captures only when the entry's cover address differs from the stored copy's, never over a cover a person chose. */
     fun captureIfChanged(libraryId: String) {
         runCatching {
             val entry = library.entryById(libraryId) ?: return
             val current = store.cover(libraryId) ?: return
-            if (entry.binding != null && entry.snapshot.details.manga.coverUrl != current.sourceCoverUrl) capture(entry)
+            if (current.chosen) return
+            if (entry.binding != null && entry.snapshot.details.manga.coverUrl != current.sourceCoverUrl) {
+                capture(entry, automatic = true)
+            }
         }
     }
 
@@ -70,11 +84,15 @@ class LibraryCoverService(
             store.open(stored) ?: throw SourceFailure("COVER_NOT_FOUND")
         }
 
-    private fun capture(entry: LibraryEntry): Pair<StoredCover?, Pair<String, ByteArray>> {
+    private fun capture(
+        entry: LibraryEntry,
+        automatic: Boolean = false,
+    ): Pair<StoredCover?, Pair<String, ByteArray>> {
         val manga = entry.snapshot.details.manga
         if (manga.coverUrl.isNullOrBlank()) throw SourceFailure("COVER_NOT_FOUND")
         val image = CoverImages.read(runtime.cover(manga.reference))
-        val stored = store.save(entry.libraryId, entry.bindingRevision, image.first, image.second, manga.coverUrl)
+        val stored =
+            store.save(entry.libraryId, entry.bindingRevision, image.first, image.second, manga.coverUrl, automatic = automatic)
         return stored to image
     }
 

@@ -42,12 +42,12 @@
         "operationId": "listManga",
         "tags": ["library"],
         "summary": "Browse or search My Library",
-        "description": "Works of the library in a stable order: by title (case- and accent-insensitive), then by title as written, then by ID. Works without downloaded chapters are included unless `downloaded` is `true`. `q` filters by title, ignoring case and accents; blank text lists everything. Filters apply before pagination.",
+        "description": "Works of the library in a stable order: by title (case- and accent-insensitive), then by title as written, then by ID. Works without downloaded chapters are included unless `downloaded` is `true`. `q` filters by title or by any alternative title, ignoring case and accents; blank text lists everything. Filters apply before pagination.",
         "parameters": [
           {
             "name": "q",
             "in": "query",
-            "description": "Text the title must contain.",
+            "description": "Text the title or an alternative title must contain.",
             "schema": {
               "type": "string",
               "maxLength": 200
@@ -589,6 +589,13 @@
           "nsfw": {
             "description": "Whether the work is NSFW: its own classification, or what its installed source declares. The API never filters by it.",
             "type": "boolean"
+          },
+          "alternativeTitles": {
+            "description": "The other names of the work, in the order the library shows them; empty when it has none. Servers before this field leave it out.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -716,7 +723,8 @@
           "status": "ongoing",
           "coverUrl": "manga/lib-5d0b6f2e-8c1a-4c55-9a51-3f3f2a0e9b10/cover?v=3a7bd3e2360a",
           "chaptersUrl": "manga/lib-5d0b6f2e-8c1a-4c55-9a51-3f3f2a0e9b10/chapters",
-          "nsfw": false
+          "nsfw": false,
+          "alternativeTitles": ["Another name"]
         }
       },
       "ChapterList": {

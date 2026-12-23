@@ -504,9 +504,10 @@ private data class ImportWorkResponse(
     val title: String,
     val sourceId: String,
     val nsfw: Boolean,
+    val alternativeTitles: List<String>,
 ) {
     companion object {
-        fun of(work: ImportWork) = ImportWorkResponse(work.libraryId, work.title, work.sourceId, work.nsfw)
+        fun of(work: ImportWork) = ImportWorkResponse(work.libraryId, work.title, work.sourceId, work.nsfw, work.alternativeTitles)
     }
 }
 

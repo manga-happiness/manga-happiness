@@ -52,6 +52,11 @@
                     <span>
                       <strong>{{ 'backups.groups.' + group.id | translate }}</strong>
                       <small class="block text-muted">{{ 'backups.groupHelp.' + group.id | translate }}</small>
+                      @if (group.id === coversGroup) {
+                        <small class="block text-muted">
+                          {{ 'backups.coversSize' | translate: { size: overview.coversBytes | uiBytes } }}
+                        </small>
+                      }
                     </span>
                   </label>
                 }
@@ -175,7 +180,15 @@
                         [disabled]="blocked(draft.groups, group) || !!busy()"
                         (change)="toggleScheduled(group.id, $any($event.target).checked)"
                       />
-                      <span>{{ 'backups.groups.' + group.id | translate }}</span>
+                      <span>
+                        {{ 'backups.groups.' + group.id | translate }}
+                        @if (group.id === coversGroup) {
+                          <small class="block text-muted">
+                            {{ 'backups.coversSize' | translate: { size: overview.coversBytes | uiBytes } }}
+                            {{ 'backups.coversSchedule' | translate }}
+                          </small>
+                        }
+                      </span>
                     </label>
                   }
                 </fieldset>

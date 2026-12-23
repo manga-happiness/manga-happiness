@@ -55,14 +55,28 @@
           <div class="manga-art large" aria-hidden="true">
             <app-manga-cover [url]="details.manga.coverUrl" [title]="details.manga.title" />
           </div>
-          @if (coverRefresh() && editable()) {
-            <div class="cover-refresh absolute right-1 top-1">
-              <app-refresh-button
-                [label]="'library.refreshCover' | translate"
-                [compact]="true"
-                [busy]="busy() || coverRefreshing() || !sourceAvailable()"
-                (refresh)="refreshCover.emit()"
-              />
+          @if (editable() && (coverRefresh() || coverUpload())) {
+            <div class="cover-refresh absolute right-1 top-1 flex">
+              @if (coverRefresh()) {
+                <app-refresh-button
+                  [label]="'library.refreshCover' | translate"
+                  [compact]="true"
+                  [busy]="busy() || coverRefreshing() || !sourceAvailable()"
+                  (refresh)="refreshCover.emit()"
+                />
+              }
+              @if (coverUpload()) {
+                <button
+                  type="button"
+                  class="cover-upload"
+                  [disabled]="busy() || coverRefreshing()"
+                  [attr.aria-label]="'coverUpload.title' | translate"
+                  [title]="'coverUpload.title' | translate"
+                  (click)="uploadCover.emit()"
+                >
+                  <svg lucideImageUp class="size-4 shrink-0" aria-hidden="true"></svg>
+                </button>
+              }
             </div>
           }
         </div>
@@ -92,6 +106,29 @@
               />
             }
           </div>
+          @if (otherNames().length) {
+            <div class="other-names">
+              <span id="work-other-names-label">{{ 'catalog.otherNames' | translate }}</span>
+              <ul id="work-other-names" aria-labelledby="work-other-names-label">
+                @for (name of shownNames(); track name) {
+                  <li>{{ name }}</li>
+                }
+              </ul>
+              @if (hiddenNames(); as count) {
+                <button
+                  type="button"
+                  class="text-button"
+                  aria-controls="work-other-names"
+                  [attr.aria-expanded]="otherNamesExpanded()"
+                  (click)="otherNamesExpanded.set(!otherNamesExpanded())"
+                >
+                  {{
+                    (otherNamesExpanded() ? 'catalog.otherNamesLess' : 'catalog.otherNamesMore') | translate: { count: count | uiNumber }
+                  }}
+                </button>
+              }
+            </div>
+          }
         }
         <div class="reading-next" aria-live="polite">
           @if (nextLabel(); as label) {
@@ -409,4 +446,4 @@
     }
   </section>
 }
-<app-tracker-link-dialog [open]="linking()" [workTitle]="data().manga.title" (closed)="closeLinking()" />
+<app-tracker-link-dialog [open]="linking()" [workTitle]="data().manga.title" [otherNames]="otherNames()" (closed)="closeLinking()" />

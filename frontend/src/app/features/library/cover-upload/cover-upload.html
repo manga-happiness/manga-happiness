@@ -1,0 +1,37 @@
+<p-dialog
+  [visible]="true"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [closable]="!sending()"
+  [closeOnEscape]="!sending()"
+  [closeAriaLabel]="'common.cancel' | translate"
+  [header]="'coverUpload.title' | translate"
+  [style]="{ width: 'min(32rem, 94vw)', maxHeight: '92dvh' }"
+  (visibleChange)="$event || close()"
+>
+  <div class="grid gap-4">
+    <p class="text-sm text-muted">{{ 'coverUpload.help' | translate }}</p>
+    @if (error(); as reason) {
+      <p class="notice error" role="alert">{{ reason | translate }}</p>
+    }
+    <div class="field mb-0">
+      <label for="cover-upload-file">{{ 'coverUpload.file' | translate }}</label>
+      <input id="cover-upload-file" type="file" [accept]="accept" [disabled]="sending()" (change)="choose($event)" />
+    </div>
+    @if (preview(); as url) {
+      <img
+        class="cover-upload-preview justify-self-center"
+        [src]="url"
+        [alt]="'coverUpload.preview' | translate: { name: file()?.name }"
+        (error)="unreadable()"
+      />
+    }
+  </div>
+  <ng-template #footer>
+    <p-button [label]="'common.cancel' | translate" severity="secondary" [outlined]="true" [disabled]="sending()" (onClick)="close()" />
+    <p-button [label]="'coverUpload.send' | translate" [loading]="sending()" [disabled]="sending() || !file()" (onClick)="send()">
+      <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+    </p-button>
+  </ng-template>
+</p-dialog>

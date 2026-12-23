@@ -117,6 +117,22 @@ object ChapterImportBusinessService {
     }
 
     /**
+     * The name of [entry] that the names of [item] contain, the longest one, so its digits are never
+     * taken for the chapter's; the source's title when they contain none.
+     */
+    fun titleIn(
+        item: ChapterImportItem,
+        entry: LibraryEntry,
+    ): String {
+        val manga = entry.snapshot.details.manga
+        val texts = listOfNotNull(item.detection.chapterName, item.detection.comicNumber).map { it.lowercase(Locale.ROOT) }
+        return (listOf(manga.title) + entry.metadata.alternativeTitles)
+            .filter { name -> name.isNotBlank() && texts.any { it.contains(name.lowercase(Locale.ROOT)) } }
+            .maxByOrNull(String::length)
+            ?: manga.recognizedTitle
+    }
+
+    /**
      * The chapter of [entry]'s durable list with [number]: a current chapter before a superseded one,
      * one still listed by the source before one that is not.
      */
@@ -162,7 +178,10 @@ object ChapterImportBusinessService {
         identity.key?.let { ChapterKeys(entry.chapters).current(it) }
             ?: currentVersion(entry, identity.chapterId)
 
-    /** The work suggested for [item] among [entries], with the layer it came from, when exactly one title matches. */
+    /**
+     * The work suggested for [item] among [entries], with the layer it came from: the only one with that
+     * name, or, when no work shows it, the only one with that alternative name.
+     */
     fun suggestWork(
         item: ChapterImportItem,
         entries: List<LibraryEntry>,
@@ -175,7 +194,10 @@ object ChapterImportBusinessService {
         for ((title, layer) in candidates) {
             val wanted = normalizedTitle(title)
             if (wanted.isEmpty()) continue
-            val matches = entries.filter { normalizedTitle(it.snapshot.details.manga.title) == wanted }
+            val matches =
+                entries
+                    .filter { normalizedTitle(it.snapshot.details.manga.title) == wanted }
+                    .ifEmpty { entries.filter { entry -> entry.metadata.alternativeTitles.any { normalizedTitle(it) == wanted } } }
             if (matches.size == 1) return matches.single().libraryId to layer
         }
         return null
@@ -208,7 +230,7 @@ object ChapterImportBusinessService {
         ) {
             return item.copy(assignment = current.copy(origin = AssignmentOrigin.USER))
         }
-        val number = number(item, entry.snapshot.details.manga.title)
+        val number = number(item, titleIn(item, entry))
         val chapter = matchChapter(entry, number)
         val local = if (chapter == null) localDraft(item, number) else null
         return item.copy(assignment = ImportAssignment(entry.libraryId, chapter?.id, AssignmentOrigin.USER, local = local))
@@ -270,7 +292,7 @@ object ChapterImportBusinessService {
         val manga = entry.snapshot.details.manga.reference
         val chapter = Chapter(SourceReference(manga.sourceId, id, LOCAL_REFERENCE), manga.id, draft.name, draft.number)
         return LibraryChapter(
-            ChapterListBusinessService.canonical(chapter, entry.snapshot.details.manga.title),
+            ChapterListBusinessService.canonical(chapter, entry.snapshot.details.manga.recognizedTitle),
             firstSeenAt = now,
             lastSeenAt = now,
             availableAtSource = false,

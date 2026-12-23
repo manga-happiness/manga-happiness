@@ -31,6 +31,7 @@ import app.mangahappiness.domain.models.source.lifecycle.RuntimeSourceInstallati
 import app.mangahappiness.domain.models.source.session.Intervention
 import app.mangahappiness.domain.models.source.session.SourceSession
 import app.mangahappiness.domain.services.ChapterCommentsBusinessService
+import app.mangahappiness.domain.services.WorkTitleBusinessService
 import app.mangahappiness.infrastructure.json.JsonValues
 import app.mangahappiness.infrastructure.logging.MdcWorkLog
 import app.mangahappiness.infrastructure.runtime.client.RunnerClient
@@ -772,6 +773,11 @@ class RuntimeSourceAdapter(
                 emptyList()
             },
             optional(value, "status"),
+            if (value.path("alternateTitles") is JsonArray) {
+                WorkTitleBusinessService.informed(items(value.path("alternateTitles")).map(::scalar))
+            } else {
+                emptyList()
+            },
         )
 
     private fun session(value: JsonElement?): SourceSession =

@@ -7,4 +7,6 @@ data class ImportWork(
     val sourceId: String,
     /** Whether the work is NSFW, so the review can hide it among the suggestions. */
     val nsfw: Boolean = false,
+    /** Its other names, so the review finds it by any of them. */
+    val alternativeTitles: List<String> = emptyList(),
 )

@@ -33,8 +33,10 @@ class LibraryMigrationService(
     }
 
     /**
-     * Binds [libraryId] to the work [mangaId] of [sourceId]. Without [useSourceTitle] the work keeps
-     * its current title, also through later refreshes. Without [keepDownloads], the downloaded
+     * Binds [libraryId] to the work [mangaId] of [sourceId]. Without [useSourceTitle],
+     * [useSourceDescription] or [useSourceCover] the work keeps what it shows now for that one, also
+     * through later refreshes; with them it follows the new source, whatever a person had chosen. A work
+     * without a stored cover always takes the new source's. Without [keepDownloads], the downloaded
      * chapters the work had before the migration are deleted after it commits, each file before its
      * record; one that cannot be deleted stays downloaded.
      */
@@ -45,6 +47,8 @@ class LibraryMigrationService(
         mangaId: String,
         keepDownloads: Boolean = true,
         useSourceTitle: Boolean = true,
+        useSourceCover: Boolean = true,
+        useSourceDescription: Boolean = true,
     ): LibraryEntry {
         val current = entry(libraryId)
         if (current.bindingRevision != expectedBindingRevision) throw SourceFailure("STALE_LIBRARY_BINDING")
@@ -60,9 +64,19 @@ class LibraryMigrationService(
                 downloads?.ofWork(libraryId, current.binding?.sourceId, current.binding?.mangaId).orEmpty()
             }
         val snapshot = sources.migrationDetails(manga.reference)
-        val keptTitle = if (useSourceTitle) null else current.snapshot.details.manga.title
-        val updated = library.migrate(libraryId, expectedBindingRevision, snapshot, target.revision, keptTitle)
-        covers?.captureQuietly(updated.libraryId)
+        val shown = current.snapshot.details.manga
+        val keepCover = !useSourceCover && covers?.stored(libraryId) != null
+        val updated =
+            library.migrate(
+                libraryId,
+                expectedBindingRevision,
+                snapshot,
+                target.revision,
+                keptTitle = shown.title.takeUnless { useSourceTitle },
+                keptDescription = shown.description.orEmpty().takeUnless { useSourceDescription },
+                keepCover = keepCover,
+            )
+        if (!keepCover) covers?.captureQuietly(updated.libraryId)
         runCatching { migrated() }
         for (chapter in previous) {
             if (runCatching { deleteDownloaded(chapter) }.isFailure) {

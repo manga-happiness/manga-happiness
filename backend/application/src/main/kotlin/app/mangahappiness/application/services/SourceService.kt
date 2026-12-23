@@ -232,11 +232,12 @@ class SourceService(
         chapterIds: List<String>,
     ): MangaDetails {
         val identity = MangaIdentity(sourceId, mangaId)
+        val entry = library.entry(identity)
         val snapshot =
-            catalog.snapshot(context(sourceId), identity) ?: library.entry(identity)?.sourceSnapshot
+            catalog.snapshot(context(sourceId), identity) ?: entry?.sourceSnapshot
                 ?: throw QueueFailure("CATALOG_EXPIRED")
         val currentRevision = installedRevision(sourceId)
-        return CatalogBusinessService.selectChapters(snapshot, currentRevision, chapterIds)
+        return CatalogBusinessService.selectChapters(snapshot, currentRevision, chapterIds)?.shownBy(entry)
             ?: throw QueueFailure("CATALOG_EXPIRED")
     }
 
@@ -249,9 +250,13 @@ class SourceService(
         if (entry.bindingRevision != expectedBindingRevision) throw QueueFailure("STALE_LIBRARY_BINDING")
         val binding = entry.binding ?: throw QueueFailure("LIBRARY_SOURCE_UNKNOWN")
         val revision = installedRevision(binding.sourceId)
-        return CatalogBusinessService.selectChapters(entry.sourceSnapshot, revision, chapterIds)
+        return CatalogBusinessService.selectChapters(entry.sourceSnapshot, revision, chapterIds)?.shownBy(entry)
             ?: throw QueueFailure("CATALOG_EXPIRED")
     }
+
+    /** These details with the name and description [entry] shows, so its downloads carry them. */
+    private fun MangaDetails.shownBy(entry: LibraryEntry?): MangaDetails =
+        if (entry == null) this else copy(manga = entry.snapshot.details.manga)
 
     /**
      * Prepares the installed source for reading and returns its revision: fails with

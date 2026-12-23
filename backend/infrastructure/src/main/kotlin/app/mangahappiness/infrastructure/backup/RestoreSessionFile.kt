@@ -111,6 +111,7 @@ internal object RestoreSessionFile {
         val selected: Boolean,
         val replacement: String?,
         val mangaSnapshot: String? = null,
+        val titleChosen: Boolean = false,
     ) {
         fun domain() =
             RestoreWork(
@@ -122,6 +123,7 @@ internal object RestoreSessionFile {
                 selected,
                 replacement?.let(CatalogJson::details),
                 mangaSnapshot?.let(CatalogJson::manga),
+                titleChosen,
             )
 
         companion object {
@@ -135,6 +137,7 @@ internal object RestoreSessionFile {
                     value.selected,
                     value.replacement?.let(CatalogJson::encodeDetails),
                     value.mangaSnapshot?.let(CatalogJson::encodeManga),
+                    value.titleChosen,
                 )
         }
     }

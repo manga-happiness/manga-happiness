@@ -15,7 +15,12 @@ data class MihonBackup(
     companion object {
         const val BOOKMARKS = "bookmarks"
         const val NOTES = "notes"
+
+        /** Works with a customized cover, author, artist, genres or status. */
         const val CUSTOM_METADATA = "customMetadata"
+
+        /** Works whose customized name or description, or alternative names, the import did not apply. */
+        const val WORK_NAMES = "workNames"
         const val READ_DURATION = "readDuration"
         const val TRACKER_STATUS = "trackerStatus"
         const val APP_PREFERENCES = "appPreferences"

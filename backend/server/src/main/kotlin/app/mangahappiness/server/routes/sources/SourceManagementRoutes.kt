@@ -9,11 +9,14 @@ import app.mangahappiness.application.models.ReplacedChapterView
 import app.mangahappiness.application.services.SourceLifecycleService
 import app.mangahappiness.application.services.SourceRepositoryService
 import app.mangahappiness.domain.models.catalog.CatalogPart
+import app.mangahappiness.domain.models.library.LibraryRuleViolation
+import app.mangahappiness.domain.models.library.WorkMetadataEdit
 import app.mangahappiness.domain.models.source.SourceCodeVersion
 import app.mangahappiness.domain.models.source.SourceDescriptor
 import app.mangahappiness.domain.models.source.lifecycle.SourceLifecycleOperation
 import app.mangahappiness.domain.models.source.repository.RepositoryOffer
 import app.mangahappiness.domain.models.source.repository.SourceRepository
+import app.mangahappiness.domain.models.user.UserRole
 import app.mangahappiness.domain.services.SourceLifecycleBusinessService
 import app.mangahappiness.server.http.CacheControls
 import app.mangahappiness.server.http.JSON
@@ -28,7 +31,10 @@ import app.mangahappiness.server.http.respondCover
 import app.mangahappiness.server.http.respondFresh
 import app.mangahappiness.server.http.respondJson
 import app.mangahappiness.server.http.respondNoContent
+import app.mangahappiness.server.http.session
+import app.mangahappiness.server.payloads.WorkMetadataView
 import io.ktor.http.HttpHeaders
+import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.respondBytes
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.application
@@ -36,6 +42,8 @@ import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
+import io.ktor.utils.io.discard
+import io.ktor.utils.io.jvm.javaio.toInputStream
 import kotlinx.serialization.Serializable
 
 /** Repositories, the source catalog, installations and their operations, and library work maintenance. */
@@ -203,12 +211,12 @@ fun Route.sourceManagementRoutes() {
     }
     get("/api/library/entries/{id}") {
         val id = call.pathParameter("id")
-        call.respondJson(SourceDetailsView.of(call.blocking { management.libraryEntryById(id) }))
+        call.respondJson(SourceDetailsView.of(call.blocking { management.libraryEntryById(id) }, call.session().user.role))
     }
     get("/api/library/resolve") {
         val source = call.requiredQuery("source")
         val id = call.requiredQuery("id")
-        call.respondJson(SourceDetailsView.of(call.blocking { management.resolveLibrary(source, id) }))
+        call.respondJson(SourceDetailsView.of(call.blocking { management.resolveLibrary(source, id) }, call.session().user.role))
     }
     delete("/api/library/entries/{id}") {
         val id = call.pathParameter("id")
@@ -222,6 +230,7 @@ fun Route.sourceManagementRoutes() {
         call.respondJson(
             SourceDetailsView.of(
                 call.blocking { management.refreshLibraryEntry(id, request.expectedBindingRevision, part, request.ifChaptersStale) },
+                call.session().user.role,
             ),
         )
     }
@@ -244,6 +253,33 @@ fun Route.sourceManagementRoutes() {
     post("/api/library/entries/{id}/cover/refresh") {
         val id = call.pathParameter("id")
         call.respondJson(CoverUrlView(call.blocking { management.refreshLibraryCover(id) }))
+    }
+    // The cover a person chose, streamed with the size limit applied while it is read.
+    put("/api/library/entries/{id}/cover") {
+        val id = call.pathParameter("id")
+        val channel = call.receiveChannel()
+        val stored =
+            try {
+                call.blocking { components.library.metadata.uploadCover(id, channel.toInputStream()) }
+            } catch (failure: LibraryRuleViolation) {
+                // A bounded rest of a refused file is read so the client receives the answer instead of a reset.
+                runCatching { channel.discard(REFUSED_COVER_SWALLOW) }
+                throw failure
+            }
+        call.respondJson(CoverUrlView(call.blocking { management.storedCoverUrl(id, stored) }))
+    }
+    put("/api/library/entries/{id}/metadata") {
+        val id = call.pathParameter("id")
+        val request = call.receiveJson<WorkMetadataRequest>()
+        call.respondJson(
+            SourceDetailsView.of(
+                call.blocking {
+                    components.library.metadata.edit(id, request.revision, request.edit())
+                    management.libraryEntryById(id)
+                },
+                call.session().user.role,
+            ),
+        )
     }
     get("/api/library/entries/{id}/migration/targets") {
         val id = call.pathParameter("id")
@@ -271,9 +307,12 @@ fun Route.sourceManagementRoutes() {
                                 request.mangaId,
                                 request.keepDownloads,
                                 request.useSourceTitle,
+                                request.useSourceCover,
+                                request.useSourceDescription,
                             ).libraryId,
                     )
                 },
+                call.session().user.role,
             ),
         )
     }
@@ -450,7 +489,20 @@ private data class MigrationConfirmation(
     val mangaId: String,
     val keepDownloads: Boolean = true,
     val useSourceTitle: Boolean = true,
+    val useSourceCover: Boolean = true,
+    val useSourceDescription: Boolean = true,
 )
+
+/** A null [title] or [description] follows the source again; [alternativeTitles] is the whole list the person left. */
+@Serializable
+private data class WorkMetadataRequest(
+    val revision: Long,
+    val title: String? = null,
+    val description: String? = null,
+    val alternativeTitles: List<String>,
+) {
+    fun edit() = WorkMetadataEdit(title, description, alternativeTitles)
+}
 
 @Serializable
 private data class SourceOfferView(
@@ -647,17 +699,24 @@ private data class SourceDetailsView(
     val addedAt: Long?,
     val chaptersObtainedAt: Long?,
     val chaptersNeedRefresh: Boolean,
+    val alternativeTitles: List<String>,
+    /** Absent for readers and outside the library. */
+    val metadata: WorkMetadataView? = null,
 ) {
     companion object {
-        fun of(value: DetailsView) =
-            SourceDetailsView(
-                SourceMangaView.of(value.manga),
-                value.chapters.map(SourceChapterView::of),
-                value.obtainedAt,
-                value.addedAt,
-                value.chaptersObtainedAt,
-                value.chaptersNeedRefresh,
-            )
+        fun of(
+            value: DetailsView,
+            role: UserRole,
+        ) = SourceDetailsView(
+            SourceMangaView.of(value.manga),
+            value.chapters.map(SourceChapterView::of),
+            value.obtainedAt,
+            value.addedAt,
+            value.chaptersObtainedAt,
+            value.chaptersNeedRefresh,
+            value.alternativeTitles,
+            WorkMetadataView.of(value.editing, role),
+        )
     }
 }
 
@@ -665,3 +724,6 @@ private data class SourceDetailsView(
 private data class CoverUrlView(
     val coverUrl: String,
 )
+
+/** How much of a refused cover is read before answering. */
+private const val REFUSED_COVER_SWALLOW = 2L * 1024 * 1024

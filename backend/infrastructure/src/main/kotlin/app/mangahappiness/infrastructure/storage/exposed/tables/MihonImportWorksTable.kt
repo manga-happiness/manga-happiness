@@ -19,6 +19,9 @@ internal object MihonImportWorksTable : Table("mihon_import_works") {
     val result = text("result").nullable()
     val reviewGroup = integer("review_group").nullable()
 
+    /** The customized name, description and alternative names a server import applies to a new work, as JSON. */
+    val customization = text("customization").nullable()
+
     override val primaryKey = PrimaryKey(id)
 
     init {

@@ -21,6 +21,9 @@ interface BackupArchives {
         password: String?,
     ): StoredBackup
 
+    /** The bytes the stored covers take, which a backup with their group adds. */
+    fun coversBytes(): Long
+
     /** Every readable backup, newest first. */
     fun list(): List<StoredBackup>
 

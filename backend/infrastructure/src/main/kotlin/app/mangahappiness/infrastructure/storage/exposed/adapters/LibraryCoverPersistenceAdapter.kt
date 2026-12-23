@@ -36,7 +36,8 @@ internal class LibraryCoverPersistenceAdapter(
         }
 
     /**
-     * Replaces the entry's cover only while the entry exists with the expected binding revision.
+     * Replaces the entry's cover only while the entry exists with the expected binding revision and,
+     * for an [automatic] capture, while its cover is not one a person chose.
      * [publish] places the file and runs inside the transaction, so a failure to place it rolls the row back.
      */
     fun replace(
@@ -47,6 +48,8 @@ internal class LibraryCoverPersistenceAdapter(
         bytes: Long,
         sourceCoverUrl: String?,
         storedAt: Long,
+        chosen: Boolean,
+        automatic: Boolean,
         publish: () -> Unit,
     ): CoverReplacement? =
         db.write {
@@ -56,6 +59,7 @@ internal class LibraryCoverPersistenceAdapter(
             if (entry[ServerLibraryEntriesTable.bindingRevision] != expectedBindingRevision) return@write null
             val current = byLibraryId(libraryId)
             val previous = current?.let(::domain)
+            if (automatic && previous?.chosen == true) return@write null
             if (current == null) {
                 ServerLibraryCoversTable.insert {
                     it[ServerLibraryCoversTable.libraryId] = libraryId
@@ -64,6 +68,7 @@ internal class LibraryCoverPersistenceAdapter(
                     it[ServerLibraryCoversTable.bytes] = bytes
                     it[ServerLibraryCoversTable.sourceCoverUrl] = sourceCoverUrl
                     it[ServerLibraryCoversTable.storedAt] = storedAt
+                    it[ServerLibraryCoversTable.chosen] = chosen
                 }
             } else {
                 ServerLibraryCoversTable.update({ ServerLibraryCoversTable.id eq current[ServerLibraryCoversTable.id] }) {
@@ -72,9 +77,10 @@ internal class LibraryCoverPersistenceAdapter(
                     it[ServerLibraryCoversTable.bytes] = bytes
                     it[ServerLibraryCoversTable.sourceCoverUrl] = sourceCoverUrl
                     it[ServerLibraryCoversTable.storedAt] = storedAt
+                    it[ServerLibraryCoversTable.chosen] = chosen
                 }
             }
-            val saved = StoredCover(libraryId, sha256, contentType, bytes, sourceCoverUrl, storedAt)
+            val saved = StoredCover(libraryId, sha256, contentType, bytes, sourceCoverUrl, storedAt, chosen)
             publish()
             CoverReplacement(saved, previous)
         }
@@ -102,5 +108,6 @@ internal class LibraryCoverPersistenceAdapter(
             row[ServerLibraryCoversTable.bytes],
             row[ServerLibraryCoversTable.sourceCoverUrl],
             row[ServerLibraryCoversTable.storedAt],
+            row[ServerLibraryCoversTable.chosen],
         )
 }

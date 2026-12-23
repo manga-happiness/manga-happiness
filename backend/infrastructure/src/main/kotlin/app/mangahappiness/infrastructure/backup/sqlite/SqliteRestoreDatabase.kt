@@ -11,8 +11,13 @@ import app.mangahappiness.application.models.RestorePreparation
 import app.mangahappiness.application.models.RestoreWork
 import app.mangahappiness.domain.models.backup.BackupGroup
 import app.mangahappiness.domain.models.catalog.ChapterNumber
+import app.mangahappiness.domain.models.catalog.Manga
 import app.mangahappiness.domain.models.download.DownloadOrigin
 import app.mangahappiness.domain.models.download.OutputFormat
+import app.mangahappiness.domain.models.library.WorkTitle
+import app.mangahappiness.domain.models.library.WorkTitleOrigin
+import app.mangahappiness.domain.services.WorkTitleBusinessService
+import app.mangahappiness.infrastructure.backup.BackupCover
 import app.mangahappiness.infrastructure.backup.BackupSecret
 import app.mangahappiness.infrastructure.security.SecretCipher
 import app.mangahappiness.infrastructure.storage.CatalogJson
@@ -133,10 +138,23 @@ internal class SqliteRestoreDatabase(
                     RestoreChapterRef(row[1]!!, name, row[3], row[4])
                 }
         return SqliteBackupDatabase
-            .rows(connection, "server_library_entries", listOf("library_id", "source_id", "manga_id", "snapshot_json"))
-            .map { row ->
-                val manga = runCatching { CatalogJson.details(row[3]!!).manga }.getOrNull()
-                RestoreWork(row[0]!!, manga?.title ?: row[0]!!, row[1], row[2], chapters[row[0]].orEmpty(), mangaSnapshot = manga)
+            .rows(
+                connection,
+                "server_library_entries",
+                listOf("library_id", "source_id", "manga_id", "snapshot_json", "title", "kept_title"),
+            ).map { row ->
+                val title = row[4]?.takeIf(String::isNotEmpty) ?: row[0]!!
+                // The outputs of a work name it as the library shows it.
+                val manga = runCatching { CatalogJson.details(row[3]!!).manga.copy(title = title) }.getOrNull()
+                RestoreWork(
+                    row[0]!!,
+                    title,
+                    row[1],
+                    row[2],
+                    chapters[row[0]].orEmpty(),
+                    mangaSnapshot = manga,
+                    titleChosen = row[5] != null,
+                )
             }
     }
 
@@ -285,6 +303,9 @@ internal class SqliteRestoreDatabase(
         return pending
     }
 
+    /** The covers the rows of the prepared [copy] describe. */
+    fun covers(copy: Path): List<BackupCover> = SqliteBackupDatabase.open(copy).use(SqliteBackupDatabase::covers)
+
     /** Writes a consistent copy of the live database to [target], replacing an older one; its secrets stay under the local key. */
     fun safetyCopy(target: Path) {
         val partial = target.resolveSibling("${target.fileName}.partial")
@@ -372,7 +393,7 @@ internal class SqliteRestoreDatabase(
             discarded = defaults.apply()
             if (BackupGroup.SOURCES in plan.groups) relinkInstallations(connection)
             endSessions(connection, changed)
-            if (plan.groups.containsAll(BackupGroup.entries)) clearExecutionState(connection)
+            if (plan.groups.containsAll(BackupGroup.COMPLETE)) clearExecutionState(connection)
             connection.commit()
             connection.autoCommit = true
             connection.createStatement().use { it.execute("DETACH DATABASE backup") }
@@ -400,7 +421,7 @@ internal class SqliteRestoreDatabase(
 
     /**
      * The execution state and history of the live server, cleared when the file replaces every group;
-     * sessions, the key check, installations and covers stay.
+     * sessions, the key check and installations stay.
      */
     private fun clearExecutionState(connection: Connection) {
         // Pending output removals stay, so outputs a restore does not bring back are still deleted.
@@ -409,7 +430,6 @@ internal class SqliteRestoreDatabase(
                 "user_sessions",
                 "secret_key_check",
                 "source_installations",
-                "server_library_covers",
                 "server_library_chapter_thumbnails",
                 "output_removals",
                 "work_folders",
@@ -541,12 +561,12 @@ internal class SqliteRestoreDatabase(
                 .rows(
                     connection,
                     "server_library_entries",
-                    listOf("library_id", "source_id", "manga_id", "snapshot_json"),
+                    listOf("library_id", "source_id", "manga_id", "title", "kept_title"),
                 ).first {
                     it[0] ==
                         libraryId
                 }
-        val title = runCatching { CatalogJson.details(entry[3]!!).manga.title }.getOrDefault(libraryId)
+        val title = entry[3]?.takeIf(String::isNotEmpty) ?: libraryId
         val old =
             SqliteBackupDatabase
                 .rows(
@@ -571,25 +591,24 @@ internal class SqliteRestoreDatabase(
         val mangaId = details.manga.reference.id
         connection
             .prepareStatement(
-                // A title a migration kept stays the work's title with its new source.
-                // The title and cover columns searches read follow the snapshot.
-                "UPDATE server_library_entries SET source_id = ?, manga_id = ?, " +
-                    "snapshot_json = CASE WHEN kept_title IS NULL THEN ? ELSE json_set(?, '$.manga.title', kept_title) END, " +
+                // What a person chose stays with the new source: the snapshot holds only the source's
+                // values. The title and cover columns searches read follow both.
+                "UPDATE server_library_entries SET source_id = ?, manga_id = ?, snapshot_json = ?, " +
                     "title = COALESCE(kept_title, ?), source_cover = ?, " +
+                    "metadata_revision = metadata_revision + 1, " +
                     "binding_revision = binding_revision + 1, " +
                     "source_revision = NULL, chapters_obtained_at = ? WHERE library_id = ?",
             ).use {
                 it.setString(1, sourceId)
                 it.setString(2, mangaId)
-                val snapshot = CatalogJson.encodeDetails(details)
-                it.setString(3, snapshot)
-                it.setString(4, snapshot)
-                it.setString(5, details.manga.title)
-                it.setInt(6, if (hasSourceCover(details.manga.coverUrl)) 1 else 0)
-                it.setLong(7, now())
-                it.setString(8, libraryId)
+                it.setString(3, CatalogJson.encodeDetails(details))
+                it.setString(4, details.manga.title)
+                it.setInt(5, if (hasSourceCover(details.manga.coverUrl)) 1 else 0)
+                it.setLong(6, now())
+                it.setString(7, libraryId)
                 it.executeUpdate()
             }
+        replaceTitles(connection, libraryId, details.manga, title, entry[4] ?: details.manga.title)
         connection.prepareStatement("DELETE FROM server_library_chapters WHERE library_id = ?").use {
             it.setString(1, libraryId)
             it.executeUpdate()
@@ -694,6 +713,42 @@ internal class SqliteRestoreDatabase(
                 statement.executeBatch()
             }
         return unmatched.distinct()
+    }
+
+    /** The alternative names of [libraryId] once it follows [source]: the new source's, with the ones people added or removed. */
+    private fun replaceTitles(
+        connection: Connection,
+        libraryId: String,
+        source: Manga,
+        before: String,
+        after: String,
+    ) {
+        val current =
+            SqliteBackupDatabase
+                .rows(connection, "server_library_titles", listOf("library_id", "title", "origin", "removed", "position"))
+                .filter { it[0] == libraryId }
+                .sortedBy { it[4]!!.toInt() }
+                .map { WorkTitle(it[1]!!, WorkTitleOrigin.valueOf(it[2]!!), it[3] == "1") }
+        val next = WorkTitleBusinessService.renamed(WorkTitleBusinessService.fromSource(current, source), before, after)
+        connection.prepareStatement("DELETE FROM server_library_titles WHERE library_id = ?").use {
+            it.setString(1, libraryId)
+            it.executeUpdate()
+        }
+        connection
+            .prepareStatement(
+                "INSERT INTO server_library_titles (library_id, title, folded, origin, removed, position) VALUES (?, ?, ?, ?, ?, ?)",
+            ).use { statement ->
+                next.forEachIndexed { position, name ->
+                    statement.setString(1, libraryId)
+                    statement.setString(2, name.title)
+                    statement.setString(3, WorkTitleBusinessService.folded(name.title))
+                    statement.setString(4, name.origin.name)
+                    statement.setInt(5, if (name.removed) 1 else 0)
+                    statement.setInt(6, position)
+                    statement.addBatch()
+                }
+                statement.executeBatch()
+            }
     }
 
     /** A download record of the result: a downloaded chapter or a candidate, by download id. */

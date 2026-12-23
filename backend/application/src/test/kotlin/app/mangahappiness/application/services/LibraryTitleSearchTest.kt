@@ -24,6 +24,25 @@ class LibraryTitleSearchTest {
     }
 
     @Test
+    fun `an alternative name finds the work once in its own place`() {
+        val solo = LibraryCandidate("3", "source", "Solo Leveling", false, alternativeTitles = listOf("na honjaman", "ore dake level up"))
+        val level = LibraryCandidate("4", "source", "A Level", true, alternativeTitles = emptyList())
+
+        fun page(
+            query: String,
+            number: Int = 1,
+            size: Int = 10,
+            matches: (LibraryCandidate) -> Boolean = { true },
+        ) = selectLibraryPage(listOf(solo, level), query, number, size, hideNsfw = false, matchesCategories = matches)
+        assertEquals(listOf("Solo Leveling"), page("HONJAMAN").items.map { it.title })
+        // Ordered and paged by the shown name, once even when several names match.
+        assertEquals(listOf("A Level", "Solo Leveling"), page("level").items.map { it.title })
+        assertEquals(listOf("Solo Leveling"), page("level", number = 2, size = 1).items.map { it.title })
+        assertEquals(emptyList<LibraryCandidate>(), page("honjaman") { it.libraryId != "3" }.items)
+        assertEquals(emptyList<LibraryCandidate>(), page("honjamen").items)
+    }
+
+    @Test
     fun `accents and case still fold`() {
         assertEquals("academy's genius swordmaster", foldedLibraryTitle("ACADÉMY\u2019S Genius Swordmaster"))
     }

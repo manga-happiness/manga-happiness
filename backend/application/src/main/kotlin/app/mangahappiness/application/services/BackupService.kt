@@ -30,6 +30,9 @@ class BackupService(
 
     fun backups(): List<StoredBackup> = archives.list()
 
+    /** The bytes the stored covers take, which a backup with their group adds. */
+    fun coversBytes(): Long = archives.coversBytes()
+
     fun settings(): BackupSettings = settings.settings()
 
     fun passwordSet(): Boolean = settings.passwordSet()

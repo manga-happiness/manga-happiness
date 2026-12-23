@@ -1,6 +1,7 @@
 package app.mangahappiness.infrastructure.backup
 
 import app.mangahappiness.application.BackupFailure
+import app.mangahappiness.domain.models.backup.BackupGroup
 import app.mangahappiness.infrastructure.security.Argon2PasswordHasher
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -27,7 +28,8 @@ import javax.crypto.spec.SecretKeySpec
  * nonce is a random 7-byte prefix, a 32-bit counter and a last-segment flag, and every segment
  * authenticates the whole header, so a changed, truncated or reordered file never decrypts. The key
  * is Argon2id of the password with the parameters in the header, derived through the password
- * hasher's limiter. A published format version never changes.
+ * hasher's limiter. A published format version never changes: [FORMAT_VERSION] holds business data
+ * only and [COVERS_VERSION], written only for a backup with covers, may hold their files too.
  */
 class BackupFileFormat(
     private val hasher: Argon2PasswordHasher,
@@ -253,7 +255,7 @@ class BackupFileFormat(
         return ByteBuffer
             .allocate(MAGIC.size + 1 + 4 + json.size)
             .put(MAGIC)
-            .put(FORMAT_VERSION.toByte())
+            .put((if (holdsCovers(header)) COVERS_VERSION else FORMAT_VERSION).toByte())
             .putInt(json.size)
             .put(json)
             .array()
@@ -265,7 +267,7 @@ class BackupFileFormat(
             val magic = ByteArray(MAGIC.size).also(input::readFully)
             if (!magic.contentEquals(MAGIC)) throw BackupFailure(BackupFailure.INVALID_FILE)
             val version = input.readUnsignedByte()
-            if (version != FORMAT_VERSION) throw BackupFailure(BackupFailure.UNSUPPORTED_FORMAT)
+            if (version != FORMAT_VERSION && version != COVERS_VERSION) throw BackupFailure(BackupFailure.UNSUPPORTED_FORMAT)
             val length = input.readInt()
             if (length !in 2..MAX_HEADER_BYTES) throw BackupFailure(BackupFailure.INVALID_FILE)
             val json = ByteArray(length).also(input::readFully)
@@ -277,6 +279,7 @@ class BackupFileFormat(
                 } catch (_: IllegalArgumentException) {
                     throw BackupFailure(BackupFailure.INVALID_FILE)
                 }
+            if (holdsCovers(header) != (version == COVERS_VERSION)) throw BackupFailure(BackupFailure.INVALID_FILE)
             val bytes =
                 ByteBuffer
                     .allocate(MAGIC.size + 1 + 4 + length)
@@ -290,6 +293,8 @@ class BackupFileFormat(
             throw BackupFailure(BackupFailure.INVALID_FILE)
         }
     }
+
+    private fun holdsCovers(header: BackupHeader): Boolean = BackupGroup.COVERS.id in header.groups
 
     private fun sha256(file: Path): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -317,6 +322,9 @@ class BackupFileFormat(
 
     companion object {
         const val FORMAT_VERSION = 1
+
+        /** The format of a backup with covers, which servers from before it refuse as unsupported. */
+        const val COVERS_VERSION = 2
         const val EXTENSION = ".mhbackup"
         const val KDF = "argon2id"
         const val STREAM = "aes-256-gcm-stream"

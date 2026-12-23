@@ -53,7 +53,7 @@ import kotlin.io.path.name
 
 /**
  * The restore work folder ([directory]): `session.json`, the uploaded file, the prepared copy, the
- * backup's secrets sealed with the local key, the safety copy, the completion marker and the last
+ * backup's secrets sealed with the local key, its covers, the safety copy, the completion marker and the last
  * report. One session at a time; nothing outside this folder changes before [apply], which only reads
  * the live database (the safety copy) and writes inside the folder. [RestoreSwap] does the rest at
  * the next start.
@@ -66,6 +66,7 @@ class FileRestoreWorkspace internal constructor(
     private val database: SqliteRestoreDatabase,
     private val cipher: SecretCipher,
     private val now: () -> Long,
+    private val covers: BackupCoverFiles,
 ) : RestoreWorkspace {
     private val logger = LoggerFactory.getLogger(FileRestoreWorkspace::class.java)
     private val library: Path = downloadDirectory.resolve("library")
@@ -145,8 +146,16 @@ class FileRestoreWorkspace internal constructor(
         try {
             format.body(upload, password, body)
             Files.deleteIfExists(prepared)
-            val (sources, secrets) = extract(body, prepared)
+            val groups = groups(format.header(upload).groups)
+            val (sources, secrets) = extract(body, prepared, BackupGroup.COVERS in groups)
             database.migrate(prepared)
+            if (BackupGroup.COVERS in groups) {
+                try {
+                    ZipFile(body.toFile()).use { covers.extract(it, database.covers(prepared), directory.resolve(PREPARED_COVERS)) }
+                } catch (_: ZipException) {
+                    throw BackupFailure(BackupFailure.CORRUPTED)
+                }
+            }
             write(
                 directory.resolve(SECRETS),
                 cipher.encrypt(JSON.encodeToString(ListSerializer(SecretEntry.serializer()), secrets), SECRETS_CONTEXT),
@@ -156,11 +165,12 @@ class FileRestoreWorkspace internal constructor(
                 prepared,
                 sources.map(SourceEntry::domain),
                 secrets.map { BackupSecret(it.label, it.value) },
-                groups(format.header(upload).groups),
+                groups,
                 restorerId,
             )
         } catch (failure: Throwable) {
             Files.deleteIfExists(prepared)
+            FileBackupArchives.deleteTree(directory.resolve(PREPARED_COVERS))
             throw failure
         } finally {
             Files.deleteIfExists(body)
@@ -241,8 +251,15 @@ class FileRestoreWorkspace internal constructor(
         val safety = directory.resolve(SAFETY)
         val incoming = directory.resolve(RestoreSwap.INCOMING)
         val partial = directory.resolve("${RestoreSwap.INCOMING}.partial")
+        val withCovers = BackupGroup.COVERS in groups(plan.groups)
+        val preparedCovers = directory.resolve(PREPARED_COVERS)
+        val incomingCovers = directory.resolve(RestoreSwap.INCOMING_COVERS)
+        // An application interrupted before its marker left the covers already set aside.
+        if (withCovers) returnCovers(incomingCovers, preparedCovers)
+        if (withCovers && !Files.isDirectory(preparedCovers, NOFOLLOW_LINKS)) throw BackupFailure(BackupFailure.RESTORE_INVALID_STEP)
         try {
             database.safetyCopy(safety)
+            covers.copyTo(directory.resolve(SAFETY_COVERS))
             Files.copy(safety, partial, StandardCopyOption.REPLACE_EXISTING)
             val works = plan.works.associateBy { it.libraryId }
             val kept =
@@ -300,7 +317,8 @@ class FileRestoreWorkspace internal constructor(
                     personalDefaultsDiscarded = finalised.impact.personalDefaultsDiscarded,
                 )
             val deletions = (plan.deletions + finalised.superseded).distinct().mapNotNull { scanned[it]?.path?.toString() }
-            write(directory.resolve(RestoreSwap.MARKER), RestoreSwap.marker(RestoreSwap.Kind.RESTORE, deletions, report))
+            if (withCovers) Files.move(preparedCovers, incomingCovers, StandardCopyOption.ATOMIC_MOVE)
+            write(directory.resolve(RestoreSwap.MARKER), RestoreSwap.marker(RestoreSwap.Kind.RESTORE, deletions, report, withCovers))
             logger.info(
                 "Restore prepared: {} works, {} downloads kept, {} to delete",
                 plan.works.count { it.selected },
@@ -311,7 +329,21 @@ class FileRestoreWorkspace internal constructor(
         } catch (failure: Throwable) {
             Files.deleteIfExists(partial)
             Files.deleteIfExists(incoming)
+            if (withCovers) returnCovers(incomingCovers, preparedCovers)
             throw failure
+        }
+    }
+
+    /** Puts covers set aside for a swap that never started back with the prepared copy; nothing when there are none. */
+    private fun returnCovers(
+        incoming: Path,
+        prepared: Path,
+    ) {
+        if (!Files.isDirectory(incoming, NOFOLLOW_LINKS)) return
+        if (Files.isDirectory(prepared, NOFOLLOW_LINKS)) {
+            FileBackupArchives.deleteTree(incoming)
+        } else {
+            Files.move(incoming, prepared, StandardCopyOption.ATOMIC_MOVE)
         }
     }
 
@@ -328,6 +360,14 @@ class FileRestoreWorkspace internal constructor(
     override fun requestUndo() {
         if (!undoAvailable()) throw BackupFailure(BackupFailure.UNDO_UNAVAILABLE)
         val previous = report()
+        // A safety copy from before covers were kept in it returns only the database.
+        val safetyCovers = directory.resolve(SAFETY_COVERS)
+        val withCovers = Files.isDirectory(safetyCovers, NOFOLLOW_LINKS)
+        if (withCovers) {
+            val incoming = directory.resolve(RestoreSwap.INCOMING_COVERS)
+            FileBackupArchives.deleteTree(incoming)
+            Files.move(safetyCovers, incoming, StandardCopyOption.ATOMIC_MOVE)
+        }
         Files.move(
             directory.resolve(SAFETY),
             directory.resolve(RestoreSwap.INCOMING),
@@ -337,7 +377,7 @@ class FileRestoreWorkspace internal constructor(
         val report =
             (previous ?: RestoreReport(now(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), 0, 0, emptyList()))
                 .copy(appliedAt = now(), undone = true)
-        write(directory.resolve(RestoreSwap.MARKER), RestoreSwap.marker(RestoreSwap.Kind.UNDO, emptyList(), report))
+        write(directory.resolve(RestoreSwap.MARKER), RestoreSwap.marker(RestoreSwap.Kind.UNDO, emptyList(), report, withCovers))
     }
 
     override fun report(): RestoreReport? {
@@ -465,17 +505,22 @@ class FileRestoreWorkspace internal constructor(
         )
     }
 
-    /** Reads the ZIP body into [prepared], `sources.json` and `secrets.json`; anything else is refused. */
+    /**
+     * Reads the ZIP body into [prepared], `sources.json` and `secrets.json`; anything else is refused,
+     * except the covers of a file that declares them ([withCovers]), checked later against their rows.
+     */
     private fun extract(
         body: Path,
         prepared: Path,
+        withCovers: Boolean,
     ): Pair<List<SourceEntry>, List<SecretEntry>> {
         var sources = emptyList<SourceEntry>()
         var secrets = emptyList<SecretEntry>()
         var database = false
         try {
             ZipFile(body.toFile()).use { zip ->
-                val entries = zip.entries().toList()
+                val all = zip.entries().toList()
+                val entries = if (withCovers) all.filterNot { it.name.startsWith(BackupCoverFiles.PREFIX) } else all
                 if (entries.size > 3 ||
                     entries.any { it.name !in ENTRIES || it.isDirectory }
                 ) {
@@ -527,6 +572,7 @@ class FileRestoreWorkspace internal constructor(
     /** Removes the files of a session; the safety copy, a pending marker and the last report stay. */
     private fun clearSessionFiles() {
         listOf(UPLOAD, "$UPLOAD.partial", "body.zip", PREPARED, SECRETS, SOURCES).forEach { Files.deleteIfExists(directory.resolve(it)) }
+        FileBackupArchives.deleteTree(directory.resolve(PREPARED_COVERS))
     }
 
     private fun write(
@@ -563,6 +609,12 @@ class FileRestoreWorkspace internal constructor(
         const val UPLOAD = "upload.mhbackup"
         const val PREPARED = "prepared.sqlite"
         const val SAFETY = "safety.sqlite"
+
+        /** The covers of the file, checked, until the restore is applied. */
+        const val PREPARED_COVERS = "prepared-covers"
+
+        /** The covers of the safety copy, as links to the stored files. */
+        const val SAFETY_COVERS = "safety-covers"
         private const val SECRETS = "secrets.sealed"
         private const val SOURCES = "sources.json"
         private const val SECRETS_CONTEXT = "restore:secrets"

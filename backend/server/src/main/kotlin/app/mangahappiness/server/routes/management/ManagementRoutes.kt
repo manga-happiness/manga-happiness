@@ -56,6 +56,7 @@ import app.mangahappiness.server.payloads.InterventionViewBody
 import app.mangahappiness.server.payloads.JobViewBody
 import app.mangahappiness.server.payloads.ManagementSnapshotBody
 import app.mangahappiness.server.payloads.SessionViewBody
+import app.mangahappiness.server.payloads.WorkMetadataView
 import app.mangahappiness.server.payloads.encodeManagementSnapshot
 import io.ktor.http.HttpHeaders
 import io.ktor.server.response.respondBytes
@@ -156,7 +157,9 @@ fun Route.managementRoutes() {
         val mangaId = call.pathParameter("mangaId")
         val forceRefresh = call.queryBoolean("forceRefresh", false)
         val part = call.queryEnum("part", CatalogPart.ALL)
-        call.respondJson(DetailsViewBody.of(call.blocking { management.details(sourceId, mangaId, forceRefresh, part) }))
+        call.respondJson(
+            DetailsViewBody.of(call.blocking { management.details(sourceId, mangaId, forceRefresh, part) }, call.session().user.role),
+        )
     }
     get("/api/library") {
         val parameters = call.request.queryParameters
@@ -174,12 +177,12 @@ fun Route.managementRoutes() {
     get("/api/library/{sourceId}/{mangaId}") {
         val sourceId = call.pathParameter("sourceId")
         val mangaId = call.pathParameter("mangaId")
-        call.respondJson(DetailsViewBody.of(call.blocking { management.libraryEntry(sourceId, mangaId) }))
+        call.respondJson(DetailsViewBody.of(call.blocking { management.libraryEntry(sourceId, mangaId) }, call.session().user.role))
     }
     put("/api/library/{sourceId}/{mangaId}") {
         val sourceId = call.pathParameter("sourceId")
         val mangaId = call.pathParameter("mangaId")
-        call.respondJson(DetailsViewBody.of(call.blocking { management.addToLibrary(sourceId, mangaId) }))
+        call.respondJson(DetailsViewBody.of(call.blocking { management.addToLibrary(sourceId, mangaId) }, call.session().user.role))
     }
     delete("/api/library/{sourceId}/{mangaId}") {
         val sourceId = call.pathParameter("sourceId")
@@ -192,7 +195,14 @@ fun Route.managementRoutes() {
         val mangaId = call.pathParameter("mangaId")
         val forceRefresh = call.queryBoolean("forceRefresh", false)
         val part = call.queryEnum("part", CatalogPart.ALL)
-        call.respondJson(DetailsViewBody.of(call.blocking { management.libraryDetails(sourceId, mangaId, forceRefresh, part) }))
+        call.respondJson(
+            DetailsViewBody.of(
+                call.blocking {
+                    management.libraryDetails(sourceId, mangaId, forceRefresh, part)
+                },
+                call.session().user.role,
+            ),
+        )
     }
     get("/api/settings/catalog-cache") {
         call.respondJson(CatalogCacheSettingsBody.of(call.blocking { sources.catalogCacheSettings() }))
@@ -532,17 +542,24 @@ private data class DetailsViewBody(
     val addedAt: Long?,
     val chaptersObtainedAt: Long?,
     val chaptersNeedRefresh: Boolean,
+    val alternativeTitles: List<String>,
+    /** Absent for readers and outside the library. */
+    val metadata: WorkMetadataView? = null,
 ) {
     companion object {
-        fun of(value: DetailsView) =
-            DetailsViewBody(
-                MangaViewBody.of(value.manga),
-                value.chapters.map(ChapterViewBody::of),
-                value.obtainedAt,
-                value.addedAt,
-                value.chaptersObtainedAt,
-                value.chaptersNeedRefresh,
-            )
+        fun of(
+            value: DetailsView,
+            role: UserRole,
+        ) = DetailsViewBody(
+            MangaViewBody.of(value.manga),
+            value.chapters.map(ChapterViewBody::of),
+            value.obtainedAt,
+            value.addedAt,
+            value.chaptersObtainedAt,
+            value.chaptersNeedRefresh,
+            value.alternativeTitles,
+            WorkMetadataView.of(value.editing, role),
+        )
     }
 }
 

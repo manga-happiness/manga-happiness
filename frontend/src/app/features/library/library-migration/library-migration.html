@@ -24,7 +24,12 @@
     } @else if (targetIds().length === 0) {
       <p class="notice">{{ 'migration.noTargets' | translate }}</p>
     } @else {
-      <app-search-page [pickerSources]="targetIds()" [pickerQuery]="data().manga.title" (picked)="choose($event)" />
+      <app-search-page
+        [pickerSources]="targetIds()"
+        [pickerQuery]="data().manga.title"
+        [pickerTerms]="otherNames()"
+        (picked)="choose($event)"
+      />
     }
   </div>
   @if (selected(); as manga) {
@@ -53,6 +58,10 @@
             </dl>
           </div>
           <ng-container
+            [ngTemplateOutlet]="synopsis"
+            [ngTemplateOutletContext]="{ $implicit: current().manga.description, loading: false }"
+          />
+          <ng-container
             [ngTemplateOutlet]="workLinks"
             [ngTemplateOutletContext]="{ $implicit: currentRoute(), params: originParams(), url: current().manga.url }"
           />
@@ -62,12 +71,12 @@
           <h4 id="migration-to-heading" class="migration-side-label">{{ 'migration.to' | translate }}</h4>
           <div class="flex items-start gap-3">
             <div class="migration-cover" aria-hidden="true">
-              <app-manga-cover [url]="manga.coverUrl" [title]="manga.title" />
+              <app-manga-cover [url]="target()?.coverUrl ?? null" [title]="target()?.title ?? manga.title" />
             </div>
             <dl class="grid min-w-0 flex-1 gap-2">
               <div>
                 <dt class="text-xs text-muted">{{ 'migration.work' | translate }}</dt>
-                <dd class="font-semibold break-words">{{ manga.title }}</dd>
+                <dd class="font-semibold break-words">{{ target()?.title }}</dd>
               </div>
               <div>
                 <dt class="text-xs text-muted">{{ 'migration.source' | translate }}</dt>
@@ -91,23 +100,38 @@
             </dl>
           </div>
           <ng-container
+            [ngTemplateOutlet]="synopsis"
+            [ngTemplateOutletContext]="{ $implicit: target()?.description, loading: chapters() === null && !chaptersError() }"
+          />
+          <ng-container
             [ngTemplateOutlet]="workLinks"
             [ngTemplateOutletContext]="{ $implicit: targetRoute(), params: {}, url: targetUrl() }"
           />
         </section>
       </div>
-      <div>
-        <label class="flex items-center gap-2">
-          <input type="checkbox" [checked]="useSourceTitle()" [disabled]="confirming()" (change)="setUseSourceTitle($event)" />
-          <span>{{ 'migration.useSourceTitle' | translate }}</span>
-        </label>
-        <p class="mt-1 text-sm text-muted">
-          {{
-            (useSourceTitle() ? 'migration.useSourceTitleOn' : 'migration.useSourceTitleOff')
-              | translate: { title: useSourceTitle() ? manga.title : current().manga.title }
-          }}
-        </p>
-      </div>
+      @for (option of choices(); track option.id) {
+        <div>
+          <label class="flex items-center gap-2">
+            <input
+              type="checkbox"
+              [checked]="option.checked"
+              [disabled]="confirming() || option.disabled === true"
+              [attr.aria-describedby]="'migration-' + option.id + '-help'"
+              (change)="setChoice(option.id, $event)"
+            />
+            <span>{{ option.label | translate }}</span>
+          </label>
+          <div [id]="'migration-' + option.id + '-help'" class="mt-1 text-sm text-muted">
+            <p>{{ option.help | translate: option.params }}</p>
+            @if (option.reason; as reason) {
+              <p>{{ reason | translate }}</p>
+            }
+            @if (option.warning; as warning) {
+              <p class="inline-warning mt-1" role="status">{{ warning | translate }}</p>
+            }
+          </div>
+        </div>
+      }
       <div>
         <label class="flex items-center gap-2">
           <input type="checkbox" [checked]="keepDownloads()" [disabled]="confirming()" (change)="setKeepDownloads($event)" />
@@ -135,6 +159,16 @@
     </section>
   }
 </p-dialog>
+<ng-template #synopsis let-text let-loading="loading">
+  <div class="mt-3">
+    <h5 class="text-xs text-muted">{{ 'migration.description' | translate }}</h5>
+    @if (text) {
+      <p class="migration-synopsis text-sm">{{ text }}</p>
+    } @else if (!loading) {
+      <p class="text-sm text-muted">{{ 'search.noDescription' | translate }}</p>
+    }
+  </div>
+</ng-template>
 <!-- Both links open another tab, so looking at a work never abandons the migration. -->
 <ng-template #workLinks let-route let-params="params" let-url="url">
   <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">

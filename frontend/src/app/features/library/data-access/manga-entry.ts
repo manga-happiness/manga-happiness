@@ -106,11 +106,7 @@ export class MangaEntry {
         return;
       }
 
-      this.dataState.update((details) => (details ? { ...details, manga: { ...details.manga, coverUrl } } : details));
-      this.coverUpdatedState.set(true);
-      // The library list and the downloads of this work receive the new address too.
-      void this.library.reload().catch(() => undefined);
-      void this.runtime.refresh();
+      this.showCover(coverUrl, false);
     } catch (error) {
       if (current()) {
         this.coverErrorState.set(errorMessage(error));
@@ -120,6 +116,28 @@ export class MangaEntry {
         this.coverRefreshingState.set(false);
       }
     }
+  }
+
+  /** The cover a person just uploaded replaces the shown one; a refresh still running no longer may. */
+  coverChosen(coverUrl: string) {
+    this.resetCover();
+    this.showCover(coverUrl, true);
+  }
+
+  private showCover(coverUrl: string, coverChosen: boolean) {
+    this.dataState.update((details) =>
+      details
+        ? {
+            ...details,
+            manga: { ...details.manga, coverUrl },
+            ...(details.metadata ? { metadata: { ...details.metadata, coverStored: true, coverChosen } } : {}),
+          }
+        : details,
+    );
+    this.coverUpdatedState.set(true);
+    // The library list and the downloads of this work receive the new address too.
+    void this.library.reload().catch(() => undefined);
+    void this.runtime.refresh();
   }
 
   async load() {

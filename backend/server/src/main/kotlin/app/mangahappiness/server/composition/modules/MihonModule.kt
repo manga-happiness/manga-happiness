@@ -53,6 +53,7 @@ class MihonModule(
                 reading.history,
                 maxFileBytes = settings.long("manga.mihon.max-bytes", 256L * 1024 * 1024),
                 coverUrl = { library.management.libraryCoverUrl(it) },
+                metadata = library.metadata,
                 failed = { sessionId, failure ->
                     LoggerFactory
                         .getLogger(

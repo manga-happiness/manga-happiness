@@ -216,6 +216,8 @@ export const createSource = defineSource(manifest, (context) => ({
             ...input.manga,
             title: control.title ?? (context.preferences.alternativeTitlePref ? 'Alternate' : manga.title),
             ...(control.publicationStatus ? { status: control.publicationStatus } : {}),
+            ...(control.alternateTitles ? { alternateTitles: control.alternateTitles } : {}),
+            ...(control.description ? { description: control.description } : {}),
           }
         : input.manga,
       ...(input.fetchChapters

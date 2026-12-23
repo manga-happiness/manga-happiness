@@ -2,29 +2,13 @@ package app.mangahappiness.application.services
 
 import app.mangahappiness.application.models.LibraryCandidate
 import app.mangahappiness.application.models.LibraryPage
-import java.text.Normalizer
-import java.util.Locale
+import app.mangahappiness.domain.services.WorkTitleBusinessService
 
-private val marks = Regex("\\p{M}+")
+internal fun foldedLibraryTitle(value: String): String = WorkTitleBusinessService.folded(value)
 
-/** Typographic apostrophes, quotes and dashes, which NFKD keeps apart from their ASCII forms. */
-private val apostrophes = Regex("[\u2018\u2019\u201A\u201B\u2032\u2035\u02B9\u02BB\u02BC\u02BD\u02BE\u02BF\u02C8\u0060\u00B4]")
-private val quotes = Regex("[\u201C\u201D\u201E\u201F\u2033\u2036\u00AB\u00BB]")
-private val dashes = Regex("[\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uFE58\uFE63]")
-
-/**
- * A title as library searches compare and order it: without case or accents, and with
- * typographic apostrophes, quotes and dashes as their ASCII forms, so `Academy’s` and
- * `Academy's` match each other.
- */
-internal fun foldedLibraryTitle(value: String): String =
-    Normalizer
-        .normalize(value, Normalizer.Form.NFKD)
-        .replace(marks, "")
-        .replace(apostrophes, "'")
-        .replace(quotes, "\"")
-        .replace(dashes, "-")
-        .lowercase(Locale.ROOT)
+/** Whether a library search for the already folded [needle] finds this work, by its name or by any alternative one. */
+internal fun LibraryCandidate.named(needle: String): Boolean =
+    WorkTitleBusinessService.matches(foldedLibraryTitle(title), alternativeTitles, needle)
 
 internal fun selectLibraryPage(
     works: List<LibraryCandidate>,
@@ -44,7 +28,7 @@ internal fun selectLibraryPage(
             .filter { !hideNsfw || !it.nsfw }
             .filter(matchesCategories)
             .map { it to foldedLibraryTitle(it.title) }
-            .filter { (_, folded) -> folded.contains(needle) }
+            .filter { (work, folded) -> WorkTitleBusinessService.matches(folded, work.alternativeTitles, needle) }
             .toList()
     val statusIds = matchingStatuses(matchingTitles.map { it.first.libraryId })
     val matches = matchingTitles.filter { it.first.libraryId in statusIds }

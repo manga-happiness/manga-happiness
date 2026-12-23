@@ -11,6 +11,7 @@ import app.mangahappiness.application.models.LocalWorkCandidate
 import app.mangahappiness.application.models.MihonBackup
 import app.mangahappiness.application.models.MihonCatalogWork
 import app.mangahappiness.application.models.MihonImportView
+import app.mangahappiness.application.models.MihonWork
 import app.mangahappiness.application.models.TrackerCredentials
 import app.mangahappiness.application.models.TrackerWork
 import app.mangahappiness.application.models.UpstreamChapterInput
@@ -22,9 +23,11 @@ import app.mangahappiness.application.stores.TrackerLinkStore
 import app.mangahappiness.domain.models.catalog.Manga
 import app.mangahappiness.domain.models.library.Category
 import app.mangahappiness.domain.models.library.LibraryEntry
+import app.mangahappiness.domain.models.library.WorkMetadataEdit
 import app.mangahappiness.domain.models.mihon.MihonChapterHint
 import app.mangahappiness.domain.models.mihon.MihonCredential
 import app.mangahappiness.domain.models.mihon.MihonCredentialState
+import app.mangahappiness.domain.models.mihon.MihonCustomization
 import app.mangahappiness.domain.models.mihon.MihonImportKind
 import app.mangahappiness.domain.models.mihon.MihonImportSession
 import app.mangahappiness.domain.models.mihon.MihonImportState
@@ -45,6 +48,7 @@ import app.mangahappiness.domain.models.tracker.TrackerWorkKey
 import app.mangahappiness.domain.services.MihonImportBusinessService
 import app.mangahappiness.domain.services.ReadingProgressBusinessService
 import app.mangahappiness.domain.services.WorkNsfwBusinessService
+import app.mangahappiness.domain.services.WorkTitleBusinessService
 import java.io.InputStream
 import java.text.Normalizer
 import java.util.UUID
@@ -85,6 +89,8 @@ class MihonImportService(
         Executors.newSingleThreadExecutor { Thread(it, "manga-mihon-import").apply { isDaemon = true } },
     private val failed: (sessionId: String, failure: Exception) -> Unit = { _, _ -> },
     private val coverUrl: (LibraryEntry) -> String? = { null },
+    /** Applies the customized data of the works a server import admits. */
+    private val metadata: WorkMetadataService? = null,
 ) : AutoCloseable {
     private val locks = ConcurrentHashMap<String, Any>()
     private val analyses = ConcurrentHashMap<String, FutureTask<Unit>>()
@@ -190,6 +196,7 @@ class MihonImportService(
                             } else {
                                 emptyList()
                             },
+                        customization = if (kind == MihonImportKind.SERVER) customization(work) else null,
                     )
                 }
             val credentials =
@@ -237,14 +244,15 @@ class MihonImportService(
         query: String,
         sourceId: String? = null,
     ): List<MihonCatalogWork> {
-        val text = titleKey(query)
+        val text = foldedLibraryTitle(query.trim())
         if (text.isEmpty()) return emptyList()
         return sources
             .library()
             .asSequence()
             .filter { sourceId == null || it.binding?.sourceId == sourceId }
-            .filter {
-                titleKey(it.snapshot.details.manga.title).contains(text, ignoreCase = true)
+            .filter { entry ->
+                foldedLibraryTitle(entry.snapshot.details.manga.title).contains(text) ||
+                    entry.metadata.alternativeTitles.any { foldedLibraryTitle(it).contains(text) }
             }.take(MAX_RESULTS)
             .map {
                 MihonCatalogWork(
@@ -696,12 +704,18 @@ class MihonImportService(
         val boundLibrary = sources.library().filter { it.binding != null }
         val librarySourceIds = boundLibrary.mapTo(mutableSetOf()) { it.canonicalSourceId }
         val libraryTitles = boundLibrary.groupBy { it.canonicalSourceId to titleKey(it.snapshot.details.manga.title) }
+        val alternativeTitles =
+            boundLibrary
+                .flatMap { entry -> entry.metadata.alternativeTitles.map { (entry.canonicalSourceId to titleKey(it)) to entry } }
+                .groupBy({ it.first }, { it.second })
+                .mapValues { (_, works) -> works.distinctBy { it.libraryId } }
         val failedSearches = mutableSetOf<String>()
         val personalReview = session.kind == MihonImportKind.PERSONAL
         for ((key, works) in unresolved) {
             checkAnalysisActive(session.id)
             val (sourceId, title) = key
-            val existing = libraryTitles[key].orEmpty()
+            // A shown name comes before an alternative one, which counts only when a single work has it.
+            val existing = libraryTitles[key] ?: alternativeTitles[key]?.takeIf { it.size == 1 }.orEmpty()
             val destination =
                 when {
                     existing.isNotEmpty() -> {
@@ -801,6 +815,12 @@ class MihonImportService(
                             }
                         }.distinct(),
                 links = ordered.flatMap { it.links }.distinctBy { it.provider },
+                customization =
+                    MihonCustomization(
+                        ordered.firstNotNullOfOrNull { it.customization?.title },
+                        ordered.firstNotNullOfOrNull { it.customization?.description },
+                        WorkTitleBusinessService.informed(ordered.flatMap { it.customization?.alternativeTitles.orEmpty() }),
+                    ).takeUnless { it.empty },
             )
         store.mergeWorks(sessionId, merged, ordered.drop(1).map { it.key })
     }
@@ -898,7 +918,13 @@ class MihonImportService(
         locked(session.id) {
             val current = reload(session)
             store.deleteCredentials(current.id)
-            save(current.copy(state = MihonImportState.REPORTED))
+            // The works already in the library keep their names: what the file had for them is reported.
+            val kept =
+                store.works(session.id).count {
+                    it.customization != null && it.state == MihonWorkState.APPLIED && it.result?.admitted != true
+                }
+            val ignored = if (kept == 0) current.ignored else current.ignored + (MihonBackup.WORK_NAMES to kept)
+            save(current.copy(state = MihonImportState.REPORTED, ignored = ignored))
         }
     }
 
@@ -911,12 +937,37 @@ class MihonImportService(
         val reference = target.reference ?: throw SourceFailure("MANGA_NOT_FOUND")
         sources.details(SourceReference(target.sourceId, target.mangaId, reference))
         val entry = sources.addToLibrary(target.sourceId, target.mangaId)
+        work.customization?.let { customize(entry, it) }
         return work.copy(
             state = MihonWorkState.APPLIED,
             target = target.copy(libraryId = entry.libraryId),
             result = MihonWorkResult(admitted = true),
         )
     }
+
+    /** Gives a work just admitted the names and the description of the file, as a curator would. */
+    private fun customize(
+        entry: LibraryEntry,
+        value: MihonCustomization,
+    ) {
+        metadata?.edit(
+            entry.libraryId,
+            entry.metadata.revision,
+            WorkMetadataEdit(
+                value.title?.takeIf { it != entry.metadata.sourceTitle },
+                value.description?.takeIf { it != entry.metadata.sourceDescription.orEmpty() },
+                entry.metadata.alternativeTitles + value.alternativeTitles,
+            ),
+        )
+    }
+
+    /** The customized data of [work] within the limits of the library, or null without any. */
+    private fun customization(work: MihonWork): MihonCustomization? =
+        MihonCustomization(
+            work.customTitle?.trim()?.takeIf { it.length <= WorkTitleBusinessService.MAX_TITLE },
+            work.customDescription?.take(WorkTitleBusinessService.MAX_DESCRIPTION),
+            WorkTitleBusinessService.informed(work.alternativeTitles),
+        ).takeUnless { it.empty }
 
     /** Adds the work to the caller's collection and merges its categories, progress and links. */
     private fun applyPersonal(
@@ -1107,7 +1158,9 @@ class MihonImportService(
             backup.ignored +
                 (PERSONAL_DATA to backup.works.count { it.chapters.isNotEmpty() || it.tracking.isNotEmpty() || it.categories.isNotEmpty() })
         } else {
-            backup.ignored
+            // A personal import never changes the server's work.
+            val named = backup.works.count { it.favorite && customization(it) != null }
+            if (named == 0) backup.ignored else backup.ignored + (MihonBackup.WORK_NAMES to named)
         }
 
     private fun number(value: Float): String? =

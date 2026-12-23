@@ -32,6 +32,7 @@ curl -H "X-API-Key: $KEY" -o page "$BASE/chapters/<chapterId>/pages/<pageId>"
 ## What is listed
 
 - Every work of the key owner's library, ordered by title, including works without downloads (with an empty chapter list).
+- A search (`q`) matches the title the library shows or any alternative title of the work. The details of a work list the alternative titles in `alternativeTitles`; servers from before the field leave it out.
 - Only chapters with a downloaded folder or CBZ that still matches its manifest.
 - Administrators may set, in **Server settings > Image delivery conversion**, that images served to the API are converted to another format.
 

@@ -13,6 +13,9 @@ enum class BackupGroup(
     SETTINGS("settings"),
     SOURCES("sources"),
     SERVER_LIBRARY("server-library"),
+
+    /** The stored covers, the only group with files: it is chosen on purpose, never by default. */
+    COVERS("covers", setOf("server-library")),
     SERVER_DEFAULT_CATEGORIES("server-default-categories", setOf("server-library")),
     PERSONAL_LIBRARIES("personal-libraries", setOf("server-library", "users")),
     PERSONAL_DEFAULT_CATEGORIES("personal-default-categories", setOf("personal-libraries", "users")),
@@ -29,6 +32,9 @@ enum class BackupGroup(
     fun prerequisites(): Set<BackupGroup> = requires.mapTo(mutableSetOf()) { id -> fromId(id) ?: error("Unknown group $id") }
 
     companion object {
+        /** Every group with business data: a file with them all replaces the whole state, with or without covers. */
+        val COMPLETE: Set<BackupGroup> = entries.toSet() - COVERS
+
         fun fromId(id: String): BackupGroup? = entries.firstOrNull { it.id == id }
     }
 }

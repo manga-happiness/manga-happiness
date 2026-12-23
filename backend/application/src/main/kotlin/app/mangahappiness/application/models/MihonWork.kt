@@ -19,4 +19,10 @@ data class MihonWork(
     val tracking: List<MihonTracking> = emptyList(),
     val history: List<MihonHistory> = emptyList(),
     val mergedWorks: List<MihonWorkIdentity> = emptyList(),
+    /** The name a person gave the work (Komikku and TachiyomiSY). */
+    val customTitle: String? = null,
+    /** The description a person gave the work (Komikku and TachiyomiSY). */
+    val customDescription: String? = null,
+    /** The other names of the work (Mihon). */
+    val alternativeTitles: List<String> = emptyList(),
 )

@@ -63,3 +63,17 @@
     flex: 1;
   }
 }
+
+.search-terms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  max-height: 8rem;
+  overflow-y: auto;
+}
+
+.search-terms .button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

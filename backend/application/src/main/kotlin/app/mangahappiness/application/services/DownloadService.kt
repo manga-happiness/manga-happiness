@@ -63,7 +63,8 @@ class DownloadService(
                 updatedAt = time,
                 mangaSnapshot = manga,
                 sourceRevision = sourceRevision,
-                chapterNumber = (chapter.canonicalNumber ?: ChapterNumber.recognize(chapter.number, chapter.name, manga.title))?.text,
+                chapterNumber =
+                    (chapter.canonicalNumber ?: ChapterNumber.recognize(chapter.number, chapter.name, manga.recognizedTitle))?.text,
                 origin = origin,
                 discoveryId = discoveryId,
             )

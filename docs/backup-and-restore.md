@@ -6,18 +6,21 @@ Administrators back up and restore the server in **Server settings > Backup and 
 
 A backup is a `.mhbackup` file with the database groups you choose:
 
-| Group                                           | Contents                                                                                                    |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Users                                           | Accounts and their roles. Required by every group kept per account.                                         |
-| Server settings                                 | Every setting of **Server settings**, including the runner.                                                 |
-| Repositories and sources                        | The repositories you added and the installed sources, as references (source, repository, version and hash). |
-| Server library, Default server categories       | The works of the server library, their chapter lists and categories.                                        |
-| Personal libraries, Default personal categories | Each account's library and categories.                                                                      |
-| Reading, Trackers, Webhooks, Reading API keys   | Progress and history, tracker connections, webhooks and API keys of each account.                           |
-| Download records                                | Which downloaded chapter each output in the downloads folder is.                                            |
-| Internal secrets                                | Repository headers, tracker clients and tokens, webhook headers and proxy credentials, decrypted.           |
+| Group                                           | Contents                                                                                                      |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Users                                           | Accounts and their roles. Required by every group kept per account.                                           |
+| Server settings                                 | Every setting of **Server settings**, including the runner.                                                   |
+| Repositories and sources                        | The repositories you added and the installed sources, as references (source, repository, version and hash).   |
+| Server library, Default server categories       | The works of the server library, their names and descriptions, chapter lists and categories.                  |
+| Covers                                          | Every stored cover, uploaded or obtained from the sources. Requires the server library and is off by default. |
+| Personal libraries, Default personal categories | Each account's library and categories.                                                                        |
+| Reading, Trackers, Webhooks, Reading API keys   | Progress and history, tracker connections, webhooks and API keys of each account.                             |
+| Download records                                | Which downloaded chapter each output in the downloads folder is.                                              |
+| Internal secrets                                | Repository headers, tracker clients and tokens, webhook headers and proxy credentials, decrypted.             |
 
-Backups never contain downloaded chapters, covers, installed source packages, runner releases, sessions, cookies or browser profiles. With **Internal secrets** and no password, the secrets are readable by anyone who has the file: protect such backups with a password. A forgotten password cannot be recovered.
+Backups never contain downloaded chapters, chapter thumbnails, installed source packages, runner releases, sessions, cookies or browser profiles. With **Internal secrets** and no password, the secrets are readable by anyone who has the file: protect such backups with a password. A forgotten password cannot be recovered.
+
+Covers are the only files a backup can hold. The backup page shows how much space they take now; every automatic backup kept has its own copy. A backup with covers uses a newer file format, so servers from before this option refuse it, while a backup without covers still opens on them.
 
 ## Manual and automatic backups
 
@@ -50,9 +53,9 @@ The server writes each backup in that folder and renames it when it is complete,
 2. **Analysis**: see what the file contains and what will need configuration afterwards. A backup from an older version is migrated first; one from a newer version is refused.
 3. **Sources**: install the sources the backup references from its repositories, and choose whether to keep the installed sources it does not list.
 4. **Works** and **Downloads**: decide what happens to works and outputs that differ between the backup and the server. Outputs left without a link are deleted.
-5. **Confirmation**: apply. The server stops its queue, writes the restored database, keeps a safety copy of the current one and restarts. With the example Compose file, `restart: unless-stopped` brings it back.
+5. **Confirmation**: apply. The server stops its queue, writes the restored database, keeps a safety copy of the current one with its covers and restarts. With the example Compose file, `restart: unless-stopped` brings it back.
 
-Only the groups in the file are restored. Without **Internal secrets**, you choose to keep or delete the current secrets of the restored rows. A result without an enabled administrator is refused before anything stops, and you may keep your own account when the file does not have it.
+Only the groups in the file are restored. A file with **Covers** replaces the stored covers, and a work it has no cover for gets one from its source later; a file without them keeps the current covers of the works that stay. Without **Internal secrets**, you choose to keep or delete the current secrets of the restored rows. A result without an enabled administrator is refused before anything stops, and you may keep your own account when the file does not have it.
 
 The key that decrypts the secrets is not in the backup: a restore on another server encrypts the secrets again with that server's `MANGA_SECRETS_KEY`.
 

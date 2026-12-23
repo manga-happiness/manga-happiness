@@ -24,7 +24,7 @@ data class BackupSettings(
         const val MAX_RETENTION = 365
         const val DEFAULT_RETENTION = 5
 
-        /** Every group except the readable secrets. */
-        val DEFAULT_GROUPS: Set<BackupGroup> = BackupGroup.entries.toSet() - BackupGroup.SECRETS
+        /** Every group except the readable secrets and the covers, whose files can be large. */
+        val DEFAULT_GROUPS: Set<BackupGroup> = BackupGroup.COMPLETE - BackupGroup.SECRETS
     }
 }

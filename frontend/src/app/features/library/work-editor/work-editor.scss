@@ -1,0 +1,27 @@
+.work-editor-other-names {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.work-editor-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.work-editor-names li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  padding: 0.25rem 0.25rem 0.25rem 0.75rem;
+  border: 1px solid #dfe5d6;
+  border-radius: 1rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}

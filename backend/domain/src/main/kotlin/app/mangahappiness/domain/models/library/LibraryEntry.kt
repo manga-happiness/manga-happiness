@@ -22,17 +22,29 @@ data class LibraryEntry(
     val nsfw: WorkNsfw = WorkNsfw.INHERIT,
     /** What the installed source of the binding declares; null without a binding or an installed source. */
     val sourceNsfw: Boolean? = null,
+    /** The source's own values, what a person chose instead and the alternative names. */
+    val metadata: WorkMetadata = WorkMetadata.of(snapshot.details.manga),
 ) {
     val canonicalSourceId: String get() = binding?.sourceId ?: "unknown"
 
     /**
-     * The snapshot as the source lists it right now: only chapters available at the source. Source
-     * operations (refreshes and download selections) start from it, never from unavailable chapters.
+     * The snapshot as the source gives it right now: its own title and description, and only the
+     * chapters available at the source. Source refreshes start from it, so what they store again
+     * never takes a value a person chose for the source's.
      */
     val sourceSnapshot: CatalogSnapshot
         get() =
             snapshot.copy(
-                details = snapshot.details.copy(chapters = chapters.filter { it.availableAtSource && !it.superseded }.map { it.chapter }),
+                details =
+                    snapshot.details.copy(
+                        manga =
+                            snapshot.details.manga.copy(
+                                title = metadata.sourceTitle,
+                                description = metadata.sourceDescription,
+                                sourceTitle = null,
+                            ),
+                        chapters = chapters.filter { it.availableAtSource && !it.superseded }.map { it.chapter },
+                    ),
             )
 
     /** The durable state of a listed chapter, or null when the work never listed it. */

@@ -103,7 +103,32 @@ export interface ReplacedChapter {
   availableAtSource?: boolean;
 }
 
+/** What curators receive of a library work besides what it shows; readers never do. */
+export interface WorkMetadata {
+  /** Advances with every edit, migration and change of the alternative names; an edit sends it back. */
+  revision: number;
+  sourceTitle: string;
+  sourceDescription: string | null;
+  /** A person chose the name, by editing it or keeping it in a migration. */
+  titleChosen: boolean;
+  descriptionChosen: boolean;
+  coverStored: boolean;
+  /** A person uploaded the cover or kept it in a migration. */
+  coverChosen: boolean;
+}
+
+/** A null name or description follows the source; the alternative names are the whole list the person left. */
+export interface WorkMetadataEdit {
+  revision: number;
+  title: string | null;
+  description: string | null;
+  alternativeTitles: string[];
+}
+
 export interface Details {
+  /** The other names of the work, in the order the server shows them. */
+  alternativeTitles?: string[];
+  metadata?: WorkMetadata | null;
   obtainedAt?: number;
   addedAt?: number;
   chaptersObtainedAt?: number | null;

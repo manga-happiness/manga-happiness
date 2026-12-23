@@ -17,6 +17,7 @@ import app.mangahappiness.domain.models.imports.LocalChapterDraft
 import app.mangahappiness.domain.models.imports.SuggestionLayer
 import app.mangahappiness.domain.models.library.LibraryChapter
 import app.mangahappiness.domain.models.library.LibraryEntry
+import app.mangahappiness.domain.models.library.WorkMetadata
 import app.mangahappiness.domain.models.source.SourceReference
 import app.mangahappiness.domain.services.ChapterImportBusinessService
 import app.mangahappiness.domain.services.ChapterImportBusinessService.Blocker
@@ -120,6 +121,37 @@ class ChapterImportRulesTest {
         val picked = ChapterImportBusinessService.chooseChapter(assigned, work, "c46")
         assertEquals("c46", ChapterImportBusinessService.assignWork(picked, work).assignment?.chapterId)
         assertNull(ChapterImportBusinessService.assignWork(item("b", "Cap. 99.cbz"), work).assignment?.chapterId)
+    }
+
+    @Test
+    fun `a work is suggested by an alternative name only when no other shares it`() {
+        fun named(
+            title: String,
+            vararg others: String,
+        ) = entry(title, emptyList()).copy(metadata = WorkMetadata(title, null, alternativeTitles = others.toList()))
+
+        fun suggestion(
+            series: String,
+            vararg works: LibraryEntry,
+        ) = ChapterImportBusinessService
+            .suggestWork(item("a", "a.cbz", detection = ImportDetection(chapterName = "a", comicSeries = series)), works.toList())
+            ?.first
+        val solo = named("Solo Leveling", "Na Honjaman", "Shared")
+        val other = named("Other", "Shared")
+        assertEquals(solo.libraryId, suggestion("na honjaman", solo, other))
+        assertNull(suggestion("Shared", solo, other))
+        // A work with that name comes before the ones that only have it as an alternative.
+        val shown = named("Shared")
+        assertEquals(shown.libraryId, suggestion("shared", solo, other, shown))
+    }
+
+    @Test
+    fun `the number of an item is read without any name of its work`() {
+        val renamed =
+            entry("Nível máximo", listOf(LibraryChapter(chapter("c12", "12"), 1, 1)))
+                .copy(metadata = WorkMetadata("Level 99", null, titleChosen = true, alternativeTitles = listOf("Level 99")))
+        assertEquals("c12", ChapterImportBusinessService.assignWork(item("a", "Level 99 12.cbz"), renamed).assignment?.chapterId)
+        assertEquals("c12", ChapterImportBusinessService.assignWork(item("b", "Nível Máximo 12.cbz"), renamed).assignment?.chapterId)
     }
 
     @Test

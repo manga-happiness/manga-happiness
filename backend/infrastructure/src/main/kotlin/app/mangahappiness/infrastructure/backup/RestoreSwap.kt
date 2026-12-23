@@ -15,14 +15,16 @@ import java.nio.file.StandardCopyOption
  * Swaps the business database at startup, before Flyway opens it, when an applied restore (or an
  * undo) left a complete marker in the restore folder. Every step can run again after an
  * interruption: the incoming copy replaces the database (with its `-wal`, `-shm` and journal files
- * removed), the outputs the restore excluded are deleted from the download library only, the report
- * is written and the marker goes last. Without a marker nothing changes. The swapped database keeps
+ * removed), the incoming covers replace the covers folder when the marker says so, the outputs the
+ * restore excluded are deleted from the download library only, the report is written and the marker
+ * goes last. Without a marker nothing changes. The swapped database keeps
  * the sessions the restore left (those of accounts it removed, disabled or gave another password are
  * gone), and the key check is sealed again with the local key when the database opens.
  */
 object RestoreSwap {
     const val MARKER = "apply.json"
     const val INCOMING = "incoming.sqlite"
+    const val INCOMING_COVERS = "incoming-covers"
     const val REPORT = "report.json"
     private val logger = LoggerFactory.getLogger(RestoreSwap::class.java)
     private val json = Json { ignoreUnknownKeys = true }
@@ -35,6 +37,8 @@ object RestoreSwap {
         val deletions: List<String>,
         val report: String,
         val complete: Boolean,
+        /** The covers folder is swapped too; markers from before covers were in backups have no such field. */
+        val covers: Boolean = false,
     )
 
     /** The marker text for [kind]; it is complete by construction and written last. */
@@ -42,17 +46,22 @@ object RestoreSwap {
         kind: Kind,
         deletions: List<String>,
         report: RestoreReport,
+        covers: Boolean = false,
     ): String =
-        json.encodeToString(Marker.serializer(), Marker(kind.name, deletions, RestoreSessionFile.encodeReport(report), complete = true))
+        json.encodeToString(
+            Marker.serializer(),
+            Marker(kind.name, deletions, RestoreSessionFile.encodeReport(report), complete = true, covers),
+        )
 
     /**
-     * Applies a pending swap of [database] from [restoreDirectory]; [library] bounds the outputs it
-     * may delete. [step] runs before each step (tests interrupt there). Returns true when a swap ran.
+     * Applies a pending swap of [database] and [covers] from [restoreDirectory]; [library] bounds the
+     * outputs it may delete. [step] runs before each step (tests interrupt there). Returns true when a swap ran.
      */
     fun applyPending(
         restoreDirectory: Path,
         database: Path,
         library: Path,
+        covers: Path = database.resolveSibling("library-covers"),
         step: (String) -> Unit = {},
     ): Boolean {
         val markerFile = restoreDirectory.resolve(MARKER)
@@ -62,6 +71,7 @@ object RestoreSwap {
             logger.warn("Ignoring an incomplete restore marker; nothing was swapped")
             Files.deleteIfExists(markerFile)
             Files.deleteIfExists(restoreDirectory.resolve(INCOMING))
+            FileBackupArchives.deleteTree(restoreDirectory.resolve(INCOMING_COVERS))
             return false
         }
         val incoming = restoreDirectory.resolve(INCOMING)
@@ -70,6 +80,15 @@ object RestoreSwap {
             listOf("", "-wal", "-shm", "-journal").forEach { Files.deleteIfExists(database.resolveSibling("${database.fileName}$it")) }
             Files.createDirectories(database.parent)
             Files.move(incoming, database, StandardCopyOption.ATOMIC_MOVE)
+        }
+        step("covers")
+        val incomingCovers = restoreDirectory.resolve(INCOMING_COVERS)
+        // The incoming folder is still there while its swap did not finish, so it can run again.
+        if (marker.covers && Files.isDirectory(incomingCovers, NOFOLLOW_LINKS)) {
+            FileBackupArchives.deleteTree(covers)
+            step("covers-move")
+            Files.createDirectories(covers.toAbsolutePath().parent)
+            Files.move(incomingCovers, covers, StandardCopyOption.ATOMIC_MOVE)
         }
         step("deletions")
         val root = library.toAbsolutePath().normalize()
@@ -98,6 +117,7 @@ object RestoreSwap {
             listOf(FileRestoreWorkspace.UPLOAD, FileRestoreWorkspace.PREPARED, "secrets.sealed", "sources.json").forEach {
                 Files.deleteIfExists(restoreDirectory.resolve(it))
             }
+            FileBackupArchives.deleteTree(restoreDirectory.resolve(FileRestoreWorkspace.PREPARED_COVERS))
         }
         step("marker")
         Files.deleteIfExists(markerFile)

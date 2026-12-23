@@ -63,6 +63,8 @@ export class SearchPage implements OnInit {
   readonly pickerSources = input<readonly string[]>();
   /** Text a picker searches for as soon as it opens. */
   readonly pickerQuery = input('');
+  /** Other texts a picker offers; one is searched only when the person chooses it. */
+  readonly pickerTerms = input<readonly string[]>([]);
   /** The work chosen in a picker. */
   readonly picked = output<Manga>();
   protected readonly catalog = inject(CatalogSearch);
@@ -125,6 +127,11 @@ export class SearchPage implements OnInit {
     }
 
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => this.enter(params));
+  }
+
+  protected searchTerm(term: string) {
+    this.catalog.setQuery(term);
+    void this.catalog.search(1);
   }
 
   private enter(params: ParamMap) {
