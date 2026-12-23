@@ -150,8 +150,8 @@ class WorkMetadataApiTest {
             val works = call(app, "/api/imports/chapters/works", headers = curator).tree().path(0)
             assertEquals(setOf("Ore dake", "Eu Subo de Nível"), works.path("alternativeTitles").map { it.asString() }.toSet())
 
-            // One folder with the new name, and the series of its archives with it.
-            val folder = "Solo Leveling [$id]"
+            // The download folder keeps the name it was created with: only its id matters.
+            val folder = "Ore dake [$id]"
             val deadline = System.nanoTime() + 60_000_000_000
             while (folders() != setOf(folder) && System.nanoTime() < deadline) Thread.sleep(50)
             assertEquals(setOf(folder), folders())

@@ -210,7 +210,7 @@ internal class LibraryPersistenceAdapter(
             }
             linkUnattachedJobs(id, identity.sourceId, identity.mangaId)
             DownloadedChapterRecords.link(id, identity.sourceId, identity.mangaId)
-            if (WorkFolderRecords.adopt(identity, id, snapshot.details.manga.title)) folderEvents.changed()
+            if (WorkFolderRecords.join(identity, id)) folderEvents.waiting()
             ReaderWorkPreferenceKeys.toEntry(identity.sourceId, identity.mangaId, id)
             TrackerLinkKeys.toEntry(identity.sourceId, identity.mangaId, id)
             val optedIn =
@@ -374,16 +374,14 @@ internal class LibraryPersistenceAdapter(
                 }
             if (changed != 1) throw SourceFailure("STALE_LIBRARY_BINDING")
             updateErrors.delete(libraryId)
-            // The work keeps its folder, which follows the name the person chose for the work, and the
-            // chapters downloaded from the new source before it was in the library join it.
+            // The work keeps its folder, and the chapters downloaded from the new source outside the
+            // library join it.
             val title = keptTitle ?: snapshot.details.manga.title
             val titles = WorkTitleBusinessService.fromSource(WorkTitleRecords.load(libraryId), snapshot.details.manga)
             WorkTitleRecords.save(libraryId, WorkTitleBusinessService.renamed(titles, current[ServerLibraryEntriesTable.title], title))
             ServerLibraryCoversTable.update({ ServerLibraryCoversTable.libraryId eq libraryId }) { it[chosen] = keepCover }
-            WorkFolderRecords.retitle(libraryId, title)
             DownloadedChapterRecords.link(libraryId, identity.sourceId, identity.mangaId)
-            WorkFolderRecords.adopt(identity, libraryId, title)
-            folderEvents.changed()
+            if (WorkFolderRecords.join(identity, libraryId)) folderEvents.waiting()
             chapters?.baseline(libraryId, snapshot.details, snapshot.chaptersObtainedAt ?: snapshot.obtainedAt)?.let { baseline ->
                 planCheck(libraryId, baseline)
             }
@@ -414,10 +412,6 @@ internal class LibraryPersistenceAdapter(
                 it[title] = after
             }
             advanceMetadata(libraryId)
-            if (after != before) {
-                WorkFolderRecords.retitle(libraryId, after)
-                folderEvents.changed()
-            }
             domain(checkNotNull(byLibraryId(libraryId)))
         }
 

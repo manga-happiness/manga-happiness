@@ -123,10 +123,10 @@ internal class DownloadUnificationTest {
         val removals = OutputRemovalService(fixture.bean(), store, LocalChapterOutputStore(root), guard)
 
         // The folders and the choice run in their own loops, in any order.
-        assertTrue(folders.tick() || true)
+        folders.unite()
         assertEquals(4, reconciliation.run())
         removals.run()
-        repeat(50) { folders.tick() }
+        folders.unite()
 
         val kept = store.all().associateBy { it.id }
         // b1 is damaged, so the older a1 stays; of the two damaged copies of 12, the most recent.

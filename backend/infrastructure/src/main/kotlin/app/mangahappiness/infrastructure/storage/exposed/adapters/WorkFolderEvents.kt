@@ -1,16 +1,18 @@
 package app.mangahappiness.infrastructure.storage.exposed.adapters
 
 import app.mangahappiness.infrastructure.storage.exposed.BusinessDatabase
-import java.util.concurrent.atomic.AtomicLong
 
-/** Revision of the work folders, advanced after a commit that asks for a rename or leaves chapters outside their folder. */
+/** Tells the work folders, after a commit, that it left downloaded chapters waiting for their folder. */
 internal class WorkFolderEvents(
     private val db: BusinessDatabase,
 ) {
-    private val sequence = AtomicLong()
+    @Volatile
+    private var listener: () -> Unit = {}
 
-    fun revision(): Long = sequence.get()
+    fun listen(listener: () -> Unit) {
+        this.listener = listener
+    }
 
-    /** Advances the revision once the caller's transaction commits. */
-    fun changed() = db.afterCommit(this) { sequence.incrementAndGet() }
+    /** Calls the listener once the caller's transaction commits. */
+    fun waiting() = db.afterCommit(this) { listener() }
 }

@@ -2,7 +2,6 @@ package app.mangahappiness.infrastructure.storage
 
 import app.mangahappiness.application.FileFailure
 import app.mangahappiness.application.models.ChapterMove
-import app.mangahappiness.application.models.FolderRename
 import app.mangahappiness.application.ports.WorkFolderFiles
 import app.mangahappiness.domain.models.download.DownloadedChapter
 import app.mangahappiness.domain.models.download.OutputPlace
@@ -23,10 +22,9 @@ class LocalWorkFolderFiles(
     private val files = ChapterOutputFiles(path)
     private val library: Path = files.root.resolve(OutputPlace.LIBRARY)
 
-    override fun names(): Set<String> {
-        if (!Files.isDirectory(library, NOFOLLOW_LINKS)) return emptySet()
-        return Files.newDirectoryStream(library).use { entries -> entries.mapTo(mutableSetOf()) { it.fileName.toString() } }
-    }
+    override fun present(): Boolean =
+        Files.isDirectory(library, NOFOLLOW_LINKS) &&
+            Files.newDirectoryStream(library).use { entries -> entries.any { Files.isDirectory(it, NOFOLLOW_LINKS) } }
 
     override fun endingWith(suffix: String): List<String> {
         if (!Files.isDirectory(library, NOFOLLOW_LINKS)) return emptyList()
@@ -35,24 +33,6 @@ class LocalWorkFolderFiles(
                 entries.filter { it.fileName.toString().endsWith(suffix) && Files.isDirectory(it, NOFOLLOW_LINKS) }
             }
         return found.sortedWith(compareByDescending<Path> { !empty(it) }.thenBy { it.fileName.toString() }).map { it.fileName.toString() }
-    }
-
-    override fun rename(
-        from: String,
-        to: String,
-    ): FolderRename {
-        val source = folder(from)
-        val target = folder(to)
-        if (!Files.isDirectory(source, NOFOLLOW_LINKS)) {
-            return if (Files.isDirectory(target, NOFOLLOW_LINKS)) FolderRename.RENAMED else FolderRename.ABSENT
-        }
-        // On a volume that ignores case, a change of case alone finds the folder itself at its new name.
-        if (Files.exists(target, NOFOLLOW_LINKS) && !Files.isSameFile(source, target)) {
-            if (!Files.isDirectory(target, NOFOLLOW_LINKS) || !empty(target)) return FolderRename.BOTH
-            Files.delete(target)
-        }
-        Files.move(source, target, ATOMIC_MOVE)
-        return FolderRename.RENAMED
     }
 
     override fun move(

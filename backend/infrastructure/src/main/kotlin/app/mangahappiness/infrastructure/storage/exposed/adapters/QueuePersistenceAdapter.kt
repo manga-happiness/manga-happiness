@@ -71,6 +71,7 @@ internal class QueuePersistenceAdapter(
     private val domainEvents: DomainEventWriter? = null,
     private val personalDownloadEvents: PersonalDownloadWebhookEvents? = null,
     private val chapterUpdates: ChapterUpdateEvents? = null,
+    private val folderEvents: WorkFolderEvents = WorkFolderEvents(db),
 ) : QueueStore {
     override fun jobs(): List<DownloadJob> = db.read { allJobs() }
 
@@ -198,6 +199,7 @@ internal class QueuePersistenceAdapter(
                 ),
                 now(),
             )
+            if (WorkFolderRecords.waits(saved.id)) folderEvents.waiting()
             events.append("downloaded", saved.id)
             true
         }

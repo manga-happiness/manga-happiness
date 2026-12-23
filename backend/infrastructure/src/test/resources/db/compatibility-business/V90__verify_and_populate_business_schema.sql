@@ -1,7 +1,7 @@
 CREATE TEMP TABLE business_schema_checks (valid INTEGER NOT NULL CHECK (valid = 1));
 
 INSERT INTO business_schema_checks
-SELECT count(*) = 90 AND count(*) FILTER (WHERE name IN (
+SELECT count(*) = 91 AND count(*) FILTER (WHERE name IN (
     'settings', 'source_preferences', 'mangas', 'chapters', 'jobs', 'pages',
     'attempts', 'runtime_sessions', 'interventions', 'queue_events',
     'users', 'user_sessions', 'catalog_cache_settings',
@@ -20,13 +20,13 @@ SELECT count(*) = 90 AND count(*) FILTER (WHERE name IN (
     'user_library_entry_categories', 'user_library_preferences', 'backup_settings',
     'mihon_import_sessions', 'mihon_import_works', 'mihon_import_credentials',
     'runner_settings', 'runner_releases', 'log_settings',
-    'downloaded_chapters', 'output_removals', 'download_candidates', 'work_folders',
+    'downloaded_chapters', 'output_removals', 'download_candidates', 'work_folders', 'work_folder_moves',
     'server_default_categories', 'user_default_categories', 'work_classification_settings', 'reading_history',
     'outbound_proxies', 'outbound_proxy_categories', 'source_proxy_modes', 'proxy_settings',
     'chapter_maintenance_runs', 'chapter_maintenance_run_categories', 'chapter_maintenance_items',
     'real_time_conversion_rules', 'real_time_conversion_rule_consumers', 'real_time_conversion_rule_sources',
     'real_time_conversion_settings', 'opds_settings'
-)) = 90
+)) = 91
 FROM sqlite_schema
 WHERE type = 'table' AND name NOT IN ('sqlite_sequence', 'flyway_schema_history');
 

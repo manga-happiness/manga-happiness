@@ -228,7 +228,7 @@ class LocalChapterOutputReader(
         val cbz = chapter.cbz
         val attributes =
             try {
-                // The folder may be renamed between any two of these looks at it.
+                // The chapter may be moved to the folder of its work between any two of these looks at it.
                 if (linked(library) || linked(output.parent)) return null
                 Files.readAttributes(output, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
             } catch (_: IOException) {

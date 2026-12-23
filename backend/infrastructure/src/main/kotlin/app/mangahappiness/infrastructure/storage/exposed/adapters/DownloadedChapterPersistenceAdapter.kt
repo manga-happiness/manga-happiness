@@ -124,7 +124,10 @@ internal class DownloadedChapterPersistenceAdapter(
     ): DownloadRegistration =
         db.write {
             if (local != null) chapters.addLocal(checkNotNull(chapter.libraryId) { "A local chapter belongs to a work" }, local)
-            DownloadedChapterRecords.register(chapter, now()).also { events.append(DOWNLOADED, chapter.id) }
+            DownloadedChapterRecords.register(chapter, now()).also {
+                events.append(DOWNLOADED, chapter.id)
+                if (WorkFolderRecords.waits(chapter.id)) folderEvents.waiting()
+            }
         }
 
     override fun delete(
@@ -251,12 +254,7 @@ internal class DownloadedChapterPersistenceAdapter(
         }
 
     override fun finish(removal: OutputRemoval) {
-        // A removal whose folder was renamed meanwhile stays, to be tried at the path it has now.
-        db.write {
-            OutputRemovalsTable.deleteWhere {
-                (OutputRemovalsTable.id eq removal.id) and (OutputRemovalsTable.relativePath eq removal.relativePath)
-            }
-        }
+        db.write { OutputRemovalsTable.deleteWhere { OutputRemovalsTable.id eq removal.id } }
     }
 
     override fun hasCandidates(): Boolean = db.read { DownloadCandidatesTable.selectAll().limit(1).any() }
@@ -292,7 +290,7 @@ internal class DownloadedChapterPersistenceAdapter(
             if (current?.id != chosen.id) DownloadedChapterRecords.put(chosen, time, DownloadedChapterRecords.DUPLICATE)
             removed.forEach { DownloadedChapterRecords.enqueueRemoval(it.relativePath, it.id, DownloadedChapterRecords.DUPLICATE, time) }
             // The chosen copy may be in a folder of the previous layout.
-            folderEvents.changed()
+            folderEvents.waiting()
             events.append(DOWNLOADED, chosen.id)
             true
         }

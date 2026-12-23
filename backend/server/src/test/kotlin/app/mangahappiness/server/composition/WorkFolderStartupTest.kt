@@ -3,6 +3,7 @@ package app.mangahappiness.server.composition
 import app.mangahappiness.application.stores.DownloadedChapterStore
 import app.mangahappiness.application.stores.PersonalLibraryStore
 import app.mangahappiness.application.stores.UserStore
+import app.mangahappiness.application.stores.WorkFolderStore
 import app.mangahappiness.domain.models.library.LibraryEntry
 import app.mangahappiness.server.testing.ReadingLibraryFixture
 import app.mangahappiness.server.testing.TestJson
@@ -21,7 +22,7 @@ import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.Path
 
-/** The folders of works while the server runs: unified in the background after an upgrade, and renamed under a reading client. */
+/** The folders of works while the server runs: unified once in the background after an upgrade, under a reading client. */
 @Timeout(120)
 class WorkFolderStartupTest {
     @TempDir
@@ -74,6 +75,7 @@ class WorkFolderStartupTest {
             Thread.sleep(1_500)
             assertEquals(setOf(folder), folders())
             assertEquals(times, files(folder))
+            assertTrue(app.get(WorkFolderStore::class.java).waiting().isEmpty())
             val chapters = app.get(DownloadedChapterStore::class.java).all()
             assertTrue(chapters.all { it.relativePath.startsWith("library/$folder/") })
         }
@@ -85,7 +87,7 @@ class WorkFolderStartupTest {
         }
 
     @Test
-    fun `a client that lists a chapter reads its pages from before, during and after a move and a rename`() {
+    fun `a client that lists a chapter reads its pages from before and after a move`() {
         TestServer.start(directory, downloads, mapOf("manga.scheduler-enabled" to "false")).use { app ->
             val admin = TestSessions.signIn("${app.base}/api", "/setup", TestSessions.ADMIN, TestSessions.PASSWORD)
             val entry = split(app)
@@ -130,7 +132,7 @@ class WorkFolderStartupTest {
             }
 
             val folders = app.components.downloads.folders
-            while (folders.tick()) unchanged()
+            folders.unite()
             unchanged()
             // The disk already has the new place and the database not yet: the request settles it.
             val store = app.get(DownloadedChapterStore::class.java)

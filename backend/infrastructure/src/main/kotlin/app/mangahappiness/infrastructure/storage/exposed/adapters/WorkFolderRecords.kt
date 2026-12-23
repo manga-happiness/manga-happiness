@@ -1,23 +1,26 @@
 package app.mangahappiness.infrastructure.storage.exposed.adapters
 
 import app.mangahappiness.domain.models.catalog.MangaIdentity
+import app.mangahappiness.domain.models.download.DownloadedChapter
 import app.mangahappiness.domain.models.download.WorkFolder
-import app.mangahappiness.domain.models.download.WorkFolderName
 import app.mangahappiness.domain.models.download.WorkFolderOwner
 import app.mangahappiness.domain.services.OutputLayoutBusinessService
+import app.mangahappiness.infrastructure.storage.exposed.tables.DownloadedChaptersTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ServerLibraryEntriesTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.WorkFolderMovesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.WorkFoldersTable
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 
 /**
- * Work folders read and written inside the caller's transaction, so a change of a work's name or
- * membership asks for its folder's rename atomically with itself.
+ * Work folders read and written inside the caller's transaction, so an action that leaves chapters
+ * outside the folder of their work records it atomically with itself.
  */
 internal object WorkFolderRecords {
     fun row(owner: WorkFolderOwner): ResultRow? = WorkFoldersTable.selectAll().where { of(owner) }.singleOrNull()
@@ -36,48 +39,41 @@ internal object WorkFolderRecords {
     }
 
     /**
-     * Asks for the folder of the library work [libraryId] to follow its new name [title], as a person
-     * chose it. A work without a folder yet gets one named from its current name when it needs it.
+     * The library work [libraryId] took the downloads of the source work [work]: the folder those used
+     * outside the library is forgotten, and the chapters outside the folder of the library work wait to
+     * be put in it. Answers whether any does.
      */
-    fun retitle(
-        libraryId: String,
-        title: String,
-    ) {
-        val owner = WorkFolderOwner.Library(libraryId)
-        val current = row(owner) ?: return
-        val target = OutputLayoutBusinessService.folder(title, owner).takeIf { it != current(current) }
-        WorkFoldersTable.update({ WorkFoldersTable.id eq current[WorkFoldersTable.id] }) {
-            it[targetName] = target?.name
-            it[targetSeries] = target?.series
-        }
-    }
-
-    /**
-     * Gives the library work [libraryId], called [title], the folder its source work [work] used
-     * outside the library. When the library work already has a folder, the other one is forgotten and
-     * its chapters move to it. False when the source work had no folder.
-     */
-    fun adopt(
+    fun join(
         work: MangaIdentity,
         libraryId: String,
-        title: String,
     ): Boolean {
-        val provisional = row(WorkFolderOwner.Source(work)) ?: return false
-        val owner = WorkFolderOwner.Library(libraryId)
-        val key = provisional[WorkFoldersTable.id]
-        if (row(owner) != null) {
-            WorkFoldersTable.deleteWhere { WorkFoldersTable.id eq key }
-            return true
-        }
-        val target = OutputLayoutBusinessService.folder(title, owner)
-        WorkFoldersTable.update({ WorkFoldersTable.id eq key }) {
-            it[WorkFoldersTable.libraryId] = libraryId
-            it[sourceId] = null
-            it[mangaId] = null
-            it[targetName] = target.name
-            it[targetSeries] = target.series
-        }
-        return true
+        WorkFoldersTable.deleteWhere { of(WorkFolderOwner.Source(work)) }
+        val outside =
+            DownloadedChaptersTable
+                .selectAll()
+                .where { DownloadedChaptersTable.libraryId eq libraryId }
+                .map(DownloadedChapterRecords::domain)
+                .filterNot(::inPlace)
+        outside.forEach { wait(it.id) }
+        return outside.isNotEmpty()
+    }
+
+    /** Leaves [chapter], just recorded, waiting when its output is not in the folder of its work. */
+    fun waitUnlessInPlace(chapter: DownloadedChapter) {
+        if (!inPlace(chapter)) wait(chapter.id)
+    }
+
+    /** Whether the downloaded chapter [id] waits to be put in the folder of its work. */
+    fun waits(id: String): Boolean = WorkFolderMovesTable.selectAll().where { WorkFolderMovesTable.downloadId eq id }.any()
+
+    private fun wait(id: String) {
+        WorkFolderMovesTable.insertIgnore { it[downloadId] = id }
+    }
+
+    /** Whether the output of [chapter] is in the recorded folder of its work. */
+    fun inPlace(chapter: DownloadedChapter): Boolean {
+        val folder = row(owner(chapter.libraryId, MangaIdentity(chapter.sourceId, chapter.mangaId))) ?: return false
+        return OutputLayoutBusinessService.place(chapter.relativePath)?.folder == folder[WorkFoldersTable.name]
     }
 
     fun domain(row: ResultRow): WorkFolder {
@@ -86,11 +82,8 @@ internal object WorkFolderRecords {
                 ?: WorkFolderOwner.Source(
                     MangaIdentity(checkNotNull(row[WorkFoldersTable.sourceId]), checkNotNull(row[WorkFoldersTable.mangaId])),
                 )
-        val target = row[WorkFoldersTable.targetName]?.let { WorkFolderName(it, checkNotNull(row[WorkFoldersTable.targetSeries])) }
-        return WorkFolder(owner, row[WorkFoldersTable.name], row[WorkFoldersTable.series], target)
+        return WorkFolder(owner, row[WorkFoldersTable.name], row[WorkFoldersTable.series])
     }
-
-    private fun current(row: ResultRow) = WorkFolderName(row[WorkFoldersTable.name], row[WorkFoldersTable.series])
 
     private fun of(owner: WorkFolderOwner): Op<Boolean> =
         when (owner) {

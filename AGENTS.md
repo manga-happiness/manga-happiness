@@ -558,17 +558,17 @@ Files and outputs:
   check is reported with the mismatching pages and offers to download the chapter again; it
   never hides or deletes the chapter.
 - Each work has one folder under `library/`, `<work name> [<library id>]`, recorded in
-  `work_folders` and never recomputed from the source or the title of a download; a work outside
-  the library has a provisional one that becomes the work's when it enters the library. Every
-  output is saved through a `WorkFolderPlaces` placement, held until its downloaded chapter is
-  registered. The folder is renamed only when a person changes the work's name (never by a source
-  refresh), whole, by one rename and one transaction, and never while an output is being placed;
-  a rename that fails is tried again and never makes a second folder. `WorkFolderService` moves
-  chapters outside their work's folder (the previous `manga-…` layout, a work that entered the
-  library, a restore) without copying or overwriting anything, and removes only empty folders. The
-  `Series` of every `ComicInfo.xml` in a folder is the folder's work name. The table describes this
-  server's disk: it stays out of backups and a restore keeps it. `OutputLayoutBusinessService` is
-  the only definition of the layout.
+  `work_folders` when the work first needs it. Its name never changes afterwards, whoever renames the
+  work and whatever its source becomes: the id in it names the work. A work outside the library has a
+  provisional folder, and its chapters join the work's folder once when it enters the library. The
+  `Series` of every `ComicInfo.xml` in a folder is the work name the folder was created with, also
+  for later chapters. Nothing looks for chapters out of place: the ones that need a place wait in
+  `work_folder_moves`, filled once for every chapter by the migration from the previous `manga-…`
+  layout and later only by the transaction (admission, source migration, choice of a copy, restore) that
+  leaves a chapter in another folder. `WorkFolderService` moves each one once, without copying or
+  overwriting anything, removes only empty folders and does nothing while the list is empty. Never add
+  a loop or a periodic check for it. The tables describe this server's disk: they stay out of backups,
+  a restore keeps `work_folders`, and `OutputLayoutBusinessService` is the only definition of the layout.
 - A new download or import of a number replaces the previous one. Copies that already share a
   number wait in `download_candidates` until `DownloadCandidateReconciliationService` compares their
   files: the most recent intact copy stays (the most recent one when none is intact), the others are

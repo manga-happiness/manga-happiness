@@ -97,6 +97,7 @@ internal object BackupTablePlan {
             "library_update_errors" to BackupTableTreatment.Excluded,
             // The folders on this server's disk, which a restore keeps using.
             "work_folders" to BackupTableTreatment.Excluded,
+            "work_folder_moves" to BackupTableTreatment.Excluded,
             // Bibliotecas pessoais.
             "user_library_entries" to grouped(BackupGroup.PERSONAL_LIBRARIES),
             "user_categories" to keyed(BackupGroup.PERSONAL_LIBRARIES, "category_id"),

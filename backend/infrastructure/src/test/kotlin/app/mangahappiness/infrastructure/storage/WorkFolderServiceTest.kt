@@ -1,6 +1,7 @@
 package app.mangahappiness.infrastructure.storage
 
 import app.mangahappiness.application.WorkLog
+import app.mangahappiness.application.models.ChapterMove
 import app.mangahappiness.application.models.ServedImageEncoding
 import app.mangahappiness.application.models.StagedImportItem
 import app.mangahappiness.application.ports.ChapterOutputRewrite
@@ -17,9 +18,11 @@ import app.mangahappiness.domain.models.catalog.Manga
 import app.mangahappiness.domain.models.catalog.MangaDetails
 import app.mangahappiness.domain.models.catalog.MangaIdentity
 import app.mangahappiness.domain.models.download.DownloadedChapter
+import app.mangahappiness.domain.models.download.WorkFolder
 import app.mangahappiness.domain.models.download.WorkFolderOwner
 import app.mangahappiness.domain.models.imports.ImportItemKind
 import app.mangahappiness.domain.models.library.LibraryEntry
+import app.mangahappiness.domain.models.library.WorkMetadataEdit
 import app.mangahappiness.domain.models.source.SourceReference
 import app.mangahappiness.infrastructure.storage.exposed.adapters.WorkFolderRecords
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -39,7 +42,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipFile
 import kotlin.concurrent.thread
 
-/** The one folder of each work: placement, renames, the unification of older folders and their recovery. */
+/** The one folder of each work: placement, a name that never changes, and the one unification of older folders. */
 @WithPersistence
 internal class WorkFolderServiceTest {
     @TempDir
@@ -76,7 +79,7 @@ internal class WorkFolderServiceTest {
 
     private fun service(
         files: WorkFolderFiles = LocalWorkFolderFiles(fixture.downloads),
-        now: () -> Long = System::currentTimeMillis,
+        retryMillis: Long = 60_000,
     ) = WorkFolderService(
         store,
         fixture.repository,
@@ -84,13 +87,8 @@ internal class WorkFolderServiceTest {
         fixture.guard,
         ChapterOutputRewriter(fixture.downloads, fixture.guard, fixture.repository::downloaded),
         log = log,
-        now = now,
+        retryMillis = retryMillis,
     )
-
-    private fun WorkFolderService.settleAll() {
-        repeat(200) { if (!tick()) return }
-        error("The folders never settled")
-    }
 
     private fun folders(): Set<String> =
         if (Files.isDirectory(library)) {
@@ -150,11 +148,11 @@ internal class WorkFolderServiceTest {
         val entry = fixture.work("Solo", "manga", chapters(3, 2, 1))
         val folders = service()
         val work = MangaIdentity("source", "manga")
-        val first = folders.place(entry.libraryId, work, "ignored").use { it.folder }
+        val first = folders.place(entry.libraryId, work, "ignored")
         assertEquals("Solo [${entry.libraryId}]", first.name)
         migrate(entry, "Another name", keptTitle = "Solo")
         // The same folder serves the new source, named by the work and not by the download.
-        assertEquals(first, folders.place(entry.libraryId, MangaIdentity("other", "m2"), "Whatever").use { it.folder })
+        assertEquals(first, folders.place(entry.libraryId, MangaIdentity("other", "m2"), "Whatever"))
         assertEquals(1, store.folders().size)
     }
 
@@ -163,7 +161,7 @@ internal class WorkFolderServiceTest {
         val a = fixture.work("Same", "a", emptyList())
         val b = fixture.work("Same", "b", emptyList())
         val folders = service()
-        val names = listOf(a, b).map { entry -> folders.place(entry.libraryId, checkNotNull(entry.binding), "x").use { it.folder.name } }
+        val names = listOf(a, b).map { entry -> folders.place(entry.libraryId, checkNotNull(entry.binding), "x").name }
         assertEquals(2, names.toSet().size)
     }
 
@@ -176,7 +174,7 @@ internal class WorkFolderServiceTest {
             }
         val images = before.map { checkNotNull(fixture.reader.images(it)) }
         val folders = service()
-        folders.settleAll()
+        folders.unite()
 
         val folder = "Solo [${entry.libraryId}]"
         assertEquals(setOf(folder), folders())
@@ -185,9 +183,14 @@ internal class WorkFolderServiceTest {
             assertEquals(chapter.copy(relativePath = "library/$folder/${chapter.relativePath.substringAfterLast('/')}"), now)
             assertEquals(images[index], fixture.reader.images(now))
         }
+        // It happened once: nothing waits any more, and another start does not even look at the disk.
+        assertTrue(store.waiting().isEmpty())
         lines.clear()
-        // A second start finds nothing to do.
-        service().settleAll()
+        val untouched =
+            object : WorkFolderFiles by LocalWorkFolderFiles(fixture.downloads) {
+                override fun present(): Boolean = error("The disk was read again")
+            }
+        assertFalse(service(untouched).unite())
         assertTrue(lines.isEmpty(), lines.toString())
     }
 
@@ -196,7 +199,7 @@ internal class WorkFolderServiceTest {
         val entry = fixture.work("Solo", "manga", chapters(1))
         legacy("job-1", entry, "manga-Solo-22222222", chapterId = "c1", title = "Solo")
         Files.writeString(library.resolve("manga-Solo-22222222/cover.jpg"), "mine")
-        service().settleAll()
+        service().unite()
         assertTrue(readable("job-1"))
         assertEquals("mine", Files.readString(library.resolve("manga-Solo-22222222/cover.jpg")))
         assertEquals(setOf("Solo [${entry.libraryId}]", "manga-Solo-22222222"), folders())
@@ -207,7 +210,7 @@ internal class WorkFolderServiceTest {
         val entry = fixture.work("Solo", "manga", chapters(1))
         val chapter = legacy("job-1", entry, "manga-Solo-22222222", chapterId = "c1", title = "Solo")
         val folders = service()
-        val folder = folders.place(entry.libraryId, MangaIdentity("source", "manga"), "x").use { it.folder.name }
+        val folder = folders.place(entry.libraryId, MangaIdentity("source", "manga"), "x").name
         val target = library.resolve(folder).resolve(chapter.relativePath.substringAfterLast('/'))
         Files.createDirectories(target.parent)
         Files.move(fixture.downloads.resolve(chapter.relativePath), target)
@@ -227,254 +230,150 @@ internal class WorkFolderServiceTest {
         val target = library.resolve(folder).resolve(blocked.relativePath.substringAfterLast('/'))
         Files.createDirectories(target)
         Files.writeString(target.resolve("other.txt"), "not ours")
-        service().settleAll()
+        service().unite()
         assertEquals(blocked, recorded("job-1"))
         assertTrue(readable("job-1"))
         assertEquals("library/$folder/chapter-c-job-2", recorded("job-2").relativePath)
         assertEquals("not ours", Files.readString(target.resolve("other.txt")))
         assertEquals(1, lines.count { "OCCUPIED" in it })
+        // It is not tried over and over: it waits for the next start.
+        assertFalse(service().unite())
+        assertEquals(listOf("job-1"), store.waiting().map { it.id })
     }
 
     @Test
-    fun `a failing move is tried again after a while and reported once`() {
+    fun `the folder never changes its name, whoever renames the work`() {
+        val entry = fixture.work("Solo", "manga", chapters(2, 1))
+        val folders = service()
+        legacy("job-1", entry, "manga-Solo-22222222", chapterId = "c1", title = "Solo", cbz = true)
+        folders.unite()
+        val folder = folders.place(entry.libraryId, checkNotNull(entry.binding), "x")
+        assertEquals("Solo [${entry.libraryId}]", folder.name)
+        val details = entry.snapshot.details
+        val renamedThere = CatalogSnapshot(details.copy(manga = details.manga.copy(title = "Renamed there")), 30, 30)
+        assertTrue(fixture.repository.updateSnapshot(checkNotNull(entry.binding), entry.membershipRevision, renamedThere))
+        val current = checkNotNull(fixture.repository.entryById(entry.libraryId))
+        fixture.repository.editMetadata(entry.libraryId, current.metadata.revision, WorkMetadataEdit("Edited here", null, emptyList()))
+        migrate(entry, "Named by the new source")
+        assertTrue(store.waiting().isEmpty(), "renaming a work asks for nothing")
+        assertFalse(folders.unite())
+        assertEquals(setOf(folder.name), folders())
+        // New chapters go to it with the same series, so other programs keep one work.
+        assertEquals(folder, folders.place(entry.libraryId, MangaIdentity("other", "m2"), "Whatever"))
+        assertEquals("Solo", folder.series)
+        assertTrue(readable("job-1"))
+    }
+
+    @Test
+    fun `what the disk refuses waits and is tried again until the list is empty`() {
         val entry = fixture.work("Solo", "manga", chapters(1))
         legacy("job-1", entry, "manga-Solo-22222222", chapterId = "c1", title = "Solo")
-        var failing = true
+        val failing = AtomicBoolean(true)
+        val tries = AtomicInteger()
         val disk = LocalWorkFolderFiles(fixture.downloads)
         val files =
             object : WorkFolderFiles by disk {
                 override fun move(
                     chapter: DownloadedChapter,
                     folder: String,
-                ) = if (failing) throw IOException("busy") else disk.move(chapter, folder)
-            }
-        var clock = 1_000L
-        val folders = service(files) { clock }
-        folders.settleAll()
-        assertTrue(readable("job-1"))
-        clock += 60_000
-        folders.settleAll()
-        assertEquals(1, lines.count { it.startsWith("WARN") }, lines.toString())
-        failing = false
-        folders.settleAll()
-        assertEquals("manga-Solo-22222222", recorded("job-1").relativePath.split('/')[1])
-        clock += 60_000
-        folders.settleAll()
-        assertEquals("Solo [${entry.libraryId}]", recorded("job-1").relativePath.split('/')[1])
-        assertTrue(readable("job-1"))
-    }
-
-    @Test
-    fun `a migration that adopts another name renames the folder with every chapter in it`() {
-        val entry = fixture.work("Solo", "manga", chapters(2, 1))
-        val folders = service()
-        legacy("job-1", entry, "manga-Solo-22222222", chapterId = "c1", title = "Solo")
-        legacy("job-2", entry, "manga-Solo-22222222", chapterId = "c2", title = "Solo", cbz = true)
-        folders.settleAll()
-        val stale = recorded("job-1")
-
-        migrate(entry, "Only I Level Up")
-        folders.settleAll()
-        val folder = "Only I Level Up [${entry.libraryId}]"
-        assertEquals(setOf(folder), folders())
-        assertEquals(listOf(folder, folder), listOf("job-1", "job-2").map { recorded(it).relativePath.split('/')[1] })
-        assertTrue(readable("job-1") && readable("job-2"))
-        // Whoever read the record before the rename still gets the pages.
-        assertNotNull(CurrentChapterOutputReader(fixture.reader, folders::settle).open(stale, 0))
-        assertNull(store.folder(WorkFolderOwner.Library(entry.libraryId))?.target)
-    }
-
-    @Test
-    fun `removing a renamed work deletes its chapters, its folder and the record of it`() {
-        val entry = fixture.work("Solo", "manga", chapters(2, 1))
-        val folders = service()
-        legacy("job-1", entry, "manga-Solo-22222222", chapterId = "c1", title = "Solo")
-        legacy("job-2", entry, "manga-Solo-33333333", chapterId = "c2", title = "Solo")
-        folders.settleAll()
-        migrate(entry, "New")
-        // Removed while the rename is pending: the removals follow the folder, whatever happens first.
-        val removal = fixture.database.bean<ServerWorkRemovalStore>()
-        assertNotNull(removal.begin(entry.libraryId))
-        assertEquals(1, store.pending().size)
-        folders.recover()
-        removal.finish(entry.libraryId, emptySet())
-        fixture.removals.run()
-        assertEquals(emptySet<String>(), folders())
-        assertTrue(store.folders().isEmpty() && fixture.repository.all().isEmpty())
-    }
-
-    @Test
-    fun `outputs waiting for their removal follow a renamed folder`() {
-        val entry = fixture.work("Solo", "manga", chapters(1))
-        val folders = service()
-        legacy("job-1", entry, "manga-Solo-22222222", chapterId = "c1", title = "Solo")
-        folders.settleAll()
-        val removals = fixture.database.bean<OutputRemovalStore>()
-        assertTrue(fixture.repository.discard("job-1", "TEST"))
-        val stale = removals.removals().single()
-        migrate(entry, "New")
-        folders.recover()
-        // A removal read before the rename does not forget the file it did not find.
-        removals.finish(stale)
-        assertEquals("library/New [${entry.libraryId}]/chapter-c-job-1", removals.removals().single().relativePath)
-        fixture.removals.run()
-        assertEquals(emptySet<String>(), folders())
-    }
-
-    @Test
-    fun `readers never miss a page while the folder is renamed again and again`() {
-        val entry = fixture.work("Solo", "manga", chapters(2, 1))
-        legacy("job-1", entry, "manga-Solo-22222222", chapterId = "c1", title = "Solo", cbz = true)
-        legacy("job-2", entry, "manga-Solo-22222222", chapterId = "c2", title = "Solo")
-        var clock = 1_000L
-        val folders = service { clock }
-        folders.settleAll()
-        val taken = listOf("job-1", "job-2").map(::recorded)
-        val reader = CurrentChapterOutputReader(fixture.reader, folders::settle)
-        val stop = AtomicBoolean()
-        val reads = AtomicInteger()
-        val failures = ConcurrentLinkedQueue<String>()
-        val threads =
-            taken.map { chapter ->
-                thread {
-                    while (!stop.get()) {
-                        try {
-                            // The record taken before every rename, as a reading keeps it.
-                            val content = reader.open(chapter, 0)
-                            if (content == null) failures += "missing ${chapter.id}" else content.input.use { it.readAllBytes() }
-                            if (reader.images(chapter)?.size != 1) failures += "no images ${chapter.id}"
-                            reads.incrementAndGet()
-                        } catch (failure: Exception) {
-                            failures += failure.toString()
-                        }
-                        // Leaves the file closed now and then, which Windows needs to rename its folder.
-                        Thread.sleep(1)
-                    }
+                ): ChapterMove {
+                    tries.incrementAndGet()
+                    return if (failing.get()) throw IOException("busy") else disk.move(chapter, folder)
                 }
             }
-        repeat(20) { round ->
-            val title = "Name $round"
-            fixture.database.write { WorkFolderRecords.retitle(entry.libraryId, title) }
-            val deadline = System.nanoTime() + 10_000_000_000
-            while (folders() != setOf("$title [${entry.libraryId}]") && System.nanoTime() < deadline) {
-                clock += 60_000
-                folders.recover()
-            }
-            assertEquals(setOf("$title [${entry.libraryId}]"), folders())
-            // Readings overlap each rename without a new one overtaking them over and over.
-            val seen = reads.get()
-            while (reads.get() < seen + 4 && failures.isEmpty()) Thread.sleep(1)
+        service(files, retryMillis = 10).use { folders ->
+            folders.start()
+            until { tries.get() > 2 }
+            assertTrue(readable("job-1"))
+            failing.set(false)
+            until { store.waiting().isEmpty() }
+            assertEquals("Solo [${entry.libraryId}]", recorded("job-1").relativePath.split('/')[1])
+            assertEquals(1, lines.count { it.startsWith("WARN") }, lines.toString())
+            // Then nothing runs until an action leaves another chapter outside.
+            val before = tries.get()
+            Thread.sleep(100)
+            assertEquals(before, tries.get())
+            legacy("job-2", null, "manga-Other-22222222", chapterId = "x1", title = "Other", mangaId = "outside")
+            fixture.work("Other", "outside", listOf(fixture.chapter("x1", "1", mangaId = "outside")))
+            until { store.waiting().isEmpty() }
+            assertTrue(readable("job-2"))
+            assertTrue(folders().any { it.startsWith("Other [mh-") }, folders().toString())
         }
-        stop.set(true)
-        threads.forEach(Thread::join)
-        assertEquals(emptyList<String>(), failures.toList().distinct())
-        assertTrue(reads.get() > 20, "$reads reads")
     }
 
     @Test
-    fun `a source that renames the work does not rename its folder`() {
-        val entry = fixture.work("Solo", "manga", chapters(1))
-        val folders = service()
-        val before = folders.place(entry.libraryId, checkNotNull(entry.binding), "x").use { it.folder }
-        val details = entry.snapshot.details
-        assertTrue(
-            fixture.repository.updateSnapshot(
-                checkNotNull(entry.binding),
-                entry.membershipRevision,
-                CatalogSnapshot(details.copy(manga = details.manga.copy(title = "Renamed there")), 30, 30),
-            ),
-        )
-        folders.settleAll()
-        assertEquals(before, folders.place(entry.libraryId, checkNotNull(entry.binding), "x").use { it.folder })
-        assertEquals("Solo", before.series)
-    }
-
-    @Test
-    fun `a rename waits for the output being placed and for a rewrite in progress`() {
-        val entry = fixture.work("Solo", "manga", chapters(1))
-        legacy("job-1", entry, "manga-Solo-22222222", chapterId = "c1", title = "Solo")
-        var clock = 1_000L
-        val folders = service { clock }
-        folders.settleAll()
-        val old = "Solo [${entry.libraryId}]"
-        val placement = folders.place(entry.libraryId, checkNotNull(entry.binding), "x")
-        migrate(entry, "New")
-        folders.settleAll()
-        assertEquals(setOf(old), folders())
-        // Another output meanwhile goes to the same folder, never to a second one.
-        assertEquals(old, folders.place(entry.libraryId, MangaIdentity("other", "m2"), "x").use { it.folder.name })
-        placement.close()
-
-        val rewrite = fixture.downloads.resolve(".processing/rewrite-job-1")
-        Files.createDirectories(rewrite)
-        clock += 60_000
-        folders.settleAll()
-        assertEquals(setOf(old), folders())
-        Files.delete(rewrite)
-        // The next output does the rename first.
-        assertEquals("New [${entry.libraryId}]", folders.place(entry.libraryId, MangaIdentity("other", "m2"), "x").use { it.folder.name })
-        assertEquals(setOf("New [${entry.libraryId}]"), folders())
-        assertTrue(readable("job-1"))
-    }
-
-    @Test
-    fun `a rename the disk refuses keeps the old name for everything`() {
-        val entry = fixture.work("Solo", "manga", chapters(1))
-        legacy("job-1", entry, "manga-Solo-22222222", chapterId = "c1", title = "Solo")
-        var failing = true
+    fun `an interrupted pass goes on from what is left`() {
+        val entry = fixture.work("Solo", "manga", chapters(2, 1))
+        legacy("job-1", entry, "manga-Solo-11111111", chapterId = "c1", title = "Solo", createdAt = 2)
+        legacy("job-2", entry, "manga-Solo-22222222", chapterId = "c2", title = "Solo", createdAt = 1)
         val disk = LocalWorkFolderFiles(fixture.downloads)
-        val files =
-            object : WorkFolderFiles by disk {
-                override fun rename(
-                    from: String,
-                    to: String,
-                ) = if (failing) throw IOException("in use") else disk.rename(from, to)
-            }
-        var clock = 1_000L
-        val folders = service(files) { clock }
-        folders.settleAll()
-        migrate(entry, "New")
-        folders.settleAll()
-        val old = "Solo [${entry.libraryId}]"
-        assertEquals(old, folders.place(entry.libraryId, MangaIdentity("other", "m2"), "x").use { it.folder.name })
-        assertTrue(readable("job-1"))
-        failing = false
-        clock += 60_000
-        folders.settleAll()
-        assertEquals(setOf("New [${entry.libraryId}]"), folders())
-        assertTrue(readable("job-1"))
-    }
-
-    @Test
-    fun `a stop between renaming the folder and its records is finished at startup`() {
-        val entry = fixture.work("Solo", "manga", chapters(1))
-        legacy("job-1", entry, "manga-Solo-22222222", chapterId = "c1", title = "Solo")
-        service().settleAll()
-        migrate(entry, "New")
-        Files.move(library.resolve("Solo [${entry.libraryId}]"), library.resolve("New [${entry.libraryId}]"))
-        assertFalse(readable("job-1"))
-        service().recover()
-        assertTrue(readable("job-1"))
-        assertEquals("New [${entry.libraryId}]", store.folder(WorkFolderOwner.Library(entry.libraryId))?.name)
-    }
-
-    @Test
-    fun `a folder with another name on the disk gets its recorded name back`() {
-        val entry = fixture.work("Solo", "manga", chapters(1))
-        legacy("job-1", entry, "manga-Solo-22222222", chapterId = "c1", title = "Solo")
-        service().settleAll()
-        // The database returned to a state from before a rename (an undone restore).
-        Files.move(library.resolve("Solo [${entry.libraryId}]"), library.resolve("Later [${entry.libraryId}]"))
-        service().recover()
+        lateinit var folders: WorkFolderService
+        folders =
+            service(
+                object : WorkFolderFiles by disk {
+                    override fun removeEmpty(name: String) {
+                        disk.removeEmpty(name)
+                        folders.stop()
+                    }
+                },
+            )
+        folders.unite()
+        assertEquals(listOf("job-2"), store.waiting().map { it.id })
+        assertTrue(readable("job-1") && readable("job-2"))
+        service().unite()
+        assertTrue(store.waiting().isEmpty())
         assertEquals(setOf("Solo [${entry.libraryId}]"), folders())
-        assertTrue(readable("job-1"))
+    }
+
+    @Test
+    fun `without the volume nothing is decided and a chapter without files leaves the list`() {
+        val entry = fixture.work("Solo", "manga", chapters(2, 1))
+        legacy("job-1", entry, "manga-Solo-11111111", chapterId = "c1", title = "Solo")
+        val away = fixture.downloads.resolveSibling("away")
+        Files.move(library, away)
+        assertTrue(service().unite())
+        assertEquals(1, store.waiting().size)
+        Files.move(away, library)
+        Files.walk(library.resolve("manga-Solo-11111111")).use { it.sorted(Comparator.reverseOrder()).toList() }.forEach(Files::delete)
+        Files.createDirectories(library.resolve("somebody else's"))
+        assertFalse(service().unite())
+        assertTrue(store.waiting().isEmpty())
+        assertEquals(1, lines.count { "has no files" in it })
+    }
+
+    @Test
+    fun `chapters of another name take the series of the folder when they join it, once`() {
+        val entry = fixture.work("Solo", "manga", chapters(2, 1))
+        val job = fixture.download(entry, checkNotNull(entry.chapter("c1")).chapter).id
+        val before = published(job)
+        val first = recorded(job)
+        // As an earlier version left it: another folder and another name.
+        assertTrue(fixture.repository.retitled(job, first.relativePath, "Old name", first.bytes))
+        store.create(WorkFolder(WorkFolderOwner.Library(entry.libraryId), "Only I [${entry.libraryId}]", "Only I"))
+        fixture.repository.register(recorded(job))
+        assertFalse(service().unite())
+        val output = fixture.downloads.resolve(recorded(job).relativePath)
+        assertEquals("Only I [${entry.libraryId}]", output.parent.fileName.toString())
+        assertEquals("Only I", recorded(job).mangaTitle)
+        assertTrue("<Series>Only I</Series>" in comicInfo(output))
+        assertEquals(ChapterOutputFiles(fixture.downloads).size(output), recorded(job).bytes)
+        assertEquals(before, published(job))
+        assertTrue(store.waiting().isEmpty())
+    }
+
+    private fun until(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + 20_000_000_000
+        while (!condition()) {
+            check(System.nanoTime() < deadline) { "Timed out: $lines" }
+            Thread.sleep(5)
+        }
     }
 
     @Test
     fun `a work without a record takes the folder that already has its id`() {
         val entry = fixture.work("Solo", "manga", chapters(1))
         Files.createDirectories(library.resolve("Copied from another server [${entry.libraryId}]"))
-        val folder = service().place(entry.libraryId, checkNotNull(entry.binding), "x").use { it.folder }
+        val folder = service().place(entry.libraryId, checkNotNull(entry.binding), "x")
         assertEquals("Copied from another server [${entry.libraryId}]", folder.name)
         assertEquals("Solo", folder.series)
         assertEquals(folder.name, service().nameFor(entry.libraryId, "Anything"))
@@ -484,11 +383,11 @@ internal class WorkFolderServiceTest {
     fun `the provisional folder of a work outside the library becomes the work's`() {
         val folders = service()
         val work = MangaIdentity("source", "manga")
-        val provisional = folders.place(null, work, "Solo").use { it.folder }
+        val provisional = folders.place(null, work, "Solo")
         assertEquals(WorkFolderOwner.Source(work), provisional.owner)
         legacy("job-1", null, provisional.name, chapterId = "c1", title = "Solo")
         val entry = fixture.work("Solo", "manga", chapters(1))
-        folders.settleAll()
+        folders.unite()
         assertEquals(setOf("Solo [${entry.libraryId}]"), folders())
         assertTrue(readable("job-1"))
         assertEquals(entry.libraryId, recorded("job-1").libraryId)
@@ -498,15 +397,15 @@ internal class WorkFolderServiceTest {
     @Test
     fun `migrating to a work downloaded outside the library joins its chapters`() {
         val folders = service()
-        val outside = folders.place(null, MangaIdentity("other", "m2"), "There").use { it.folder.name }
+        val outside = folders.place(null, MangaIdentity("other", "m2"), "There").name
         val identity = mapOf("sourceId" to "other", "mangaId" to "m2", "chapterId" to "o3")
         val path = outputs.write("job-9", chapter = identity, work = outside)
         fixture.repository.register(DownloadedOutputs.chapter("job-9", path, "o3", sourceId = "other", mangaId = "m2"))
         val entry = fixture.work("Solo", "manga", chapters(1))
         legacy("job-1", entry, "manga-Solo-22222222", chapterId = "c1", title = "Solo")
-        folders.settleAll()
+        folders.unite()
         migrate(entry, "Solo")
-        folders.settleAll()
+        folders.unite()
         assertEquals(setOf("Solo [${entry.libraryId}]"), folders())
         assertEquals(entry.libraryId, recorded("job-9").libraryId)
         assertTrue(readable("job-1") && readable("job-9"))
@@ -524,11 +423,11 @@ internal class WorkFolderServiceTest {
         assertEquals(key, recorded("job-1").chapterKey)
         // The number the new source does not have keeps its file and its public id.
         assertEquals(entry.chapter("c2")?.key, recorded("job-2").chapterKey)
-        folders.settleAll()
+        folders.unite()
 
-        val placement = folders.place(entry.libraryId, MangaIdentity("other", "m2"), "x")
+        val folder = folders.place(entry.libraryId, MangaIdentity("other", "m2"), "x")
         val identity = mapOf("sourceId" to "other", "mangaId" to "m2", "chapterId" to "o1")
-        val path = outputs.write("job-9", chapter = identity, work = placement.folder.name)
+        val path = outputs.write("job-9", chapter = identity, work = folder.name)
         val again = DownloadedOutputs.chapter("job-9", path, "o1", libraryId = entry.libraryId, sourceId = "other", mangaId = "m2")
         assertEquals(
             listOf("job-1"),
@@ -537,7 +436,6 @@ internal class WorkFolderServiceTest {
                 .replaced
                 .map { it.id },
         )
-        placement.close()
         fixture.removals.run()
         assertEquals(setOf("Solo [${entry.libraryId}]"), folders())
         assertEquals(setOf("job-2", "job-9"), fixture.repository.all().mapTo(mutableSetOf()) { it.id })
@@ -549,58 +447,11 @@ internal class WorkFolderServiceTest {
     }
 
     @Test
-    fun `the chapters of a renamed work take its name in their metadata, one at a time and again after a failure`() {
-        val entry = fixture.work("Solo", "manga", chapters(2, 1))
-        val jobs = listOf("c1", "c2").map { fixture.download(entry, checkNotNull(entry.chapter(it)).chapter).id }
-        val rewriter = ChapterOutputRewriter(fixture.downloads, fixture.guard, fixture.repository::downloaded)
-        var failing = true
-        var busy = true
-        var clock = 1_000L
-        val folders =
-            WorkFolderService(
-                store,
-                fixture.repository,
-                LocalWorkFolderFiles(fixture.downloads),
-                fixture.guard,
-                object : ChapterOutputRewrite by rewriter {
-                    override fun retitle(
-                        chapter: DownloadedChapter,
-                        series: String,
-                        cancelled: () -> Boolean,
-                    ) = if (failing) throw IOException("full") else rewriter.retitle(chapter, series, cancelled)
-                },
-                processing = { busy },
-                log = log,
-                now = { clock },
-            )
-        val before = jobs.map(::published)
-        migrate(entry, "Only I", numbers = listOf(1, 2))
-        repeat(5) { folders.tick() }
-        // Downloads being processed go first.
-        assertEquals(listOf("Solo", "Solo"), jobs.map { recorded(it).mangaTitle })
-        busy = false
-        folders.settleAll()
-        assertEquals(listOf("Solo", "Solo"), jobs.map { recorded(it).mangaTitle })
-        assertTrue(jobs.all(::readable))
-        failing = false
-        clock += 60_000
-        folders.settleAll()
-        assertEquals(listOf("Only I", "Only I"), jobs.map { recorded(it).mangaTitle })
-        for (id in jobs) {
-            val output = fixture.downloads.resolve(recorded(id).relativePath)
-            assertTrue("<Series>Only I</Series>" in comicInfo(output))
-            assertEquals(ChapterOutputFiles(fixture.downloads).size(output), recorded(id).bytes)
-        }
-        // Clients keep their ids and versions: nothing they read changed.
-        assertEquals(before, jobs.map(::published))
-    }
-
-    @Test
     fun `an import goes to the folder of the work after a migration`() {
         val entry = fixture.work("Solo", "manga", chapters(1))
         val folders = service()
         legacy("job-1", entry, "manga-Solo-22222222", chapterId = "c1", title = "Solo")
-        folders.settleAll()
+        folders.unite()
         val migrated = migrate(entry, "Solo")
         val adoption =
             ChapterAdoptionService(

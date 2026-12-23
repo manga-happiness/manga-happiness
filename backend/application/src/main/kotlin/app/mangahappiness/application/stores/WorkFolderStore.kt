@@ -1,18 +1,32 @@
 package app.mangahappiness.application.stores
 
 import app.mangahappiness.domain.models.catalog.MangaIdentity
+import app.mangahappiness.domain.models.download.DownloadedChapter
 import app.mangahappiness.domain.models.download.WorkFolder
 import app.mangahappiness.domain.models.download.WorkFolderOwner
 
 /**
  * The recorded download folder of each work, at most one per work and never shared, which the
- * database enforces. Every write is one short transaction; the folders themselves are owned by
- * `WorkFolderFiles`. The renames people ask for are recorded by the transactions that change a
- * work's name, not here.
+ * database enforces, and the downloaded chapters waiting to be put in it. A chapter waits once: when
+ * the server updates from the layout that split the works, and when an admission, a migration, a
+ * restore or the choice of a copy leaves it in another folder, in the transaction that does so. Every
+ * write is one short transaction; the folders themselves are owned by `WorkFolderFiles`.
  */
 interface WorkFolderStore {
-    /** Advances after each commit that asks for a rename or leaves chapters outside the folder of their work. */
-    fun revision(): Long
+    /** Calls [listener] after each commit that leaves chapters waiting. */
+    fun onWaiting(listener: () -> Unit)
+
+    /** The downloaded chapters waiting to be looked at, the most recent first. */
+    fun waiting(): List<DownloadedChapter>
+
+    /**
+     * Takes the downloaded chapters [ids] out of the list, except one whose folder is another by now:
+     * its work may have entered the library while it was being moved, and it waits for that one.
+     */
+    fun settled(ids: Collection<String>)
+
+    /** Takes the downloaded chapter [id], which has nothing to move, out of the list. */
+    fun forget(id: String)
 
     /**
      * The work a download of the source work [work] belongs to now: the library work [libraryId]
@@ -27,23 +41,9 @@ interface WorkFolderStore {
 
     fun folders(): List<WorkFolder>
 
-    /** Folders whose rename is still pending. */
-    fun pending(): List<WorkFolder>
-
     /** Records [folder], or returns the one its work already has. Null when its library work is gone. */
     fun create(folder: WorkFolder): WorkFolder?
 
-    /**
-     * Finishes the pending rename of [folder]: its target becomes its name. With [movedPaths], every
-     * path recorded in the folder (downloaded chapters, candidates and pending removals) follows it
-     * in the same transaction; without, the chapters stay recorded where they are and are moved one
-     * by one later. False when the folder changed meanwhile.
-     */
-    fun renamed(
-        folder: WorkFolder,
-        movedPaths: Boolean,
-    ): Boolean
-
-    /** The library works' current names, by library id, for the folders still to be created. */
-    fun titles(libraryIds: Collection<String>): Map<String, String>
+    /** The name of the library work [libraryId] now, for a folder still to be created. */
+    fun title(libraryId: String): String?
 }

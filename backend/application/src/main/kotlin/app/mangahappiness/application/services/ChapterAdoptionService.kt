@@ -38,8 +38,7 @@ import java.io.UncheckedIOException
  * downloaded chapter they may replace and of the new one, so a rewrite of a replaced output (an
  * image conversion) either swaps before (its result is then deleted with the replaced output) or
  * finds its chapter replaced and discards its result. Deleting an unregistered output holds the
- * guard of its id too. The output goes to the folder of its work, which is not renamed until the
- * downloaded chapter is registered.
+ * guard of its id too. The output goes to the folder of its work.
  */
 class ChapterAdoptionService(
     private val downloads: DownloadedChapterStore,
@@ -72,9 +71,8 @@ class ChapterAdoptionService(
         if (!replace && previous.any { reader.images(it) != null }) return AdoptionOutcome.Skipped(ALREADY_DOWNLOADED)
         val manga = entry.snapshot.details.manga
         val source = MangaIdentity(chapter.chapter.reference.sourceId, chapter.chapter.mangaId)
-        return folders.place(entry.libraryId, source, manga.title).use { placement ->
-            adopt(entry, chapter, sessionId, item, downloadId, replace, number, previous, placement.folder)
-        }
+        val folder = folders.place(entry.libraryId, source, manga.title)
+        return adopt(entry, chapter, sessionId, item, downloadId, replace, number, previous, folder)
     }
 
     private fun adopt(

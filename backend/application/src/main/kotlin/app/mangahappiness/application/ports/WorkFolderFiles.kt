@@ -1,7 +1,6 @@
 package app.mangahappiness.application.ports
 
 import app.mangahappiness.application.models.ChapterMove
-import app.mangahappiness.application.models.FolderRename
 import app.mangahappiness.domain.models.download.DownloadedChapter
 
 /**
@@ -10,17 +9,11 @@ import app.mangahappiness.domain.models.download.DownloadedChapter
  * and change nothing.
  */
 interface WorkFolderFiles {
-    /** The names of every folder under `library/`. */
-    fun names(): Set<String>
+    /** Whether `library/` has any folder; without one the volume may not be mounted. */
+    fun present(): Boolean
 
     /** The names of the existing folders that end with [suffix], those holding outputs first. */
     fun endingWith(suffix: String): List<String>
-
-    /** Renames the folder [from] to [to]. */
-    fun rename(
-        from: String,
-        to: String,
-    ): FolderRename
 
     /** Moves the output of [chapter] to the work folder [folder], keeping its name. */
     fun move(

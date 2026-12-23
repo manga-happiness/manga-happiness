@@ -311,7 +311,18 @@ internal class SqliteRestoreDatabase(
         val partial = target.resolveSibling("${target.fileName}.partial")
         Files.deleteIfExists(partial)
         live.connection.use { SqliteBackupDatabase.vacuumInto(it, partial) }
+        // Undoing the restore finds the chapters it moved meanwhile.
+        SqliteBackupDatabase.open(partial).use(::waitForFolders)
         Files.move(partial, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+    }
+
+    /** Every downloaded chapter waits for one look at its folder at the next start. */
+    private fun waitForFolders(connection: Connection) {
+        connection.createStatement().use {
+            it.executeUpdate(
+                "INSERT OR IGNORE INTO work_folder_moves (download_id) SELECT download_id FROM downloaded_chapters ORDER BY id",
+            )
+        }
     }
 
     /** What finalising a prepared copy writes, decided by the restore session. */
@@ -405,6 +416,7 @@ internal class SqliteRestoreDatabase(
             secrets(connection, plan.secrets, liveSecrets, plan.keepSecrets, restored)
             proxyRestore.reconcile()
             if (!administrators(connection)) throw BackupFailure(BackupFailure.RESTORE_NO_ADMIN)
+            waitForFolders(connection)
             val after = SqliteBackupDatabase.rowCounts(connection)
             impact =
                 RestoreImpact(

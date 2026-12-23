@@ -17,10 +17,6 @@ internal object WorkFoldersTable : Table("work_folders") {
     /** The work name in the folder's name and in the `ComicInfo.xml` of its chapters. */
     val series = text("series")
 
-    /** A rename a person asked for that is not finished. */
-    val targetName = text("target_name").nullable()
-    val targetSeries = text("target_series").nullable()
-
     override val primaryKey = PrimaryKey(id)
 
     init {

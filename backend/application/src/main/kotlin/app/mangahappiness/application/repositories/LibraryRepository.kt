@@ -47,8 +47,8 @@ interface LibraryRepository {
 
     /**
      * Saves what a person chose for [libraryId] when its metadata still has [expectedRevision],
-     * else fails with `STALE_WORK_METADATA` and changes nothing. A new name also asks for the
-     * work's download folder to be renamed.
+     * else fails with `STALE_WORK_METADATA` and changes nothing. A new name never touches the
+     * work's download folder.
      */
     fun editMetadata(
         libraryId: String,

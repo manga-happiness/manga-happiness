@@ -173,6 +173,7 @@ class BusinessPersistence(
                                 domainEvents,
                                 PersonalDownloadWebhookEvents(categories, domainEvents),
                                 chapterUpdates,
+                                folderEvents = folderEvents,
                             ),
                         )
                     },

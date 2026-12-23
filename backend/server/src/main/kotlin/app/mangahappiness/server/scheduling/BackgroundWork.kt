@@ -39,6 +39,8 @@ class BackgroundWork private constructor(
         fun start(components: ApplicationComponents): BackgroundWork {
             val settings = components.settings
             val loops = if (settings.boolean("manga.scheduler-enabled", true)) QueueLifecycle.start(components) else null
+            // Not a loop: it puts the waiting chapters in the folder of their work once and ends.
+            if (loops != null) components.downloads.folders.start()
             val maintenance =
                 if (settings.boolean("manga.chapter-maintenance-enabled", true)) {
                     ChapterMaintenanceRunner(components.chapterMaintenance.service).also { it.start() }

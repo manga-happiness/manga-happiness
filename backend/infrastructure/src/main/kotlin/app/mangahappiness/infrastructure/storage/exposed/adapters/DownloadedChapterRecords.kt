@@ -78,6 +78,8 @@ internal object DownloadedChapterRecords {
             if (previous.relativePath != chapter.relativePath) enqueueRemoval(previous.relativePath, previous.id, reason, now)
             DownloadedChaptersTable.update({ DownloadedChaptersTable.id eq same[DownloadedChaptersTable.id] }) { write(it, chapter) }
         }
+        // Its work may have entered the library, or changed folders, while the output was being made.
+        WorkFolderRecords.waitUnlessInPlace(chapter)
         return replaced
     }
 

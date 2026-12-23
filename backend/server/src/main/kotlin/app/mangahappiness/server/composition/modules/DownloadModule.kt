@@ -92,7 +92,7 @@ class DownloadModule(
      */
     val outputRewriter = registry.add(ChapterOutputRewriter(downloadDirectory, chapterGuard, stores.downloaded::downloaded))
 
-    /** The one folder of each work: where every output is saved, its renames and the chapters still outside it. */
+    /** The one folder of each work: where every output is saved, and the single trip of the chapters outside it. */
     val folders: WorkFolderService =
         registry.add(
             WorkFolderService(
@@ -101,7 +101,6 @@ class DownloadModule(
                 LocalWorkFolderFiles(downloadDirectory),
                 chapterGuard,
                 outputRewriter,
-                processing = { processing.busy() },
                 log = MdcWorkLog(),
             ),
         )

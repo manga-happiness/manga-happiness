@@ -16,7 +16,7 @@ import java.io.OutputStream
  * Reads outputs through [reader], following the ones that moved to another folder after the caller
  * took their record: when the output is not where [DownloadedChapter.relativePath] says, [current]
  * answers the chapter as it is recorded now (null when it is in the same place), and the reading is
- * tried there. So a folder can be renamed, or a chapter moved, while it is being read.
+ * tried there. So a chapter can be moved while it is being read.
  */
 class CurrentChapterOutputReader(
     private val reader: LocalChapterOutputReader,
@@ -61,7 +61,7 @@ class CurrentChapterOutputReader(
         // Another move may come between the answer and the reading, so a new place is tried as well.
         repeat(MAX_MOVES) {
             read(place)?.let { return it }
-            // Asking waits for a rename in progress; when it failed, the output is again where it was.
+            // Asking waits for a move in progress; when it failed, the output is again where it was.
             place = current(place) ?: return read(place)
         }
         return read(place)

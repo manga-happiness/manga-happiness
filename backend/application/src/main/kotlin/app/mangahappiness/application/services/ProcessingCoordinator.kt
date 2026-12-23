@@ -5,7 +5,6 @@ import app.mangahappiness.application.FileFailure
 import app.mangahappiness.application.WorkLog
 import app.mangahappiness.application.models.ChapterMetadata
 import app.mangahappiness.application.models.ChapterOutput
-import app.mangahappiness.application.models.WorkFolderPlacement
 import app.mangahappiness.application.ports.DownloadProcessingActivity
 import app.mangahappiness.application.ports.WorkFolderPlaces
 import app.mangahappiness.application.stores.QueueStore
@@ -37,8 +36,6 @@ class ProcessingCoordinator(
         val cancelled: AtomicBoolean,
         val future: Future<ChapterOutput>,
         val settlement: AtomicInteger,
-        /** Keeps the work's folder from being renamed until the downloaded chapter is registered. */
-        val placement: WorkFolderPlacement,
     )
 
     private var active: Active? = null
@@ -102,8 +99,7 @@ class ProcessingCoordinator(
             val cancelled = AtomicBoolean(false)
             val pages = queue.pages(job.id)
             val settlement = AtomicInteger(0)
-            val placement = folders.place(job.libraryId, MangaIdentity(job.sourceId, job.mangaId), job.mangaTitle)
-            val folder = placement.folder
+            val folder = folders.place(job.libraryId, MangaIdentity(job.sourceId, job.mangaId), job.mangaTitle)
             val future =
                 worker.submit(
                     Callable {
@@ -121,13 +117,12 @@ class ProcessingCoordinator(
                         }
                     },
                 )
-            active = Active(job, cancelled, future, settlement, placement)
+            active = Active(job, cancelled, future, settlement)
         }
     }
 
     private fun finish(work: Active) {
         active = null
-        work.placement.close()
     }
 
     @Synchronized

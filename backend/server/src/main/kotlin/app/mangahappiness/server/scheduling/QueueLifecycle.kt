@@ -24,8 +24,6 @@ object QueueLifecycle {
             components.downloads.reconciliation.run()
             components.downloads.outputRemovals.run()
         }
-        // Renames work folders, then moves the chapters outside the folder of their work, a bounded step at a time.
-        loops.every("work-folders", queueDelay) { components.downloads.folders.tick() }
         // Delivers queued tracker sends; a failing provider only delays its own sends.
         loops.every("tracker-sync", settings.long("manga.tracker-sync-delay-ms", 2000)) {
             runCatching { components.trackers.sync.tick() }
