@@ -972,6 +972,26 @@ try {
     await page.getByRole('heading', { name: catalog.migration.from, exact: true }).waitFor();
     await page.getByRole('heading', { name: catalog.migration.to, exact: true }).waitFor();
 
+    // Both sides link to the work here and on its source's site, in another tab.
+    const links = (side) =>
+      page
+        .getByRole('region', { name: catalog.migration[side], exact: true })
+        .getByRole('link')
+        .evaluateAll((anchors) =>
+          anchors.map((anchor) => ({ text: anchor.textContent.trim(), href: anchor.getAttribute('href'), target: anchor.target })),
+        );
+
+    for (const [side, internal] of [
+      ['from', '/manga/unknown/' + id],
+      ['to', '/search/second.source/'],
+    ]) {
+      const [here, site] = await links(side);
+
+      assert.ok(here.text.startsWith(catalog['checks.openWork']) && here.href.startsWith(internal), JSON.stringify(here));
+      assert.ok(site.text.startsWith(catalog['search.text12']) && /^https?:/.test(site.href), JSON.stringify(site));
+      assert.deepEqual([here.target, site.target], ['_blank', '_blank']);
+    }
+
     // Each cover keeps its small frame instead of filling the dialog.
     for (const cover of await page.locator('.migration-cover').all()) {
       assert.ok((await cover.boundingBox()).width < 120);

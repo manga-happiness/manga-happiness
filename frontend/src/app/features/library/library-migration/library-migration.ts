@@ -1,6 +1,9 @@
-import { LucideArrowLeft, LucideArrowRight, LucideLoaderCircle } from '@lucide/angular';
+import { LucideArrowLeft, LucideArrowRight, LucideBookOpen, LucideExternalLink, LucideLoaderCircle } from '@lucide/angular';
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
 import type { OnInit } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import type { Params } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { DialogModule } from '@openng/optimus-ui/dialog';
@@ -9,16 +12,19 @@ import { LibraryApi } from '../../../core/api/library-api.js';
 import { errorMessage } from '../../../core/api/api-errors.js';
 import type { Details, Manga, Source } from '../../../core/api/catalog.models.js';
 import { LibraryEntries } from '../../../core/library/library-entries.js';
+import { savedMangaRoute } from '../../../core/library/manga-route.js';
 import { RuntimeStatus } from '../../../core/runtime-status/runtime-status.js';
 import { SourceAvailability } from '../../../core/source-availability/source-availability.js';
 import { UiNumber } from '../../../shared/presentation/ui-number.js';
 import { MangaCover } from '../../../shared/ui/manga-cover/manga-cover.js';
+import { catalogMangaRoute } from '../../catalog/catalog-route.js';
 import { SearchPage } from '../../catalog/search-page/search-page.js';
 
 /**
  * Explicit migration of a library work to another installed source, in a dialog of two steps: the
  * global search of the eligible sources for the work's title, then the confirmation of the chosen
- * result with its source, its chapter count and whether the downloads are kept. Closing the dialog
+ * result with its source, its chapter count, links to both works here and on their source sites,
+ * and whether the downloads are kept. Closing the dialog
  * cancels every search still running or waiting; going back keeps the results.
  */
 @Component({
@@ -26,7 +32,11 @@ import { SearchPage } from '../../catalog/search-page/search-page.js';
   imports: [
     LucideArrowLeft,
     LucideArrowRight,
+    LucideBookOpen,
+    LucideExternalLink,
     LucideLoaderCircle,
+    NgTemplateOutlet,
+    RouterLink,
     TranslatePipe,
     ButtonModule,
     DialogModule,
@@ -45,11 +55,14 @@ export class LibraryMigration implements OnInit {
   private readonly availability = inject(SourceAvailability);
   private readonly destroyRef = inject(DestroyRef);
   readonly data = input.required<Details>();
+  /** Query parameters that keep the library the work page was opened from. */
+  readonly originParams = input<Params>({});
   readonly confirmed = output<Details>();
   readonly cancelled = output<void>();
   private readonly targetState = signal<Source[] | null>(null);
   private readonly selectedState = signal<Manga | null>(null);
   private readonly chaptersState = signal<number | null>(null);
+  private readonly detailsUrlState = signal<string | null>(null);
   private readonly chaptersErrorState = signal('');
   private readonly errorState = signal('');
   private readonly confirmingState = signal(false);
@@ -73,6 +86,15 @@ export class LibraryMigration implements OnInit {
 
     return { manga, chapters: chapters.length, unknownSource: manga.sourceId === 'unknown' };
   });
+  protected readonly currentRoute = computed(() => savedMangaRoute(this.data().manga));
+  /** The chosen result's page, which redirects to its library page when the work is already saved. */
+  protected readonly targetRoute = computed(() => {
+    const manga = this.selectedState();
+
+    return manga && catalogMangaRoute(manga.sourceId, manga.id);
+  });
+  /** The chosen work on its source's site; some sources give the address only in the details. */
+  protected readonly targetUrl = computed(() => this.selectedState()?.url ?? this.detailsUrlState());
   /** Each choice of a result; a late chapter count of an earlier choice is ignored. */
   private choice = 0;
   private reads: AbortController | undefined;
@@ -186,6 +208,7 @@ export class LibraryMigration implements OnInit {
     this.reads?.abort();
     const reads = (this.reads = new AbortController());
 
+    this.detailsUrlState.set(null);
     this.chaptersState.set(null);
     this.chaptersErrorState.set('');
 
@@ -193,6 +216,7 @@ export class LibraryMigration implements OnInit {
       const details = await this.catalog.details(manga.sourceId, manga.id, false, 'ALL', reads.signal);
 
       if (choice === this.choice) {
+        this.detailsUrlState.set(details.manga.url);
         this.chaptersState.set(details.chapters.length);
       }
     } catch (error) {
