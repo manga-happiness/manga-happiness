@@ -102,7 +102,7 @@
               'checks.runSummary'
                 | translate
                   : {
-                      origin: ('checks.origin.' + run.origin | translate),
+                      origin: ('checks.origin.' + (run.scope === 'RETRY' ? run.scope : run.origin) | translate),
                       state: ('checks.state.' + run.state | translate),
                       date: (run.startedAt | uiDate: 'dateTime'),
                     }

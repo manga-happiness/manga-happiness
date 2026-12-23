@@ -83,6 +83,7 @@ const codes: Record<string, string> = {
   INVALID_CATEGORY_NAME: 'automationErrors.INVALID_CATEGORY_NAME',
   CHECK_ALREADY_RUNNING: 'automationErrors.CHECK_ALREADY_RUNNING',
   CHECK_RUN_NOT_FOUND: 'automationErrors.CHECK_RUN_NOT_FOUND',
+  NOTHING_TO_RETRY: 'automationErrors.NOTHING_TO_RETRY',
   INVALID_CRON: 'automationErrors.INVALID_CRON',
   CRON_NEVER_FIRES: 'automationErrors.CRON_NEVER_FIRES',
   CRON_TOO_FREQUENT: 'automationErrors.CRON_TOO_FREQUENT',

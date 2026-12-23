@@ -80,6 +80,12 @@
               <span class="nav-count">{{ runtime.pending().length | uiNumber }}</span>
             }
           </a>
+          <a routerLink="/library-update-errors" routerLinkActive="selected" ariaCurrentWhenActive="page">
+            <svg lucideRefreshCwOff aria-hidden="true"></svg>{{ 'updateErrors.menu' | translate }}
+            @if (runtime.updateErrors()) {
+              <span class="nav-count">{{ runtime.updateErrors() | uiNumber }}</span>
+            }
+          </a>
         }
         @if (admin()) {
           <hr class="sidebar-nav-divider" />
@@ -251,6 +257,13 @@
                       <svg lucideShieldAlert aria-hidden="true"></svg>{{ 'shell.text09' | translate }}
                       @if (runtime.pending().length) {
                         <span class="nav-count">{{ runtime.pending().length | uiNumber }}</span>
+                      }
+                      <svg lucideChevronRight class="mobile-more-chevron" aria-hidden="true"></svg>
+                    </a>
+                    <a routerLink="/library-update-errors" routerLinkActive="selected" ariaCurrentWhenActive="page" (click)="closeMore()">
+                      <svg lucideRefreshCwOff aria-hidden="true"></svg>{{ 'updateErrors.menu' | translate }}
+                      @if (runtime.updateErrors()) {
+                        <span class="nav-count">{{ runtime.updateErrors() | uiNumber }}</span>
                       }
                       <svg lucideChevronRight class="mobile-more-chevron" aria-hidden="true"></svg>
                     </a>

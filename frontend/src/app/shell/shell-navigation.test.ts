@@ -40,7 +40,7 @@ function block(source: string, condition: string): string {
 describe('shell navigation by role', () => {
   const destinations = (markup: string) => [...markup.matchAll(/routerLink="([^"]+)"/g)].map((link) => link[1]);
   const personal = ['/history', '/my-categories', '/preferences'];
-  const curation = ['/server-categories', '/server-library', '/downloads', '/import/chapters', '/interventions'];
+  const curation = ['/server-categories', '/server-library', '/downloads', '/import/chapters', '/interventions', '/library-update-errors'];
   const administration = ['/users', '/logs', '/settings'];
   const barDestinations = ['/my-library', '/updates', '/history'];
 
@@ -67,6 +67,17 @@ describe('shell navigation by role', () => {
     expect(moreCurator).toContain('<svg lucideTag ');
     expect(more).toContain('<svg lucideTags ');
     expect(bar).toContain('class="mobile-more-button"');
+  });
+
+  it('counts the works with update errors in both menus and omits the count at zero', () => {
+    for (const menu of [block(nav, 'curator()'), moreCurator]) {
+      const count = block(menu, 'runtime.updateErrors()');
+
+      expect(count).toContain('{{ runtime.updateErrors() | uiNumber }}');
+      expect(menu.replace(count, '')).not.toContain('runtime.updateErrors()');
+    }
+
+    expect(read('../app.routes.ts')).toMatch(/path: 'library-update-errors',\s+canActivate: \[curator\]/);
   });
 
   it('keeps history and updates available to readers and protects sources and logs', () => {

@@ -22,6 +22,8 @@ export interface CheckItem {
   url: string | null;
   /** Source segment of the work's page. */
   librarySourceId: string | null;
+  /** The status of an HTTP failure, when the source reported one. */
+  httpStatus: number | null;
 }
 
 export interface CheckItemsPage {
@@ -46,6 +48,8 @@ export interface CheckRun {
   startedAt: number;
   finishedAt: number | null;
   counts: CheckCounts;
+  /** `RETRY` runs check only works listed in "Erros na atualização da biblioteca". */
+  scope: 'LIBRARY' | 'WORK' | 'RETRY';
 }
 
 /** The automatic updates of the server library and which works they skip. */

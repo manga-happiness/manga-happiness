@@ -194,6 +194,13 @@ export const routes: Routes = [
             loadComponent: () => import('./features/users/users-page/users-page.js').then((m) => m.UsersPage),
           },
           {
+            // Library works whose latest chapter check failed.
+            path: 'library-update-errors',
+            canActivate: [curator],
+            loadComponent: () =>
+              import('./features/library-update-errors/update-errors-page/update-errors-page.js').then((m) => m.UpdateErrorsPage),
+          },
+          {
             path: 'interventions',
             canActivate: [curator],
             loadComponent: () =>

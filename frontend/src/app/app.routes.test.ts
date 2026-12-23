@@ -52,6 +52,7 @@ const minimum: Record<string, Role | null> = {
   interventions: 'curator',
   'interventions/:id': 'curator',
   'interventions/:id/browser': 'curator',
+  'library-update-errors': 'curator',
   settings: 'admin',
   users: 'admin',
   logs: 'admin',

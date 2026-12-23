@@ -18,6 +18,7 @@ const invalidationAreas = [
   'logs',
   'chapter-maintenance',
   'imports',
+  'library-update-errors',
   'chapter-status',
   'reading-history',
   'updates',

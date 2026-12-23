@@ -1,5 +1,6 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { DownloadsApi } from '../api/downloads-api.js';
+import { LibraryUpdateErrorsApi } from '../api/library-update-errors-api.js';
 import { RuntimeApi } from '../api/runtime-api.js';
 import type { Snapshot } from '../api/runtime.models.js';
 import { jobTerminal } from '../api/downloads.models.js';
@@ -12,7 +13,7 @@ const pendingStates = ['WAITING_FOR_BROWSER', 'WAITING_FOR_HUMAN', 'VALIDATING',
 
 const emptySnapshot = (): Snapshot => ({ cursor: 0, jobs: [], sessions: [], interventions: [] });
 
-type Projection = 'snapshot' | 'library';
+type Projection = 'snapshot' | 'library' | 'update-errors';
 
 class ProjectionRefreshes {
   readonly pending = new Set<Projection>();
@@ -27,6 +28,7 @@ class ProjectionRefreshes {
 export class RuntimeStatus {
   private readonly downloadsApi = inject(DownloadsApi);
   private readonly runtimeApi = inject(RuntimeApi);
+  private readonly updateErrorsApi = inject(LibraryUpdateErrorsApi);
   private readonly sources = inject(SourceAvailability);
   private readonly auth = inject(AuthSession);
   private readonly library = inject(LibraryEntries);
@@ -43,6 +45,8 @@ export class RuntimeStatus {
   private readonly logsListeners = new Set<() => void>();
   private readonly chapterMaintenanceListeners = new Set<() => void>();
   private readonly importsListeners = new Set<() => void>();
+  private readonly updateErrorsState = signal(0);
+  private readonly updateErrorsListeners = new Set<() => void>();
   private readonly coordinator = new SseCoordinator({
     openEvents: () => this.runtimeApi.events(),
     status: (status, reconnected) => {
@@ -111,6 +115,13 @@ export class RuntimeStatus {
         return;
       }
 
+      if (area === 'library-update-errors') {
+        void this.schedule('update-errors');
+        this.updateErrorsListeners.forEach((listener) => listener());
+
+        return;
+      }
+
       if (area === 'source-management') {
         void this.sources.reloadSourceManagement();
       } else if (area === 'library' || revision === undefined || revision > this.snapshot().cursor) {
@@ -172,6 +183,13 @@ export class RuntimeStatus {
     return () => this.importsListeners.delete(listener);
   }
 
+  /** The works with a failed chapter check changed, or a run started or ended (curators and administrators only). */
+  onLibraryUpdateErrorsChange(listener: () => void): () => void {
+    this.updateErrorsListeners.add(listener);
+
+    return () => this.updateErrorsListeners.delete(listener);
+  }
+
   onChapterMaintenanceChange(listener: () => void): () => void {
     this.chapterMaintenanceListeners.add(listener);
 
@@ -181,6 +199,8 @@ export class RuntimeStatus {
   /** Translation key of the SSE connection state. */
   readonly connection = this.connectionState.asReadonly();
   readonly activeJobs = computed(() => this.snapshotState().jobs.filter((job) => !jobTerminal(job.status)).length);
+  /** How many library works have a failed chapter check, whatever the filters of their page. */
+  readonly updateErrors = this.updateErrorsState.asReadonly();
   readonly pending = computed(() => this.snapshotState().interventions.filter((i) => pendingStates.includes(i.state)));
 
   constructor() {
@@ -235,13 +255,20 @@ export class RuntimeStatus {
     this.refreshes = new ProjectionRefreshes();
     this.initialization = undefined;
     this.snapshotState.set(emptySnapshot());
+    this.updateErrorsState.set(0);
   }
 
   private async reconcile() {
     const sources = this.sources.reloadSources();
 
     if (this.auth.hasRole('curator')) {
-      await Promise.all([sources, this.refresh(), this.sources.reloadSourceManagement(), this.schedule('library')]);
+      await Promise.all([
+        sources,
+        this.refresh(),
+        this.sources.reloadSourceManagement(),
+        this.schedule('library'),
+        this.schedule('update-errors'),
+      ]);
     } else {
       await sources;
     }
@@ -269,6 +296,12 @@ export class RuntimeStatus {
       try {
         if (area === 'library') {
           await this.library.reload();
+        } else if (area === 'update-errors') {
+          const { total } = await this.updateErrorsApi.count();
+
+          if (this.refreshes === refreshes) {
+            this.updateErrorsState.set(total);
+          }
         } else {
           const snapshot = await this.downloadsApi.snapshot();
 

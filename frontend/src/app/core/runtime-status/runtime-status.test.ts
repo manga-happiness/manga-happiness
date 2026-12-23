@@ -4,6 +4,7 @@ import { Injector, signal } from '@angular/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Role } from '../api/auth.models.js';
 import { DownloadsApi } from '../api/downloads-api.js';
+import { LibraryUpdateErrorsApi } from '../api/library-update-errors-api.js';
 import { RuntimeApi } from '../api/runtime-api.js';
 import { SourceAvailability } from '../source-availability/source-availability.js';
 import { LibraryEntries } from '../library/library-entries.js';
@@ -140,6 +141,7 @@ function tab(role: Role | null = 'curator') {
   };
   const library = { reload: vi.fn(async () => []) };
   const downloads = { snapshot: vi.fn(async () => snapshot(5)) };
+  const updateErrors = { count: vi.fn(async () => ({ total: 0 })) };
   const injector = Injector.create({
     providers: [
       RuntimeStatus,
@@ -147,6 +149,7 @@ function tab(role: Role | null = 'curator') {
       { provide: LibraryEntries, useValue: library },
       { provide: SourceAvailability, useValue: sources },
       { provide: DownloadsApi, useValue: downloads },
+      { provide: LibraryUpdateErrorsApi, useValue: updateErrors },
       RuntimeApi,
       { provide: HttpClient, useValue: {} },
     ],
@@ -154,7 +157,7 @@ function tab(role: Role | null = 'curator') {
 
   injectors.push(injector);
 
-  return { runtime: injector.get(RuntimeStatus), auth, sources, library, downloads };
+  return { runtime: injector.get(RuntimeStatus), auth, sources, library, downloads, updateErrors };
 }
 
 async function grant(index: number) {
@@ -163,6 +166,43 @@ async function grant(index: number) {
 
   return Stream.opened.at(-1)!;
 }
+
+it('reads the number of works with update errors at the start and on every notice, in each curator tab', async () => {
+  const owner = tab('curator');
+  const follower = tab('admin');
+
+  owner.updateErrors.count.mockResolvedValue({ total: 4 });
+  follower.updateErrors.count.mockResolvedValue({ total: 4 });
+  await Promise.all([owner.runtime.initialize(), follower.runtime.initialize()]);
+  expect(owner.runtime.updateErrors()).toBe(4);
+  const stream = await grant(0);
+  const changed = vi.fn();
+  const stop = follower.runtime.onLibraryUpdateErrorsChange(changed);
+
+  owner.updateErrors.count.mockResolvedValue({ total: 3 });
+  follower.updateErrors.count.mockResolvedValue({ total: 3 });
+  stream.event('library-update-errors', { revision: 2 });
+  await settle();
+  expect(owner.runtime.updateErrors()).toBe(3);
+  expect(follower.runtime.updateErrors()).toBe(3);
+  expect(changed).toHaveBeenCalledOnce();
+  stop();
+  stream.event('library-update-errors', { revision: 3 });
+  await settle();
+  expect(changed).toHaveBeenCalledOnce();
+});
+
+it('never reads the update errors for a reader', async () => {
+  const reader = tab('reader');
+
+  await reader.runtime.initialize();
+  const stream = await grant(0);
+
+  stream.event('library-update-errors', { revision: 2 });
+  await settle();
+  expect(reader.updateErrors.count).not.toHaveBeenCalled();
+  expect(reader.runtime.updateErrors()).toBe(0);
+});
 
 it('forwards only the reading history revision from the elected tab to followers', async () => {
   const owner = tab('reader');

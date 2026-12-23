@@ -573,7 +573,9 @@ try {
   const checkNavigation = async (currentPage, role) => {
     const personal = ['/history', '/my-categories', '/preferences'];
     const curated = role !== 'reader';
-    const curation = curated ? ['/server-categories', '/server-library', '/downloads', '/import/chapters', '/interventions'] : [];
+    const curation = curated
+      ? ['/server-categories', '/server-library', '/downloads', '/import/chapters', '/interventions', '/library-update-errors']
+      : [];
     const administration = role === 'admin' ? ['/users', '/logs', '/settings'] : [];
     const primary = ['/my-library', '/updates', '/history'];
     const destinations = (selector) => currentPage.locator(selector).evaluateAll((links) => links.map((link) => link.getAttribute('href')));

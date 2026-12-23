@@ -114,6 +114,7 @@ async function handle(request, response) {
       '/api/downloads': snapshot,
       '/api/library': url.search ? { items: library, hasMore: false, libraryEmpty: library.length === 0 } : library,
       '/api/library/filters': {},
+      '/api/library/update-errors/count': { total: 0 },
       '/api/me/reading-progress/library': {},
       '/api/categories': [],
       '/api/sources': [],

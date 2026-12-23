@@ -43,7 +43,11 @@
                 {{ (item.discovered > 0 ? 'checks.itemNews' : 'checks.itemNoNews') | translate: { count: item.discovered } }}
               }
               @case ('FAILED') {
-                {{ 'checks.itemFailed' | translate: { reason: (reasonKey(item.reason ?? '') | translate) } }}
+                @let reason = failure(item.reason ?? '', item.httpStatus);
+                {{ 'checks.itemFailed' | translate: { reason: (reason.title | translate: reason.params) } }}
+                @if (reason.explanation; as explanation) {
+                  <span class="block">{{ explanation | translate }}</span>
+                }
               }
               @case ('SKIPPED') {
                 {{ 'checks.itemSkipped' | translate: { reason: (reasonKey(item.reason ?? '') | translate) } }}

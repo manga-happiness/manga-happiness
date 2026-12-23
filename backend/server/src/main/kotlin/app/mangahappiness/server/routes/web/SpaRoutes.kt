@@ -101,6 +101,7 @@ internal val SPA_PATHS =
         "/sources/repositories",
         "/sources/search",
         "/settings",
+        "/library-update-errors",
         "/interventions",
         "/interventions/{id}",
         "/interventions/{id}/browser",

@@ -6,10 +6,10 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { DialogModule } from '@openng/optimus-ui/dialog';
 import type { CheckRun } from '../../../core/api/automation.models.js';
+import { checkFailure, checkReasonKey } from '../../../core/api/check-reasons.js';
 import { mangaRoute } from '../../../core/library/manga-route.js';
 import { SourceAvailability } from '../../../core/source-availability/source-availability.js';
 import { MangaCover } from '../../../shared/ui/manga-cover/manga-cover.js';
-import { checkReasonKey } from '../data-access/check-reasons.js';
 import { CheckRunWorksState } from '../data-access/check-run-works.js';
 
 /** Distance from the end of the list, in pixels, at which the next page starts loading. */
@@ -34,6 +34,7 @@ export class CheckRunWorks implements OnInit {
 
   protected readonly route = mangaRoute;
   protected readonly reasonKey = checkReasonKey;
+  protected readonly failure = checkFailure;
 
   ngOnInit() {
     void this.works.open(this.run().id);

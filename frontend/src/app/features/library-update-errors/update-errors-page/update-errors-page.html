@@ -1,0 +1,119 @@
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">{{ 'updateErrors.eyebrow' | translate }}</p>
+    <h1>
+      {{ 'updateErrors.title' | translate }}
+      @if (errors.total()) {
+        <span class="heading-count">{{ errors.total() | uiNumber }}</span>
+      }
+    </h1>
+    <p>{{ 'updateErrors.description' | translate }}</p>
+  </div>
+  @if (errors.total()) {
+    <div class="flex flex-wrap gap-2">
+      <p-button
+        [label]="'updateErrors.retryAll' | translate"
+        [ariaLabel]="'updateErrors.retryAllLabel' | translate"
+        [loading]="errors.busy() === 'all'"
+        [disabled]="errors.running() || !!errors.busy() || !errors.retryable()"
+        (onClick)="errors.retryAll()"
+      >
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+      <button type="button" class="button subtle" [disabled]="!!errors.busy()" (click)="clear()">
+        {{ 'updateErrors.clear' | translate }}
+      </button>
+    </div>
+  }
+</div>
+@if (errors.actionError()) {
+  <div role="alert" class="notice error">{{ errors.actionError() | translate }}</div>
+}
+@if (errors.notice(); as notice) {
+  <p role="status" class="notice success">{{ notice.message | translate: { count: notice.count } }}</p>
+}
+@if (errors.running() && errors.total()) {
+  <p role="status" class="notice">{{ 'updateErrors.running' | translate }}</p>
+}
+<div class="mb-6 flex flex-wrap items-start gap-4">
+  <app-chapter-status-filter
+    class="min-w-56"
+    [labelled]="true"
+    [selected]="errors.statuses()"
+    (selectedChange)="errors.chooseStatuses($event)"
+  />
+  <app-nsfw-toggle [hide]="errors.hideNsfw()" [hidden]="errors.hiddenNsfw()" (hideChange)="errors.chooseHideNsfw($event)" />
+</div>
+@for (section of errors.sections(); track section.key) {
+  <section class="panel mb-6" [attr.aria-labelledby]="'update-errors-' + $index">
+    <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <h2 class="m-0 text-lg" [id]="'update-errors-' + $index">{{ section.failure.title | translate: section.failure.params }}</h2>
+      <span class="muted text-sm">{{ 'updateErrors.groupCount' | translate: { count: (section.count | uiNumber) } }}</span>
+    </div>
+    @if (section.failure.explanation; as explanation) {
+      <p class="muted mt-1 mb-0 text-sm">{{ explanation | translate }}</p>
+    }
+    @if (section.failure.verification) {
+      <a class="mt-1 inline-block inline-link text-sm" routerLink="/interventions">{{ 'updateErrors.openVerifications' | translate }}</a>
+    }
+    <ul class="m-0 mt-4 grid list-none gap-4 p-0">
+      @for (item of section.items; track item.libraryId) {
+        <li class="flex items-center gap-3">
+          <span class="relative block aspect-[2/3] w-12 shrink-0 overflow-hidden rounded">
+            <app-manga-cover [url]="item.coverUrl" [title]="item.title" />
+          </span>
+          <div class="min-w-0 flex-1 wrap-anywhere">
+            <div>{{ item.title }}</div>
+            <div class="muted text-sm">
+              {{ availability.sourceName(item.sourceId) }} ·
+              {{ 'updateErrors.failedAt' | translate: { date: (item.failedAt | uiDate: 'dateTime') } }}
+            </div>
+            <div class="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+              <a class="inline-link" [routerLink]="route(item.sourceId, item.libraryId)" [queryParams]="origin">
+                {{ 'updateErrors.openWork' | translate }}
+              </a>
+              @if (item.retryable) {
+                <button
+                  type="button"
+                  class="text-button"
+                  [disabled]="errors.running() || !!errors.busy()"
+                  [attr.aria-label]="'updateErrors.retryOneLabel' | translate: { title: item.title }"
+                  (click)="errors.retry(item.libraryId)"
+                >
+                  {{ 'updateErrors.retryOne' | translate }}
+                </button>
+              } @else {
+                <span class="muted">{{ 'updateErrors.noSource' | translate }}</span>
+              }
+            </div>
+          </div>
+        </li>
+      }
+    </ul>
+  </section>
+} @empty {
+  @if (errors.loaded()) {
+    <p class="muted" role="status">{{ (errors.filtered() ? 'updateErrors.emptyFiltered' : 'updateErrors.empty') | translate }}</p>
+  } @else if (!errors.loadError()) {
+    <p class="muted" role="status">{{ 'updateErrors.loading' | translate }}</p>
+  }
+}
+@if (errors.loadError()) {
+  <div role="alert" class="notice error">
+    {{ errors.loadError() | translate }}
+    <button type="button" class="text-button ml-2" (click)="errors.refresh()">{{ 'updateErrors.reload' | translate }}</button>
+  </div>
+}
+@if (errors.hasMore()) {
+  <div class="flex justify-center">
+    <p-button
+      severity="secondary"
+      [outlined]="true"
+      [label]="'updateErrors.more' | translate"
+      [loading]="errors.loading()"
+      (onClick)="errors.more()"
+    >
+      <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+    </p-button>
+  </div>
+}
