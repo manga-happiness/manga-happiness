@@ -236,6 +236,68 @@ class CatalogLifecycleTest {
     }
 
     @Test
+    fun `a download after a source update reads the work again once and is admitted`() {
+        val database = PersistenceFixture(directory.resolve("updated.sqlite")).also { it.installFixtureSource() }
+        val repository = BusinessRepositories(database)
+        val sources = sources(repository)
+        val downloads = DownloadService(repository, repository, sources)
+        val old = chapter.copy(reference = chapter.reference.copy(json = """{"id":"chapter","layout":"old"}"""))
+        val saved = repository.add(CatalogSnapshot(MangaDetails(manga, listOf(old), "old-revision"), time))
+        assertTrue(sources.outdated(saved))
+
+        val job = downloads.submitLibrary(saved.libraryId, saved.bindingRevision, listOf("chapter")).single()
+        assertEquals("fixture-a", job.sourceRevision)
+        assertEquals(chapter.reference, job.chapterReference)
+        assertEquals(1, details)
+        assertTrue(partials.isEmpty())
+
+        val renewed = checkNotNull(repository.entryById(saved.libraryId))
+        assertFalse(sources.outdated(renewed))
+        assertEquals(saved.bindingRevision, renewed.bindingRevision)
+        downloads.submitLibrary(saved.libraryId, saved.bindingRevision, listOf("chapter"))
+        assertEquals(1, details, "a work the installed revision read is not queried again")
+
+        // A chapter the source no longer lists is still refused, without a partial admission.
+        assertEquals(
+            "CATALOG_EXPIRED",
+            assertThrows(QueueFailure::class.java) {
+                downloads.submitLibrary(saved.libraryId, saved.bindingRevision, listOf("chapter", "missing"))
+            }.code,
+        )
+        assertEquals(1, repository.jobs().size)
+    }
+
+    @Test
+    fun `a download by the source identity also reads an outdated work again`() {
+        val database = PersistenceFixture(directory.resolve("identity.sqlite")).also { it.installFixtureSource() }
+        val repository = BusinessRepositories(database)
+        val sources = sources(repository)
+        val downloads = DownloadService(repository, repository, sources)
+        repository.add(CatalogSnapshot(MangaDetails(manga, listOf(chapter), "old-revision"), time))
+
+        assertEquals("fixture-a", downloads.submit("source", manga.reference.id, listOf("chapter")).single().sourceRevision)
+        assertEquals(1, details)
+    }
+
+    @Test
+    fun `refreshing one part of a work after a source update reads both`() {
+        for (part in listOf(CatalogPart.CHAPTERS, CatalogPart.DETAILS)) {
+            details = 0
+            val database = PersistenceFixture(directory.resolve("$part.sqlite")).also { it.installFixtureSource() }
+            val repository = BusinessRepositories(database)
+            val sources = sources(repository)
+            val saved = repository.add(CatalogSnapshot(MangaDetails(manga, listOf(chapter), "old-revision"), time))
+            time += 1_000
+
+            val refreshed = sources.refreshLibraryEntry(saved.libraryId, saved.bindingRevision, part)
+            assertEquals("fixture-a", refreshed.snapshot.details.sourceRevision)
+            assertEquals(time, refreshed.snapshot.chaptersObtainedAt)
+            assertEquals(1, details)
+            assertTrue(partials.isEmpty())
+        }
+    }
+
+    @Test
     fun `opening revalidates only a due work past the ttl, wholly when its status is skipped`() {
         val database = PersistenceFixture(directory.resolve("eligible.sqlite")).also { it.installFixtureSource() }
         val repository = BusinessRepositories(database)

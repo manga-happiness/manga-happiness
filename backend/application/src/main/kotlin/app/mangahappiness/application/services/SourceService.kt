@@ -135,6 +135,26 @@ class SourceService(
         return discovery
     }
 
+    /**
+     * Whether [entry] was last read with another revision of its source than the installed one, so its
+     * opaque references may not be what this revision understands.
+     */
+    fun outdated(entry: LibraryEntry): Boolean {
+        val binding = entry.binding ?: return false
+        return entry.snapshot.details.sourceRevision != installedRevision(binding.sourceId)
+    }
+
+    /**
+     * [entry] as the installed revision of its source reads it: the entry itself, without any query, unless
+     * it is [outdated]; then its details and chapters are read again. Waits for the source.
+     */
+    fun renewed(entry: LibraryEntry): LibraryEntry {
+        val binding = entry.binding ?: return entry
+        if (!outdated(entry)) return entry
+        loadDetails(entry.snapshot.details.manga.reference, true)
+        return current(entry.libraryId, binding, entry.bindingRevision)
+    }
+
     private fun current(
         libraryId: String,
         binding: MangaIdentity,
@@ -232,10 +252,9 @@ class SourceService(
         chapterIds: List<String>,
     ): MangaDetails {
         val identity = MangaIdentity(sourceId, mangaId)
-        val entry = library.entry(identity)
-        val snapshot =
-            catalog.snapshot(context(sourceId), identity) ?: entry?.sourceSnapshot
-                ?: throw QueueFailure("CATALOG_EXPIRED")
+        val cached = catalog.snapshot(context(sourceId), identity)
+        val entry = library.entry(identity)?.let { if (cached == null) renewed(it) else it }
+        val snapshot = cached ?: entry?.sourceSnapshot ?: throw QueueFailure("CATALOG_EXPIRED")
         val currentRevision = installedRevision(sourceId)
         return CatalogBusinessService.selectChapters(snapshot, currentRevision, chapterIds)?.shownBy(entry)
             ?: throw QueueFailure("CATALOG_EXPIRED")
@@ -246,9 +265,10 @@ class SourceService(
         expectedBindingRevision: Long,
         chapterIds: List<String>,
     ): MangaDetails {
-        val entry = libraryEntryById(libraryId)
-        if (entry.bindingRevision != expectedBindingRevision) throw QueueFailure("STALE_LIBRARY_BINDING")
-        val binding = entry.binding ?: throw QueueFailure("LIBRARY_SOURCE_UNKNOWN")
+        val saved = libraryEntryById(libraryId)
+        if (saved.bindingRevision != expectedBindingRevision) throw QueueFailure("STALE_LIBRARY_BINDING")
+        val binding = saved.binding ?: throw QueueFailure("LIBRARY_SOURCE_UNKNOWN")
+        val entry = renewed(saved)
         val revision = installedRevision(binding.sourceId)
         return CatalogBusinessService.selectChapters(entry.sourceSnapshot, revision, chapterIds)?.shownBy(entry)
             ?: throw QueueFailure("CATALOG_EXPIRED")
@@ -422,7 +442,7 @@ class SourceService(
     private fun loadDetails(
         reference: SourceReference,
         forceRefresh: Boolean,
-        part: CatalogPart = CatalogPart.ALL,
+        requestedPart: CatalogPart = CatalogPart.ALL,
         origin: DiscoveryOrigin = DiscoveryOrigin.MANUAL,
         runId: String? = null,
         discovered: (ChapterDiscovery) -> Unit = {},
@@ -430,14 +450,16 @@ class SourceService(
         val identity = MangaIdentity(reference.sourceId, reference.id)
         val membership = library.entry(identity)
         val context = context(reference.sourceId)
-        val previous =
-            if (part == CatalogPart.ALL) {
+        val kept =
+            if (requestedPart == CatalogPart.ALL) {
                 null
             } else {
                 catalog.snapshot(context, identity) ?: membership?.sourceSnapshot
                     ?: throw SourceFailure("CATALOG_EXPIRED", true)
             }
-        if (previous != null && previous.details.sourceRevision != context.sourceRevision) throw SourceFailure("CATALOG_EXPIRED", true)
+        // A part never joins what another revision of the source read: both are read again.
+        val previous = kept?.takeIf { it.details.sourceRevision == context.sourceRevision }
+        val part = if (previous == null) CatalogPart.ALL else requestedPart
         var published = false
         val result =
             catalog.details(

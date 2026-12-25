@@ -658,6 +658,11 @@ Library, chapters and reading:
   automatic selection; only the work page buttons and the retry of failed works ignore its
   rules, and opening a work queries its source only when it is due and its list outlived the
   details TTL.
+- A library work last read by another revision of its source keeps references the installed one may
+  not understand, so they are never used: a download, the refresh of a single part and **Baixar
+  enquanto lê** first read its details and chapters again, once (`SourceService.renewed`). Updating a
+  source never queries its works by itself, and readahead waits for that query outside the reader's
+  request.
 - A work whose latest check failed keeps one pending error in `library_update_errors`, recorded
   in the transaction of its run item and deleted in the transaction that updates its chapter
   list by any path, migrates the work or removes it (never by a refresh of the details alone).

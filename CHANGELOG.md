@@ -6,6 +6,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Fixed
 
+- Downloading a chapter after updating its source no longer fails with "This selection expired". The server reads the work again from the source, once, and then queues the download. **Refresh chapter list** and **Refresh manga details** failed with the same message and now work, and **Download while reading** no longer skips such a work.
 - Searching a source no longer fails with "The source returned a response in an unexpected format" when one of its filters has a choice without a name, as Asura Scans did. Global searches and **Migrate source** showed the same error for that source.
 - The **Unread** filter no longer lists works with nothing left to read. A work read to the end, for example through an OPDS client, still matched it when its source listed another version of a chapter already read, or when it kept a download from a previous source.
 - Automatic updates that skip works with unread chapters no longer skip a work a reader finished when its source lists another version of a chapter already read. Such a work stopped being checked, so its new chapters were not found.

@@ -10,6 +10,7 @@ import app.mangahappiness.application.stores.ReadaheadWatchStore
 import app.mangahappiness.application.stores.ReadingProgressStore
 import app.mangahappiness.domain.models.library.CategoryUse
 import app.mangahappiness.domain.models.library.LibraryAdmission
+import app.mangahappiness.domain.models.library.LibraryEntry
 import app.mangahappiness.domain.models.library.ReadaheadSettings
 import app.mangahappiness.domain.models.progress.ChapterIdentity
 import app.mangahappiness.domain.models.user.UserRole
@@ -25,6 +26,8 @@ class ReadaheadService(
     private val progress: ReadingProgressStore,
     private val downloads: DownloadedChapterStore,
     private val jobs: DownloadService,
+    /** Runs work that waits for the source away from the reader's request, which it must never delay. */
+    private val later: (() -> Unit) -> Unit,
 ) {
     fun settings(): ReadaheadSettings = automation.readaheadSettings()
 
@@ -84,7 +87,20 @@ class ReadaheadService(
         if (!sources.readable(binding.sourceId)) return
         if (!categories.rule(CategoryUse.READAHEAD.key).admits(categories.categoriesOf(entry.libraryId))) return
         if (!watches.claim(userId, chapter, watch)) return
+        if (sources.outdated(entry)) {
+            later { admitNext(userId, chapter, sources.renewed(entry), settings) }
+        } else {
+            admitNext(userId, chapter, entry, settings)
+        }
+    }
 
+    private fun admitNext(
+        userId: String,
+        chapter: ChapterIdentity,
+        entry: LibraryEntry,
+        settings: ReadaheadSettings,
+    ) {
+        val binding = entry.binding ?: return
         val groups = ChapterVariantBusinessService.groups(entry, downloads.ofWork(entry.libraryId, binding.sourceId, binding.mangaId))
         val chapters = ChapterVariantBusinessService.collapsed(groups, chapter.chapterId)
         if (chapters.none { ReadingProgressBusinessService.identity(it) == chapter }) return

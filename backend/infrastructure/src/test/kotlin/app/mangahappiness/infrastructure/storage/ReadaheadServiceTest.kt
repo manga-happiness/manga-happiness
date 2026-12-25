@@ -5,6 +5,7 @@ import app.mangahappiness.application.SourceRuntime
 import app.mangahappiness.application.models.ReadaheadWatch
 import app.mangahappiness.application.models.ReaderOrigin
 import app.mangahappiness.application.models.Reading
+import app.mangahappiness.application.models.RuntimeState
 import app.mangahappiness.application.services.DownloadService
 import app.mangahappiness.application.services.ReadaheadService
 import app.mangahappiness.application.services.SourceService
@@ -200,6 +201,30 @@ class ReadaheadServiceTest {
     }
 
     @Test
+    fun aWorkOfAnotherSourceRevisionIsReadAgainWithoutDelayingTheReader() {
+        val context = Context(revision = "old-revision")
+        context.open()
+        context.position(9)
+        assertTrue(context.chapters().isEmpty())
+        assertEquals(0, context.queries)
+
+        context.later.single().invoke()
+        assertEquals(listOf("51v2", "52"), context.chapters())
+        assertEquals(1, context.queries)
+        assertTrue(context.repositories.unfinished().all { it.sourceRevision == "fixture-a" })
+
+        // Read again once, the next opening admits at once.
+        context.repositories.jobs().forEach { job ->
+            assertTrue(context.repositories.updateJob(job.copy(status = JobStatus.CANCELLED)))
+        }
+        context.open()
+        context.position(9)
+        assertEquals(listOf("51v2", "52"), context.chapters())
+        assertEquals(1, context.later.size)
+        assertEquals(1, context.queries)
+    }
+
+    @Test
     fun concurrentCuratorsAdmitOnlyOneJobPerChapter() {
         val context = Context()
         val other = context.user("bia")
@@ -252,7 +277,16 @@ class ReadaheadServiceTest {
 
     private inner class Context(
         inLibrary: Boolean = true,
+        revision: String = "fixture-a",
     ) {
+        val later = mutableListOf<() -> Unit>()
+        var queries = 0
+        private val details =
+            MangaDetails(
+                Manga(SourceReference("toon", "42", "{}"), "Work"),
+                listOf(chapter("53"), chapter("52"), chapter("51v2", "51"), chapter("51"), chapter("50")),
+                "fixture-a",
+            )
         val fixture =
             PersistenceFixture(directory.resolve(UUID.randomUUID().toString() + ".sqlite")).also { it.installFixtureSource("toon") }
         val repositories = BusinessRepositories(fixture)
@@ -264,8 +298,12 @@ class ReadaheadServiceTest {
         val sources =
             SourceService(
                 Proxy.newProxyInstance(SourceRuntime::class.java.classLoader, arrayOf(SourceRuntime::class.java)) { _, method, _ ->
-                    check(method.name == "sources")
-                    listOf(SourceDescriptor("toon", "Toon", "pt-br", "1.0.0", emptyMap(), "fixture-a"))
+                    when (method.name) {
+                        "sources" -> listOf(SourceDescriptor("toon", "Toon", "pt-br", "1.0.0", emptyMap(), "fixture-a"))
+                        "state" -> RuntimeState(emptyList(), emptyList())
+                        "details" -> details.also { queries++ }
+                        else -> error("Unexpected runtime call: ${method.name}")
+                    }
                 } as SourceRuntime,
                 repositories,
                 MemoryTransientCatalog(),
@@ -277,12 +315,13 @@ class ReadaheadServiceTest {
             )
         val jobs = DownloadService(repositories, repositories, sources)
         val service =
-            ReadaheadService(watches, fixture.bean<LibraryAutomationStore>(), categories, sources, progress, repositories, jobs)
+            ReadaheadService(watches, fixture.bean<LibraryAutomationStore>(), categories, sources, progress, repositories, jobs) {
+                later +=
+                    it
+            }
         val libraryId =
             if (inLibrary) {
-                val manga = Manga(SourceReference("toon", "42", "{}"), "Work")
-                val listed = listOf(chapter("53"), chapter("52"), chapter("51v2", "51"), chapter("51"), chapter("50"))
-                library.add(CatalogSnapshot(MangaDetails(manga, listed, "fixture-a"), 1)).libraryId
+                library.add(CatalogSnapshot(details.copy(sourceRevision = revision), 1)).libraryId
             } else {
                 ""
             }

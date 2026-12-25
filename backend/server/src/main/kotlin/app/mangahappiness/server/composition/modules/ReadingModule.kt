@@ -62,6 +62,7 @@ class ReadingModule(
     val conversionSettings = registry.add(RealTimeConversionAdministration(stores.stored(), conversion))
 
     private val readaheadWatches = MemoryReadaheadWatchStore()
+    private val readaheadLogger = LoggerFactory.getLogger(ReadaheadService::class.java)
     val readahead =
         registry.add(
             ReadaheadService(
@@ -72,6 +73,11 @@ class ReadingModule(
                 stores.progress,
                 stores.downloaded,
                 downloads.service,
+                later = { work ->
+                    Thread.ofVirtual().name("manga-readahead").start {
+                        runCatching(work).onFailure { readaheadLogger.warn("Could not admit reading readahead downloads") }
+                    }
+                },
             ),
         )
 
