@@ -17,7 +17,7 @@ import { StandaloneRecovery } from '../application/services/standalone-recovery.
 import { AutomaticRecovery } from '../application/services/automatic-recovery.js';
 import { ChallengeAwareTransport } from '../infrastructure/http/challenge-aware-transport.js';
 import { ChromeWire } from '../infrastructure/http/chrome-wire.js';
-import { browserLanguage } from '../domain/services/browser-languages.js';
+import { browserLanguage, requestLanguage } from '../domain/services/browser-languages.js';
 import { hostAddressFamilies } from '../infrastructure/http/host-address-families.js';
 import { loadImpit } from '../infrastructure/http/impit-loader.js';
 
@@ -34,7 +34,7 @@ export async function loadChromeWire(): Promise<HttpWire> {
 
 export async function createStandaloneContext(options: {
   sourceId: string;
-  /** The language of the source, which its browsers ask sites for as its requests do. */
+  /** The language of the source, which both its requests and its browsers ask sites for. */
   language?: string;
   accountId?: string;
   networkKey?: string;
@@ -69,7 +69,9 @@ export async function createStandaloneContext(options: {
   wire?: HttpWire;
   onHttpResponse?: Exclude<HttpTransportOptions['onResponse'], undefined>;
 }): Promise<StandaloneContext> {
-  const wire = options.wire ?? new ChromeWire(await loadImpit(), () => session.addressFamily);
+  const wire =
+    options.wire ??
+    new ChromeWire(await loadImpit(), () => session.addressFamily, options.language ? requestLanguage(options.language) : undefined);
   const manager = options.manager ?? new SessionManager(options.store ?? new InMemorySessionStore(), options.clock);
   const session = await manager.open(
     {

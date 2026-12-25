@@ -100,7 +100,7 @@ describe('controlled Chromium browser', () => {
 
       try {
         await browser.page.goto(base);
-        expect(acceptLanguage).toMatch(/^pt-BR,pt/);
+        expect(acceptLanguage).toBe('pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7');
         expect(await browser.page.evaluate!('() => navigator.languages.join()')).toBe('pt-BR,pt,en-US,en');
       } finally {
         await browser.close();

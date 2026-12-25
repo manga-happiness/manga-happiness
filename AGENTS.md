@@ -244,10 +244,12 @@ add APK execution, Suwayomi, or automatic source updates.
   gives a source a User-Agent of its own (`fixed`), which its requests and
   challenge browser use and which skips FlareSolverr. No `MangaHappiness`
   User-Agent exists.
-- Verification browsers and automatic tasks open in the language of their source
-  (`browserLanguage` of `source-runtime`, sent to the solver as `language` since level 1.3),
-  because some sites send other languages to another address. A source of no single language
-  keeps the browser's own.
+- The runtime owns the language of a source everywhere it reaches a site: `ChromeWire` replaces the
+  source's `Accept-Language`, and verification browsers and automatic tasks open in the same languages
+  (`browser-languages.ts` of `source-runtime`, sent to the solver as `language` since level 1.3), with the
+  value a Chrome in that language sends. Sites compare them, and some send other languages to another
+  address. A source of no single language keeps the `Accept-Language` it sets, or asks for English.
+  FlareSolverr has one language for every site, its container's `LANG`, never settable per request.
 - Challenge cookies only work from the address that obtained them, and FlareSolverr or the
   challenge browser may leave by another IP family than the runner. While a site still
   challenges the replay, `StandaloneRecovery` repeats it from each IP family of the host

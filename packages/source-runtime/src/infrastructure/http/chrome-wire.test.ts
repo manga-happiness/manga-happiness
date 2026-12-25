@@ -7,6 +7,7 @@ import type { AddressInfo, Socket } from 'node:net';
 import { brotliCompressSync, gzipSync, zstdCompressSync } from 'node:zlib';
 import { DefaultHttpTransport, MemorySession } from '@manga-happiness/extractor-sdk';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { requestLanguage } from '../../domain/services/browser-languages.js';
 import { ChromeWire } from './chrome-wire.js';
 import { IMPIT_PROFILE_HEADERS } from './impit-profiles.js';
 import type { ImpitModule } from './impit-module.js';
@@ -126,6 +127,26 @@ function header(entry: (typeof seen)[number], name: string): string | undefined 
 }
 
 describe('Chrome-like source HTTP client', () => {
+  it("asks for the source's language, whatever each request sets, as its browser does", async () => {
+    const asked = async (language: string, headers: Record<string, string>) => {
+      const session = new MemorySession({ userAgent: LINUX_CHROME, policy: 'fixed' });
+      const wire = new ChromeWire(impit, () => undefined, requestLanguage(language));
+      const http = new DefaultHttpTransport({ session, wire, requestsPerSecond: 10000 });
+
+      seen = [];
+      await (await http.request({ url: `${base}/language`, headers })).body?.cancel();
+      const { raw } = seen[0]!;
+
+      return raw.filter((_, index) => index % 2 === 1 && raw[index - 1]!.toLowerCase() === 'accept-language');
+    };
+
+    expect(await asked('pt-BR', {})).toEqual(['pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7']);
+    expect(await asked('pt-BR', { 'Accept-Language': 'pt-BR' })).toEqual(['pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7']);
+    // A source of no single language chooses its own; the rest is filled with English.
+    expect(await asked('all', { 'Accept-Language': 'ja' })).toEqual(['ja']);
+    expect(await asked('all', {})).toEqual(['en-US,en;q=0.9']);
+  });
+
   it('returns redirects as they are, with every Set-Cookie, and lets the transport follow them', async () => {
     const wire = new ChromeWire(impit);
     const signal = new AbortController().signal;

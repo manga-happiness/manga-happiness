@@ -19,7 +19,7 @@ import type { RuntimeBrowser } from '../../application/ports/runtime-browser.js'
 import type { RuntimeSession } from '../../domain/models/session/runtime-session.js';
 import { assertPrivateCdpEndpoint } from './cdp-endpoints.js';
 import type { BrowserOpening } from '../../application/models/browser-opening.js';
-import { acceptedLanguages } from '../../domain/services/browser-languages.js';
+import { acceptedLanguages, acceptLanguage } from '../../domain/services/browser-languages.js';
 import type { BrowserController } from '../../application/ports/browser-controller.js';
 import type { BrowserIdentityBinding } from '../../application/ports/browser-identity-binding.js';
 
@@ -380,8 +380,13 @@ export class PlaywrightBrowserController implements BrowserController, BrowserId
           signal,
           (browser) => browser.close(),
         );
-        context = await abortable(connected.newContext({ ...settings, ...(language ? { locale: language } : {}) }), signal, (context) =>
-          context.close(),
+        context = await abortable(
+          connected.newContext({
+            ...settings,
+            ...(language ? { locale: language, extraHTTPHeaders: { 'accept-language': acceptLanguage(acceptedLanguages(language)) } } : {}),
+          }),
+          signal,
+          (context) => context.close(),
         );
       } else {
         const temporary = automatic || !this.options.profileDirectory;
@@ -400,12 +405,15 @@ export class PlaywrightBrowserController implements BrowserController, BrowserId
         }
 
         await mkdir(profile, { recursive: true, mode: 0o700 });
+        const headless = automatic || (this.options.headless ?? false);
         const executablePath = this.options.executablePath ?? process.env.MANGA_BROWSER_EXECUTABLE;
 
         context = await abortable(
           (await import('playwright')).chromium.launchPersistentContext(profile, {
             ...settings,
-            headless: automatic || (this.options.headless ?? false),
+            headless,
+            // A Chromium without a window sends the languages without their weights.
+            ...(language && headless ? { extraHTTPHeaders: { 'accept-language': acceptLanguage(acceptedLanguages(language)) } } : {}),
             timeout: this.options.launchTimeoutMs ?? 30000,
             // As a Chrome installed in that language; Playwright's `locale` would send the tag alone.
             ...(language ? { args: [`--lang=${language}`, `--accept-lang=${acceptedLanguages(language).join(',')}`] } : {}),

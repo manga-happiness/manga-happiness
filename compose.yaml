@@ -49,6 +49,8 @@ services:
     environment:
       LOG_LEVEL: warning
       LOG_HTML: 'false'
+      # The languages its browser asks sites for; use those of your sources. See docs/configuration.md.
+      LANG: ${FLARESOLVERR_LANG:-en-US,en}
     networks: [private]
     shm_size: 1gb
 

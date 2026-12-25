@@ -7,6 +7,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 ### Fixed
 
 - Verifications open in the language of their source. ToonLivre sends browsers that do not ask for Portuguese to an address that no longer exists, so its verification closed before anyone could solve it.
+- Source requests, the verification browser and automatic browser tasks send the same `Accept-Language`, that of the source. Several sources sent none or another one, which a site can compare with the browser that solved its verification. FlareSolverr asked sites for a language named `C.UTF-8`; the example Compose file now sets its `LANG`, from `FLARESOLVERR_LANG` in `.env`. **If you run FlareSolverr from a Compose file of your own, add `LANG` to it**, for example `LANG: pt-BR,pt,en-US,en`.
 - A download whose verification failed says why, for example that the browser could not open the site, instead of reading as cancelled. The downloads page explains known error codes.
 - Downloading a chapter after updating its source no longer fails with "This selection expired". The server reads the work again from the source, once, and then queues the download. **Refresh chapter list** and **Refresh manga details** failed with the same message and now work, and **Download while reading** no longer skips such a work.
 - Searching a source no longer fails with "The source returned a response in an unexpected format" when one of its filters has a choice without a name, as Asura Scans did. Global searches and **Migrate source** showed the same error for that source.

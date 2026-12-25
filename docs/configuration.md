@@ -98,6 +98,8 @@ FlareSolverr is optional. It tries to solve a verification automatically before 
 
 A verification cookie only works with the User-Agent that obtained it, and FlareSolverr always uses its own. So source requests, FlareSolverr and the verification browser all use FlareSolverr's User-Agent, which the server asks FlareSolverr for when it starts and when you change the address; without FlareSolverr they use the User-Agent of the image's Chromium, the verification browser. **Server settings > Runner** shows the one in use and where it comes from. An administrator can give one source a User-Agent of its own in **Sources**: that source then uses it for its requests and its verification browser and skips FlareSolverr, so every verification it needs is solved by hand.
 
+Sites can compare languages too. Source requests, the verification browser and automatic browser tasks ask for the language of the source, then English. FlareSolverr has one language for every site and takes no other per request: its `LANG` variable, which the example Compose file fills from `FLARESOLVERR_LANG` in `.env` (`en-US,en` by default). Set it to the language most of your sources use, for example `FLARESOLVERR_LANG=pt-BR,pt,en-US,en`. If you run FlareSolverr from a Compose file of your own, set `LANG` there: without it, its image asks sites for a language named `C.UTF-8`, which no browser does.
+
 The cookie also only works from the public address that obtained it, so FlareSolverr must reach the internet through the same connection as the server. When one of them uses IPv4 and the other IPv6, the server finds out which one the site accepts and keeps it for that source. A FlareSolverr on another network, or behind a VPN the server does not use, cannot help.
 
 ## Outbound proxies

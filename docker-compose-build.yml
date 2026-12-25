@@ -11,6 +11,7 @@ services:
     environment:
       LOG_LEVEL: warning
       LOG_HTML: 'false'
+      LANG: ${FLARESOLVERR_LANG:-en-US,en}
       TZ: America/Sao_Paulo
     volumes:
       - flare-config:/config

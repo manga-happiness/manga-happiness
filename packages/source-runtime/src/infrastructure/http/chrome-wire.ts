@@ -1,5 +1,6 @@
 import type { HttpWire, HttpWireRequest } from '@manga-happiness/extractor-sdk';
 import type { AddressFamily } from '../../domain/models/session/address-family.js';
+import type { RequestLanguage } from '../../domain/models/identity/request-language.js';
 import type { Browser, HttpMethod, Impit, ImpitResponse } from 'impit';
 import { chromeClientHints } from '../../domain/services/user-agents.js';
 import type { ImpitModule } from './impit-module.js';
@@ -25,6 +26,7 @@ export class ChromeWire implements HttpWire {
   constructor(
     private impit: ImpitModule,
     private addressFamily: () => AddressFamily | undefined = () => undefined,
+    private language?: RequestLanguage,
   ) {}
 
   async send(request: HttpWireRequest): Promise<Response> {
@@ -77,7 +79,7 @@ export class ChromeWire implements HttpWire {
     try {
       return await this.client(impitProfile(userAgent), request.proxy, family).fetch(request.url.href, {
         method: request.method.toUpperCase() as HttpMethod,
-        headers: wireHeaders(request.headers, userAgent),
+        headers: wireHeaders(request.headers, userAgent, this.language),
         ...(request.body !== undefined ? { body: request.body } : {}),
         signal: request.signal,
         redirect: 'manual',
@@ -111,14 +113,21 @@ export class ChromeWire implements HttpWire {
   }
 }
 
-/** The request headers in their order, client hints derived from the User-Agent and every profile default blanked. */
-function wireHeaders(source: Headers, userAgent: string): [string, string][] {
+/**
+ * The request headers in their order, client hints derived from the User-Agent, the language of the source's browser
+ * and every profile default blanked.
+ */
+function wireHeaders(source: Headers, userAgent: string, language?: RequestLanguage): [string, string][] {
   const headers: [string, string][] = [...chromeClientHints(userAgent)];
 
   for (const [name, value] of source) {
-    if (!CLIENT_HINTS.has(name)) {
+    if (!CLIENT_HINTS.has(name) && !(name === 'accept-language' && language?.replaces)) {
       headers.push([name, value]);
     }
+  }
+
+  if (language && (language.replaces || !source.has('accept-language'))) {
+    headers.push(['accept-language', language.header]);
   }
 
   // Fetch sends `*/*` when a request names no type, and impit's HTTP stack would add it anyway.
