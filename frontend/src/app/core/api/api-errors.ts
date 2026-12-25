@@ -184,6 +184,7 @@ const codes: Record<string, string> = {
   INVALID_IMAGE: 'errors.INVALID_IMAGE',
   INVALID_RESPONSE: 'errors.INVALID_RESPONSE',
   BROWSER_FAILED: 'interventions.ended.BROWSER_FAILED',
+  BROWSER_LOST: 'interventions.ended.BROWSER_LOST',
   COVER_TOO_LARGE: 'errors.COVER_TOO_LARGE',
   TRUNCATED_IMAGE: 'errors.TRUNCATED_IMAGE',
   COVER_NOT_FOUND: 'errors.COVER_NOT_FOUND',

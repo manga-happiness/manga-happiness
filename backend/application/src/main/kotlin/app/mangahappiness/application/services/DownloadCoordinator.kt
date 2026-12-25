@@ -481,16 +481,29 @@ class DownloadCoordinator(
         // The operation waiting for a person vanished with its runner generation: its browser and
         // intervention are gone, so the work needs an explicit new attempt (Retry).
         if (failure.code == "OPERATION_NOT_FOUND") return "BROWSER_LOST"
-        val state =
-            queue.interventions().firstOrNull { it.id == job.interventionId }?.state
-                ?: queue.sessions().firstOrNull { it.id == job.sessionId }?.status
+        val intervention = queue.interventions().firstOrNull { it.id == job.interventionId }
+        val state = intervention?.state ?: queue.sessions().firstOrNull { it.id == job.sessionId }?.status
         return when (state) {
             "BROWSER_LOST" -> "BROWSER_LOST"
             "EXPIRED" -> "INTERVENTION_EXPIRED"
-            "CANCELLED" -> "CANCELLED"
+            "CANCELLED" -> cancelledRecovery(intervention?.endReason, failure)
             else -> if (failure.code == "CANCELLED") "CANCELLED" else null
         }
     }
+
+    /**
+     * Why a verification in state `CANCELLED` ended: that state also covers the ends nobody asked for, whose
+     * download must not read as cancelled. The source's own error, when it has one, says more than the browser's.
+     */
+    private fun cancelledRecovery(
+        endReason: String?,
+        failure: SourceFailure,
+    ): String =
+        when (endReason) {
+            "SERVER_BLOCKED" -> "SERVER_BLOCKED"
+            "BROWSER_FAILED" -> failure.code.takeUnless { it in BROWSER_ENDS } ?: "BROWSER_FAILED"
+            else -> "CANCELLED"
+        }
 
     private fun failure(work: SourceWork) =
         SourceFailure(
@@ -549,5 +562,8 @@ class DownloadCoordinator(
 
     private companion object {
         const val QUEUE_LEASE = "queue"
+
+        /** Codes a waiting operation ends with when only its verification browser failed. */
+        val BROWSER_ENDS = setOf("CANCELLED", "INTERNAL_ERROR", "INTERVENTION_REQUIRED")
     }
 }

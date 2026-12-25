@@ -1,6 +1,7 @@
 import '@angular/compiler';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { errorCodeMessage } from '../../../core/api/api-errors.js';
 import type { Job } from '../../../core/api/downloads.models.js';
 import { JOB_ORIGINS } from '../../../core/api/downloads.models.js';
 import { HISTORY_PAGE_SIZES, canRedo, originChoice, pageInRange, withLiveJobs } from '../data-access/download-history.js';
@@ -112,4 +113,26 @@ it('names the history actions in both languages and confirms only the clearing',
   expect(catalog('pt-br')['downloads.clearHistory']).toBe('Limpar histórico');
   expect(catalog('pt-br')['downloads.clearHistoryConsequence']).toContain('{{count}}');
   expect(catalog('en-us')['downloads.clearHistoryConsequence']).toContain('{{count}}');
+});
+
+it('explains the failure codes it knows and always shows the code', () => {
+  const html = read('./downloads-page.html');
+
+  expect(html).toContain('@if (failureReason(job); as reason)');
+  expect(html).toContain('{{ job.errorCode }}');
+
+  for (const code of ['BROWSER_FAILED', 'BROWSER_LOST', 'SERVER_BLOCKED', 'INTERVENTION_EXPIRED', 'CANCELLED', 'INVALID_RESPONSE']) {
+    const key = errorCodeMessage(code);
+
+    expect(key, code).not.toBe('errors.generic');
+
+    for (const language of ['pt-br', 'en-us']) {
+      const texts = catalog(language) as Record<string, unknown>;
+      const nested = key.split('.').reduce<unknown>((value, part) => (value as Record<string, unknown> | undefined)?.[part], texts);
+
+      expect(texts[key] ?? nested, `${language} ${key}`).toBeTruthy();
+    }
+  }
+
+  expect(errorCodeMessage('SOMETHING_ELSE')).toBe('errors.generic');
 });

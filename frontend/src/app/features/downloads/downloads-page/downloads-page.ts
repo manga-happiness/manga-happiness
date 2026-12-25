@@ -14,6 +14,7 @@ import { ButtonModule } from '@openng/optimus-ui/button';
 import { Paginator } from '@openng/optimus-ui/paginator';
 import { TooltipModule } from '@openng/optimus-ui/tooltip';
 import type { PaginatorState } from '@openng/optimus-ui/types/paginator';
+import { errorCodeMessage } from '../../../core/api/api-errors.js';
 import { Language } from '../../../core/localization/language.js';
 import type { Job, JobAction } from '../../../core/api/downloads.models.js';
 import { JOB_ORIGINS } from '../../../core/api/downloads.models.js';
@@ -92,6 +93,13 @@ export class DownloadsPage {
 
   protected reader(job: Job) {
     return readerRoute({ sourceId: job.sourceId, mangaId: job.mangaId, chapterId: job.chapterId });
+  }
+
+  /** What the failure means, when its code has an explanation; the code itself always shows. */
+  protected failureReason(job: Job) {
+    const reason = errorCodeMessage(job.errorCode);
+
+    return reason === 'errors.generic' ? null : reason;
   }
 
   protected terminal(job: Job) {

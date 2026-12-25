@@ -31,6 +31,7 @@ import app.mangahappiness.domain.models.source.SourceFilter
 import app.mangahappiness.domain.models.source.SourcePage
 import app.mangahappiness.domain.models.source.SourcePreference
 import app.mangahappiness.domain.models.source.SourceReference
+import app.mangahappiness.domain.models.source.session.Intervention
 import app.mangahappiness.domain.models.source.session.SourceSession
 import app.mangahappiness.infrastructure.logging.LogBuffer
 import app.mangahappiness.infrastructure.logging.LogBufferAppender
@@ -312,6 +313,46 @@ class DownloadCoordinatorTest {
             runtime.waitMetadata = false
             service.retry(job.id)
             pump(coordinator) { repository.job(job.id)!!.status == JobStatus.PROCESSING }
+        }
+    }
+
+    @Test
+    fun `a download names why its verification ended instead of reading as cancelled`() {
+        val ends =
+            listOf(
+                Triple("BROWSER_FAILED", "INTERVENTION_REQUIRED", "BROWSER_FAILED"),
+                Triple("BROWSER_FAILED", "INVALID_RESPONSE", "INVALID_RESPONSE"),
+                Triple("SERVER_BLOCKED", "SERVER_BLOCKED", "SERVER_BLOCKED"),
+                Triple("CANCELLED", "CANCELLED", "CANCELLED"),
+                Triple("NO_LONGER_NEEDED", "CANCELLED", "CANCELLED"),
+            )
+        coordinator().use { coordinator ->
+            for ((index, end) in ends.withIndex()) {
+                val (endReason, failure, expected) = end
+                runtime.waitSources += "a"
+                val job = submit(chapter = "ended-$index")
+                pump(coordinator) { repository.job(job.id)!!.status == JobStatus.WAITING_FOR_HUMAN }
+                val updated = clock + index
+                runtime.interventions =
+                    listOf(
+                        Intervention(
+                            "intervention",
+                            "a",
+                            "a",
+                            "CANCELLED",
+                            "CHALLENGE",
+                            emptyList(),
+                            index + 1L,
+                            updated,
+                            endReason = endReason,
+                        ),
+                    )
+                runtime.works.replaceAll { _, work ->
+                    if (work.state == SourceWorkState.WAITING) work.copy(state = SourceWorkState.FAILED, errorCode = failure) else work
+                }
+                pump(coordinator) { repository.job(job.id)!!.status == JobStatus.FAILED }
+                assertEquals(expected, repository.job(job.id)!!.errorCode, endReason)
+            }
         }
     }
 
@@ -710,6 +751,8 @@ class DownloadCoordinatorTest {
             works.computeIfPresent(operationId) { _, work -> work.copy(state = SourceWorkState.CANCELLED) }
         }
 
+        var interventions = emptyList<Intervention>()
+
         override fun state() =
             RuntimeState(
                 (if (unopened) emptyList() else queue.jobs().map { it.sourceId }.distinct()).map {
@@ -734,7 +777,7 @@ class DownloadCoordinatorTest {
                         },
                     )
                 },
-                emptyList(),
+                interventions,
             )
 
         var available: List<SourceDescriptor> = emptyList()

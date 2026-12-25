@@ -784,7 +784,8 @@ Accounts, keys and outbound traffic:
 - Every verification ends with an `endReason` the runner publishes with its terminal
   state (`RESOLVED`, `EXPIRED`, `NO_LONGER_NEEDED`, `CANCELLED`, `BROWSER_LOST`,
   `BROWSER_FAILED`, `SERVER_BLOCKED`, `RUNNER_STOPPED`; the backend names the end of a
-  generation), and an internal failure never reads as a cancellation. A `CHALLENGE`
+  generation), and an internal failure never reads as a cancellation, neither in the verification
+  nor in the error code of the download that waited for it. A `CHALLENGE`
   verification ends with `SERVER_BLOCKED` when FlareSolverr met no challenge and its
   cookies stay challenged, or when three validations in a row stay challenged while the
   browser shows neither the Cloudflare interstitial nor a Turnstile widget. The session

@@ -142,6 +142,9 @@
         @if (job.errorCode) {
           <p class="inline-error">
             {{ 'downloads.text18' | translate }}
+            @if (failureReason(job); as reason) {
+              {{ reason | translate }}
+            }
             <span class="diagnostic">{{ job.errorCode }}</span>
           </p>
         }
