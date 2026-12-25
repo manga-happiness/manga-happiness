@@ -6,6 +6,9 @@ import type { SolverCookie } from '../../domain/models/solver/solver-cookie.js';
 import type { SolverRequest } from '../../domain/models/solver/solver-request.js';
 import type { SolverClient } from '../../application/ports/solver-client.js';
 
+/** The cookie Cloudflare issues once a challenge is solved. */
+const CLEARANCE_COOKIE = 'cf_clearance';
+
 function flareProxy(address: string) {
   const url = new URL(address);
   const username = decodeURIComponent(url.username);
@@ -64,14 +67,19 @@ export class FlareSolverrClient implements SolverClient {
     const identity = session.identity;
     const timeoutMs = Math.max(1, Math.min(this.options.timeoutMs ?? 60000, request.timeoutMs ?? Number.POSITIVE_INFINITY));
     const signal = request.signal ? AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
-    const cookies = session.jar.getCookiesSync(request.url).map((cookie) => ({
-      name: cookie.key,
-      value: cookie.value,
-      domain: cookie.domain,
-      path: cookie.path,
-      secure: cookie.secure,
-      httpOnly: cookie.httpOnly,
-    }));
+    // The site has just refused the session's clearance. Sent along, it would come back with the solution and pass for
+    // a challenge solved now, and a solver may take it for the one it is waiting for.
+    const cookies = session.jar
+      .getCookiesSync(request.url)
+      .filter((cookie) => cookie.key !== CLEARANCE_COOKIE)
+      .map((cookie) => ({
+        name: cookie.key,
+        value: cookie.value,
+        domain: cookie.domain,
+        path: cookie.path,
+        secure: cookie.secure,
+        httpOnly: cookie.httpOnly,
+      }));
     const response = await (this.options.fetch ?? globalThis.fetch)(new URL('/v1', this.options.endpoint), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -106,7 +114,7 @@ export class FlareSolverrClient implements SolverClient {
       generation,
       userAgent: data.solution.userAgent,
       // FlareSolverr answers `ok` whether or not the page challenged it; only a solved challenge leaves `cf_clearance`.
-      challenge: data.solution.cookies.some((cookie) => cookie?.name === 'cf_clearance'),
+      challenge: data.solution.cookies.some((cookie) => cookie?.name === CLEARANCE_COOKIE),
       cookies: data.solution.cookies.map((cookie) => solverCookieInput(cookie, request.url)),
       networkKey: this.options.networkKey,
       ...(identity.proxy ? { proxy: identity.proxy } : {}),

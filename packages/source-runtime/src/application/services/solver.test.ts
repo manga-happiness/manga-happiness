@@ -93,7 +93,9 @@ describe('bounded FlareSolverr recovery', () => {
           status: 'ok',
           solution: {
             userAgent: mode === 'mismatch' ? 'Different/2' : 'Configured/1',
+            // The browser keeps the cookies it was given, so they come back with the solution.
             cookies: [
+              ...((payload.cookies as object[] | undefined) ?? []),
               {
                 name: mode === 'clear' ? 'session' : 'cf_clearance',
                 value: 'controlled-clearance',
@@ -237,6 +239,30 @@ describe('bounded FlareSolverr recovery', () => {
     ]);
     expect(browser.opens).toBe(0);
     expect(calls).toBe(1);
+    await recovery.close();
+  });
+
+  it('never sends the solver the clearance the site refused, which would come back as a solved challenge', async () => {
+    mode = 'clear';
+    const browser = new CountedBrowsers();
+    const session = await new SessionManager(new InMemorySessionStore()).open(scope, {
+      identity: { userAgent: 'Configured/1', policy: 'allow-joint-update' },
+    });
+
+    await session.mergeCookies(
+      'https://source.test/reader',
+      ['cf_clearance=refused; Path=/; Secure; HttpOnly', 'theme=dark; Path=/'],
+      session.generation,
+    );
+    const recovery = new StandaloneRecovery(
+      browser,
+      new AutomaticRecovery(new FlareSolverrClient({ endpoint, networkKey: scope.networkKey, timeoutMs: 1000 })),
+      { pollIntervalMs: 5, timeoutMs: 60000 },
+    );
+
+    await expect(recovery.recover(session, challenge, stillChallenged)).rejects.toMatchObject({ code: 'SERVER_BLOCKED' });
+    expect(payload.cookies).toMatchObject([{ name: 'theme', value: 'dark' }]);
+    expect(browser.opens).toBe(0);
     await recovery.close();
   });
 
