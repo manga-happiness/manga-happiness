@@ -796,7 +796,8 @@ class ProcessSolverBridge(
         entry: Entry,
         process: SolverProcess,
     ) {
-        if (entry.automatic && process.agreedLevel?.let { ContractLevels.atLeast(it, ContractLevels.LEVEL_1_2) } != true) {
+        val level = process.agreedLevel
+        if (entry.automatic && (level == null || !ContractLevels.atLeast(level, ContractLevels.LEVEL_1_2))) {
             // A solver process of an earlier level has no automatic browsers.
             lock.withLock { browsers.remove(entry.key) }
             finish(entry, browserClosed(entry.key, null, lost = true, unavailable().error))
@@ -804,7 +805,8 @@ class ProcessSolverBridge(
             return
         }
         // The wait class and deadline are the queue's: the solver gets the browser session only.
-        val fields = JsonObject(entry.header - "t" - "wait" - "deadline")
+        val session = JsonObject(entry.header - "t" - "wait" - "deadline")
+        val fields = level?.let { ContractLevels.browserSession(session, it) } ?: session
         process
             .request("open-browser", fields)
             .orTimeout(OPEN_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)

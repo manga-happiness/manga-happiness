@@ -31,6 +31,7 @@ export function parseStandaloneConfig(value: unknown): StandaloneConfig {
   const allowed = new Set([
     'version',
     'sourceId',
+    'language',
     'accountId',
     'networkKey',
     'sessionId',
@@ -58,7 +59,7 @@ export function parseStandaloneConfig(value: unknown): StandaloneConfig {
     }
   }
 
-  for (const key of ['accountId', 'networkKey', 'sessionId', 'sessionDirectory']) {
+  for (const key of ['language', 'accountId', 'networkKey', 'sessionId', 'sessionDirectory']) {
     if (value[key] !== undefined && typeof value[key] !== 'string') {
       throw new SourceError('INVALID_RESPONSE', `${key} must be text`);
     }
@@ -148,6 +149,7 @@ export async function createStandaloneContextFromFile(
     : undefined;
   const context = await createStandaloneContext({
     sourceId: config.sourceId,
+    ...(config.language ? { language: config.language } : {}),
     ...(config.accountId ? { accountId: config.accountId } : {}),
     networkKey,
     ...(config.sessionId ? { sessionId: config.sessionId } : {}),

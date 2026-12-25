@@ -18,6 +18,8 @@ import { browserCookieInput } from './browser-cookies.js';
 import type { RuntimeBrowser } from '../../application/ports/runtime-browser.js';
 import type { RuntimeSession } from '../../domain/models/session/runtime-session.js';
 import { assertPrivateCdpEndpoint } from './cdp-endpoints.js';
+import type { BrowserOpening } from '../../application/models/browser-opening.js';
+import { acceptedLanguages } from '../../domain/services/browser-languages.js';
 import type { BrowserController } from '../../application/ports/browser-controller.js';
 import type { BrowserIdentityBinding } from '../../application/ports/browser-identity-binding.js';
 
@@ -307,7 +309,7 @@ export class PlaywrightBrowserController implements BrowserController, BrowserId
     } = {},
   ) {}
 
-  async open(session: RuntimeSession, signal?: AbortSignal): Promise<RuntimeBrowser> {
+  async open(session: RuntimeSession, signal?: AbortSignal, opening?: Pick<BrowserOpening, 'language'>): Promise<RuntimeBrowser> {
     signal?.throwIfAborted();
     const existing = this.handles.get(session.id);
 
@@ -326,18 +328,18 @@ export class PlaywrightBrowserController implements BrowserController, BrowserId
       return pending;
     }
 
-    const opening = this.launch(session, signal);
+    const launching = this.launch(session, signal, opening?.language);
 
-    this.opening.set(session.id, opening);
+    this.opening.set(session.id, launching);
 
     try {
-      const browser = await opening;
+      const browser = await launching;
 
       this.handles.set(session.id, browser);
 
       return browser;
     } finally {
-      if (this.opening.get(session.id) === opening) {
+      if (this.opening.get(session.id) === launching) {
         this.opening.delete(session.id);
       }
     }
@@ -347,11 +349,11 @@ export class PlaywrightBrowserController implements BrowserController, BrowserId
    * A browser for an automatic task: headless, with a temporary profile seeded from the session, never
    * shared with verifications and never kept, so whatever the site stores dies with it.
    */
-  openAutomatic(session: RuntimeSession, signal?: AbortSignal): Promise<RuntimeBrowser> {
-    return this.launch(session, signal, true);
+  openAutomatic(session: RuntimeSession, signal?: AbortSignal, opening?: Pick<BrowserOpening, 'language'>): Promise<RuntimeBrowser> {
+    return this.launch(session, signal, opening?.language, true);
   }
 
-  private async launch(session: RuntimeSession, signal?: AbortSignal, automatic = false): Promise<RuntimeBrowser> {
+  private async launch(session: RuntimeSession, signal?: AbortSignal, language?: string, automatic = false): Promise<RuntimeBrowser> {
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(session.id)) {
       throw new SourceError('INVALID_RESPONSE', 'Invalid session profile identifier');
     }
@@ -378,7 +380,9 @@ export class PlaywrightBrowserController implements BrowserController, BrowserId
           signal,
           (browser) => browser.close(),
         );
-        context = await abortable(connected.newContext(settings), signal, (context) => context.close());
+        context = await abortable(connected.newContext({ ...settings, ...(language ? { locale: language } : {}) }), signal, (context) =>
+          context.close(),
+        );
       } else {
         const temporary = automatic || !this.options.profileDirectory;
         const profile = temporary
@@ -403,6 +407,8 @@ export class PlaywrightBrowserController implements BrowserController, BrowserId
             ...settings,
             headless: automatic || (this.options.headless ?? false),
             timeout: this.options.launchTimeoutMs ?? 30000,
+            // As a Chrome installed in that language; Playwright's `locale` would send the tag alone.
+            ...(language ? { args: [`--lang=${language}`, `--accept-lang=${acceptedLanguages(language).join(',')}`] } : {}),
             ...(executablePath ? { executablePath } : {}),
           }),
           signal,

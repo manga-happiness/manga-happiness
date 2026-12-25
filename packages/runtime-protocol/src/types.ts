@@ -1,13 +1,15 @@
 /** Major version of the private process contract; levels refine it inside the major. */
 export const PROTOCOL_MAJOR = 1 as const;
 /** Contract levels this definition declares, oldest first. The handshake picks one of them. */
-export const CONTRACT_LEVELS = ['1.0', '1.1', '1.2'] as const;
+export const CONTRACT_LEVELS = ['1.0', '1.1', '1.2', '1.3'] as const;
 export type ContractLevel = (typeof CONTRACT_LEVELS)[number];
 /**
  * First level of the chapter thumbnail (`Chapter.thumbnailUrl`, `getChapterThumbnail`), the automatic
  * browser task, `evaluate` and the `browserAutomation` capability. Earlier levels never carry them.
  */
 export const LEVEL_1_2 = '1.2' as const satisfies ContractLevel;
+/** First level that names the `language` a solver's browser opens in. */
+export const LEVEL_1_3 = '1.3' as const satisfies ContractLevel;
 /** Largest binary payload a single `chunk` frame may carry. */
 export const CHUNK_MAX_BYTES = 256 * 1024;
 /** Largest frame, header and payload together. */
@@ -284,6 +286,8 @@ export interface InterventionBrowserRequest {
   human: boolean;
   timeoutMs: number;
   seed?: string;
+  /** Since level 1.3: the language of the source, which the browser asks sites for. */
+  language?: string;
 }
 /**
  * Since level 1.2: a browser for an automatic task of a source. Nobody drives it, it belongs to no
@@ -299,6 +303,8 @@ export interface AutomaticBrowserRequest {
   human: false;
   timeoutMs: number;
   seed?: string;
+  /** Since level 1.3, as in an intervention's browser. */
+  language?: string;
 }
 export type BrowserSessionRequest = InterventionBrowserRequest | AutomaticBrowserRequest;
 

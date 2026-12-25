@@ -159,5 +159,59 @@
         "browser-decision": "BrowserDecision"
       }
     }
+  },
+  "1.3": {
+    "runner": {
+      "up": {
+        "hello": "Hello",
+        "ready": "Ready",
+        "heartbeat": "Heartbeat",
+        "operation": "OperationMessage12",
+        "chunk": "Chunk",
+        "stream-end": "StreamEnd",
+        "session": "SessionMessage",
+        "intervention": "InterventionMessage",
+        "reply": "Reply12",
+        "error": "Failure",
+        "need-solver": "NeedSolver",
+        "release-solver": "ReleaseSolver",
+        "open-browser": "OpenBrowser13",
+        "browser-call": "BrowserCall12",
+        "close-browser": "CloseBrowser",
+        "browser-decision": "BrowserDecision"
+      },
+      "down": {
+        "welcome": "Welcome",
+        "submit": "Submit12",
+        "cancel": "Cancel",
+        "pause": "Pause",
+        "resume": "Resume",
+        "request": "Request12",
+        "solver-granted": "SolverGranted",
+        "solver-failed": "SolverFailed",
+        "browser-opened": "BrowserOpened",
+        "browser-result": "BrowserResult12",
+        "browser-error": "BrowserError",
+        "browser-observation": "BrowserObservation",
+        "browser-closed": "BrowserClosed12",
+        "cancel-intervention": "CancelIntervention"
+      }
+    },
+    "solver": {
+      "up": {
+        "hello": "SolverHello",
+        "ready": "Ready",
+        "heartbeat": "Heartbeat",
+        "reply": "SolverReply12",
+        "error": "Failure",
+        "browser-observation": "SolverObservation",
+        "browser-lost": "SolverBrowserLost"
+      },
+      "down": {
+        "welcome": "SolverWelcome",
+        "request": "SolverRequest13",
+        "browser-decision": "BrowserDecision"
+      }
+    }
   }
 }

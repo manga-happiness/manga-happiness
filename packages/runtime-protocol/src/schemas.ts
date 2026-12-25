@@ -26,7 +26,7 @@ type Schema = Record<string, unknown>;
 /**
  * Whether the definitions being built are those of level 1.2 or later. Levels 1.0 and 1.1 keep the
  * schemas they always had, byte for byte; a type that changes at 1.2 gets a schema of its own, named
- * with the `12` suffix, and only `messages['1.2']` points to it.
+ * with the `12` suffix, and only `messages['1.2']` and later point to it.
  */
 type Next = boolean;
 
@@ -768,6 +768,53 @@ const baseDefinitions: Record<string, Schema> = {
   ),
 };
 
+/** Since level 1.3: the language tag (BCP 47) of the source whose browser opens. */
+const browserLanguage = { type: 'string', maxLength: 35, pattern: '^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$' };
+/** What the runner asks the backend from level 1.2; [added] are the fields a later level adds to every browser. */
+const openBrowser = (added: Record<string, Schema> = {}): Schema => ({
+  oneOf: [
+    message('open-browser', { ...browserSession, ...added }, browserSessionRequired),
+    message(
+      'open-browser',
+      {
+        ...automaticBrowserSession,
+        ...added,
+        wait: { enum: WAIT_CLASSES },
+        /** Epoch milliseconds after which an interactive wait no longer accepts a slot. */
+        deadline: uint,
+      },
+      [...automaticBrowserSessionRequired, 'wait'],
+    ),
+  ],
+});
+/** What the backend asks a solver process from level 1.2; [added] as in [openBrowser]. */
+const solverRequest = (added: Record<string, Schema> = {}): Schema => ({
+  oneOf: [
+    message(
+      'request',
+      {
+        rid,
+        of: { const: 'solve' },
+        sourceId,
+        url,
+        identity: solverIdentity,
+        timeoutMs: { type: 'integer', minimum: 1000, maximum: 600000 },
+        seed: delivery,
+      },
+      ['rid', 'of', 'sourceId', 'url', 'identity', 'timeoutMs'],
+    ),
+    message('request', { rid, of: { const: 'open-browser' }, ...browserSession, ...added }, ['rid', 'of', ...browserSessionRequired]),
+    message('request', { rid, of: { const: 'open-browser' }, ...automaticBrowserSession, ...added }, [
+      'rid',
+      'of',
+      ...automaticBrowserSessionRequired,
+    ]),
+    message('request', { rid, of: { const: 'close-browser' }, browser: id, collectCookies: boolean }),
+    message('request', { rid, of: { const: 'browser' }, browser: id, request: browserCallSchema(true) }),
+    message('request', { rid, of: { const: 'user-agent' } }),
+  ],
+});
+
 /** Definitions that level 1.2 adds: the new schemas of the types it changes. */
 const levelOneTwoDefinitions: Record<string, Schema> = {
   PackageManifest12: packageManifest(true),
@@ -779,21 +826,7 @@ const levelOneTwoDefinitions: Record<string, Schema> = {
     oneOf: Object.entries(repliesOf(true)).map(([kind, data]) => message('reply', { rid, of: { const: kind }, data })),
   },
   /** An intervention browser as before, or the browser of an automatic task, which waits for its slot by `wait`. */
-  OpenBrowser12: {
-    oneOf: [
-      message('open-browser', browserSession, browserSessionRequired),
-      message(
-        'open-browser',
-        {
-          ...automaticBrowserSession,
-          wait: { enum: WAIT_CLASSES },
-          /** Epoch milliseconds after which an interactive wait no longer accepts a slot. */
-          deadline: uint,
-        },
-        [...automaticBrowserSessionRequired, 'wait'],
-      ),
-    ],
-  },
+  OpenBrowser12: openBrowser(),
   BrowserCall12: message('browser-call', { call: id, browser: id, request: browserCallSchema(true) }),
   Submit12: submit(true),
   Request12: request(true),
@@ -804,39 +837,22 @@ const levelOneTwoDefinitions: Record<string, Schema> = {
     { browser: id, delivery: { anyOf: [delivery, { type: 'null' }] }, lost: boolean, error: ref('Error') },
     ['browser', 'delivery', 'lost'],
   ),
-  SolverRequest12: {
-    oneOf: [
-      message(
-        'request',
-        {
-          rid,
-          of: { const: 'solve' },
-          sourceId,
-          url,
-          identity: solverIdentity,
-          timeoutMs: { type: 'integer', minimum: 1000, maximum: 600000 },
-          seed: delivery,
-        },
-        ['rid', 'of', 'sourceId', 'url', 'identity', 'timeoutMs'],
-      ),
-      message('request', { rid, of: { const: 'open-browser' }, ...browserSession }, ['rid', 'of', ...browserSessionRequired]),
-      message('request', { rid, of: { const: 'open-browser' }, ...automaticBrowserSession }, [
-        'rid',
-        'of',
-        ...automaticBrowserSessionRequired,
-      ]),
-      message('request', { rid, of: { const: 'close-browser' }, browser: id, collectCookies: boolean }),
-      message('request', { rid, of: { const: 'browser' }, browser: id, request: browserCallSchema(true) }),
-      message('request', { rid, of: { const: 'user-agent' } }),
-    ],
-  },
+  SolverRequest12: solverRequest(),
   SolverReply12: {
     oneOf: Object.entries(solverRepliesOf(true)).map(([kind, data]) => message('reply', { rid, of: { const: kind }, data })),
   },
 };
 
+/** Definitions that level 1.3 adds: browsers open in the language of their source. */
+const levelOneThreeDefinitions: Record<string, Schema> = {
+  OpenBrowser13: openBrowser({ language: browserLanguage }),
+  SolverRequest13: solverRequest({ language: browserLanguage }),
+};
+
+const definitionsUntilOneTwo: Record<string, Schema> = { ...baseDefinitions, ...levelOneTwoDefinitions };
+
 /** Every definition of every level, by schema name. */
-export const definitions: Record<string, Schema> = { ...baseDefinitions, ...levelOneTwoDefinitions };
+export const definitions: Record<string, Schema> = { ...definitionsUntilOneTwo, ...levelOneThreeDefinitions };
 
 /**
  * Message catalogue by contract level and direction: `up` is what a process writes, `down` what
@@ -932,6 +948,18 @@ const levelOneTwo = {
   },
 } as const;
 
+/** Level 1.3: the language a browser opens in. */
+const levelOneThree = {
+  runner: {
+    ...levelOneTwo.runner,
+    up: { ...levelOneTwo.runner.up, 'open-browser': 'OpenBrowser13' },
+  },
+  solver: {
+    ...levelOneTwo.solver,
+    down: { ...levelOneTwo.solver.down, request: 'SolverRequest13' },
+  },
+} as const;
+
 /**
  * Message catalogue by contract level and direction: `up` is what a process writes, `down` what
  * the backend writes to it. The backend validates every JSON header by its `t` against this table.
@@ -940,11 +968,12 @@ export const messages = {
   [CONTRACT_LEVELS[0]]: levelOneZero,
   [CONTRACT_LEVELS[1]]: levelOneOne,
   [CONTRACT_LEVELS[2]]: levelOneTwo,
+  [CONTRACT_LEVELS[3]]: levelOneThree,
 } as const satisfies Record<string, Record<'runner' | 'solver', Record<'up' | 'down', Record<string, string>>>>;
 
 /**
- * One self-contained document per schema. A schema of levels 1.0 and 1.1 embeds only their
- * definitions, so adding a level never changes its bytes; a level 1.2 schema embeds them all.
+ * One self-contained document per schema. It embeds only the definitions of the level that added it
+ * and of earlier ones, so adding a level never changes its bytes.
  */
 const document = (name: string, defs: Record<string, Schema>): Schema => ({
   $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -955,7 +984,8 @@ const document = (name: string, defs: Record<string, Schema>): Schema => ({
 
 export const schemas = Object.fromEntries([
   ...Object.keys(baseDefinitions).map((name) => [name, document(name, baseDefinitions)]),
-  ...Object.keys(levelOneTwoDefinitions).map((name) => [name, document(name, definitions)]),
+  ...Object.keys(levelOneTwoDefinitions).map((name) => [name, document(name, definitionsUntilOneTwo)]),
+  ...Object.keys(levelOneThreeDefinitions).map((name) => [name, document(name, definitions)]),
 ]) as Record<string, Schema>;
 
 /** The properties of [value] without the session binding (`sessionId` and `generation`). */

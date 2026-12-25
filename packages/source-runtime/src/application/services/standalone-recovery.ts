@@ -119,6 +119,7 @@ export class StandaloneRecovery {
   private sharedAdmission: BrowserAdmission | undefined;
   private waitOf: (operationId: string) => OperationWait | undefined;
   private addressFamilies: () => readonly AddressFamily[];
+  private language: string | undefined;
   /** Sessions whose site blocks the server, while they open no verification; only for the generation that saw it. */
   private paused = new Map<string, { generation: number; until: number }>();
 
@@ -135,6 +136,8 @@ export class StandaloneRecovery {
       waitOf?: (operationId: string) => OperationWait | undefined;
       /** The IP families the host can reach sites by; without them every replay leaves by the one in use. */
       addressFamilies?: () => readonly AddressFamily[];
+      /** Language tag every browser opens in: the one of the source. */
+      language?: string;
     } = {},
   ) {
     this.clock = options.clock ?? systemClock;
@@ -144,6 +147,7 @@ export class StandaloneRecovery {
     this.sharedAdmission = options.browserAdmission;
     this.waitOf = options.waitOf ?? (() => undefined);
     this.addressFamilies = options.addressFamilies ?? (() => []);
+    this.language = options.language;
 
     if (![this.timeoutMs, this.pollIntervalMs, this.capacity].every((n) => Number.isSafeInteger(n) && n > 0)) {
       throw new RangeError('Intervention timeout, polling and capacity must be positive integers');
@@ -264,7 +268,12 @@ export class StandaloneRecovery {
       }
 
       try {
-        browser = await open(session, signal, { url: url.href, timeoutMs: task.timeoutMs, wait });
+        browser = await open(session, signal, {
+          url: url.href,
+          timeoutMs: task.timeoutMs,
+          wait,
+          ...(this.language ? { language: this.language } : {}),
+        });
       } catch (error) {
         signal.throwIfAborted();
 
@@ -848,7 +857,12 @@ export class StandaloneRecovery {
       signal.throwIfAborted();
 
       try {
-        browser = await this.browser.open(entry.session, signal, { interventionId: entry.id, url: entry.url, timeoutMs: entry.timeoutMs });
+        browser = await this.browser.open(entry.session, signal, {
+          interventionId: entry.id,
+          url: entry.url,
+          timeoutMs: entry.timeoutMs,
+          ...(this.language ? { language: this.language } : {}),
+        });
       } catch (error) {
         signal.throwIfAborted();
 

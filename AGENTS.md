@@ -244,6 +244,10 @@ add APK execution, Suwayomi, or automatic source updates.
   gives a source a User-Agent of its own (`fixed`), which its requests and
   challenge browser use and which skips FlareSolverr. No `MangaHappiness`
   User-Agent exists.
+- Verification browsers and automatic tasks open in the language of their source
+  (`browserLanguage` of `source-runtime`, sent to the solver as `language` since level 1.3),
+  because some sites send other languages to another address. A source of no single language
+  keeps the browser's own.
 - Challenge cookies only work from the address that obtained them, and FlareSolverr or the
   challenge browser may leave by another IP family than the runner. While a site still
   challenges the replay, `StandaloneRecovery` repeats it from each IP family of the host
@@ -319,7 +323,7 @@ add APK execution, Suwayomi, or automatic source updates.
   `rtk proxy npm run runner-contract:check` must pass. Declare every message type
   either side writes in `schemas.ts`; the backend coverage test fails for a type
   the contract lacks, and a level only grows by additions. The current
-  supported levels are `1.0`, `1.1` and `1.2`. A field or browser action a level adds to an
+  supported levels are `1.0`, `1.1`, `1.2` and `1.3`. A field or browser action a level adds to an
   existing message gets a level-suffixed schema (`Chapter12`) that only that level's catalogue
   names, so earlier schemas keep their bytes except for the levels a `welcome` may name; whoever
   writes at an earlier level drops those fields (stored chapter references included) and never

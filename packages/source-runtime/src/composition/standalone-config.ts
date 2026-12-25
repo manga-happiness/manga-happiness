@@ -3,6 +3,8 @@ import type { JsonValue, SessionCookieInput, SessionIdentity } from '@manga-happ
 export interface StandaloneConfig {
   version: 1;
   sourceId: string;
+  /** The language of the source, which its browsers open in. */
+  language?: string;
   accountId?: string;
   networkKey?: string;
   sessionId?: string;

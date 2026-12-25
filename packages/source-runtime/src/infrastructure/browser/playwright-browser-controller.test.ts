@@ -17,6 +17,7 @@ describe('controlled Chromium browser', () => {
   let controller: PlaywrightBrowserController;
   let userAgent: string | undefined;
   let observedCookie: string | undefined;
+  let acceptLanguage: string | undefined;
   let hangStarted: () => void;
 
   beforeEach(async () => {
@@ -28,6 +29,8 @@ describe('controlled Chromium browser', () => {
     server = createServer((request, response) => {
       userAgent = request.headers['user-agent'];
       observedCookie = request.headers.cookie;
+
+      if (request.url === '/') acceptLanguage = request.headers['accept-language'];
 
       if (request.url === '/hang') {
         hangStarted();
@@ -83,6 +86,25 @@ describe('controlled Chromium browser', () => {
       expect(await browser.showsChallenge()).toBe(false);
     } finally {
       await browser.close();
+    }
+  }, 20000);
+
+  it('asks sites for the language of the source, in verifications and automatic tasks', async () => {
+    const session = await new SessionManager(new InMemorySessionStore()).open(
+      { sourceId: 'test.language', accountId: 'default', networkKey: 'direct' },
+      { identity: { userAgent: 'ControlledBrowser/1', policy: 'fixed' } },
+    );
+
+    for (const open of ['open', 'openAutomatic'] as const) {
+      const browser = await controller[open](session, undefined, { language: 'pt-BR' });
+
+      try {
+        await browser.page.goto(base);
+        expect(acceptLanguage).toMatch(/^pt-BR,pt/);
+        expect(await browser.page.evaluate!('() => navigator.languages.join()')).toBe('pt-BR,pt,en-US,en');
+      } finally {
+        await browser.close();
+      }
     }
   }, 20000);
 

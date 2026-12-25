@@ -26,6 +26,7 @@
     "JsonObject": "type",
     "JsonValue": "type",
     "LEVEL_1_2": "value",
+    "LEVEL_1_3": "value",
     "levelAtLeast": "value",
     "LOG_CONTEXT_KEYS": "value",
     "LOG_CONTEXT_VALUE_MAX": "value",

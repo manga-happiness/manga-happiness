@@ -17,6 +17,7 @@ import { StandaloneRecovery } from '../application/services/standalone-recovery.
 import { AutomaticRecovery } from '../application/services/automatic-recovery.js';
 import { ChallengeAwareTransport } from '../infrastructure/http/challenge-aware-transport.js';
 import { ChromeWire } from '../infrastructure/http/chrome-wire.js';
+import { browserLanguage } from '../domain/services/browser-languages.js';
 import { hostAddressFamilies } from '../infrastructure/http/host-address-families.js';
 import { loadImpit } from '../infrastructure/http/impit-loader.js';
 
@@ -33,6 +34,8 @@ export async function loadChromeWire(): Promise<HttpWire> {
 
 export async function createStandaloneContext(options: {
   sourceId: string;
+  /** The language of the source, which its browsers ask sites for as its requests do. */
+  language?: string;
   accountId?: string;
   networkKey?: string;
   sessionId?: string;
@@ -83,6 +86,7 @@ export async function createStandaloneContext(options: {
   );
   const browser = options.browser ?? new PlaywrightBrowserController();
   const identity = new IdentityService(browser);
+  const language = options.language ? browserLanguage(options.language) : undefined;
   const recovery = new StandaloneRecovery(browser, new AutomaticRecovery(options.solver, identity, options.clock, options.solverQueue), {
     ...(options.waitOf ? { waitOf: options.waitOf } : {}),
     ...(options.clock ? { clock: options.clock } : {}),
@@ -90,6 +94,7 @@ export async function createStandaloneContext(options: {
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     ...(options.browserAdmission ? { browserAdmission: options.browserAdmission } : {}),
     addressFamilies: hostAddressFamilies,
+    ...(language ? { language } : {}),
   });
   const http = new DefaultHttpTransport({
     session,

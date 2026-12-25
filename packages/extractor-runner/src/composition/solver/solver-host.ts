@@ -228,7 +228,9 @@ export class SolverHost {
 
     try {
       const session = await this.session(message.sourceId, message.identity, message.seed);
-      const handle = await controller.open(session, AbortSignal.timeout(60000));
+      const handle = await controller.open(session, AbortSignal.timeout(60000), {
+        ...(message.language ? { language: message.language } : {}),
+      });
 
       this.browsers.set(message.browser, { handle, controller, observers: new Map(), ...(display ? { display } : {}) });
       handle.onLost(() => {

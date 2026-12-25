@@ -1,5 +1,5 @@
 import { SourceError } from '@manga-happiness/extractor-sdk';
-import { LEVEL_1_2 } from '@manga-happiness/runtime-protocol';
+import { LEVEL_1_2, LEVEL_1_3 } from '@manga-happiness/runtime-protocol';
 import type {
   AutomaticBrowserOpening,
   BrowserController,
@@ -55,6 +55,7 @@ export class RelayBrowserController implements BrowserController, BrowserIdentit
           human: false,
           timeoutMs: Math.min(3600000, Math.max(1000, opening.timeoutMs)),
           seed,
+          ...this.language(opening),
           wait: opening.wait.wait,
           ...(opening.wait.wait === 'interactive' && opening.wait.deadline !== undefined ? { deadline: opening.wait.deadline } : {}),
         },
@@ -104,6 +105,7 @@ export class RelayBrowserController implements BrowserController, BrowserIdentit
           human: true,
           timeoutMs: Math.min(3600000, Math.max(1000, opening.timeoutMs)),
           seed,
+          ...this.language(opening),
         },
         {
           observation: (observer, observation, decision) => opened.page?.observe(observer, observation, decision),
@@ -124,6 +126,11 @@ export class RelayBrowserController implements BrowserController, BrowserIdentit
     this.browsers.set(session.id, opened.browser);
 
     return opened.browser;
+  }
+
+  /** The language the browser opens in, which only level 1.3 can name. */
+  private language(opening: { language?: string }): { language?: string } {
+    return opening.language && this.relay.supports(LEVEL_1_3) ? { language: opening.language } : {};
   }
 
   /** A one-use delivery file with the session's cookies, which the browser starts with. */

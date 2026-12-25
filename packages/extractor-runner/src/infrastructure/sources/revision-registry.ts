@@ -273,7 +273,7 @@ export class RevisionRegistry implements SourceBindings {
     }
 
     const opening = (async () => {
-      const context = await this.context(sourceId, route);
+      const context = await this.context(sourceId, loaded.load.manifest.language, route);
 
       if (this.routes.get(sourceId)?.routeId !== route.routeId) {
         await context.close();
@@ -416,7 +416,7 @@ export class RevisionRegistry implements SourceBindings {
     return resolve(this.options.runtimeDirectory, 'sources', createHash('sha256').update(sourceId).digest('hex'));
   }
 
-  private async context(sourceId: string, route: SourceNetworkRoute): Promise<StandaloneContext> {
+  private async context(sourceId: string, language: string, route: SourceNetworkRoute): Promise<StandaloneContext> {
     const directory = this.stateDirectory(sourceId);
 
     if (this.options.openContext) {
@@ -425,6 +425,7 @@ export class RevisionRegistry implements SourceBindings {
 
     return createStandaloneContext({
       sourceId,
+      language,
       onHttpResponse: (status, method, origin) => {
         if (status < 200 || status >= 600) {
           return;

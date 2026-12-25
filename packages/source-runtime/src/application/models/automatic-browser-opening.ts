@@ -5,4 +5,6 @@ export interface AutomaticBrowserOpening {
   url: string;
   timeoutMs: number;
   wait: OperationWait;
+  /** Language tag the browser asks sites for; its own without one. Some sites send other languages elsewhere. */
+  language?: string;
 }

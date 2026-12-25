@@ -11,7 +11,7 @@ import { automationManifest, automationModule, FIXTURE_USER_AGENT, storePackage,
 
 const dist = (path: string) => fileURLToPath(new URL(`../../../dist/${path}`, import.meta.url));
 const detector = new URL('../../../test/detect-playwright.mjs', import.meta.url).href;
-const level = '1.2';
+const level = '1.3';
 let server: TestServer;
 const children: ChildProcessWithoutNullStreams[] = [];
 
@@ -58,7 +58,7 @@ function processOf(role: 'runner' | 'solver', script: string, runtime: string, o
 }
 
 /**
- * The test plays the backend at level 1.2: it relays the runner's automatic browsers to a headless solver.
+ * The test plays the backend at level 1.3: it relays the runner's automatic browsers to a headless solver.
  * [hold] keeps an `open-browser` waiting for its slot until the test grants it.
  */
 async function bridge(hold = false) {
@@ -124,7 +124,7 @@ async function bridge(hold = false) {
       );
     }
   });
-  await expect.poll(() => fromRunner[0], { timeout: 10000 }).toMatchObject({ t: 'hello', contract: ['1.0', '1.1', '1.2'] });
+  await expect.poll(() => fromRunner[0], { timeout: 10000 }).toMatchObject({ t: 'hello', contract: ['1.0', '1.1', '1.2', '1.3'] });
   solver.send({ t: 'welcome', level, settings: { flareSolverrTimeoutMs: 60000 } });
   runner.send({
     t: 'welcome',
@@ -176,7 +176,11 @@ describe('automatic browser tasks through the backend', () => {
     search('keys', 'title');
     await expect.poll(() => operation('keys')?.operation.state, { timeout: 60000 }).toBe('SUCCEEDED');
     expect(operation('keys')!.operation.result!.items[0]!.title).toBe('images:2');
-    expect(fromRunner.find((header) => header.t === 'open-browser')).toMatchObject({ human: false, wait: 'background' });
+    expect(fromRunner.find((header) => header.t === 'open-browser')).toMatchObject({
+      human: false,
+      wait: 'background',
+      language: 'en-US',
+    });
     expect(fromRunner.find((header) => header.t === 'open-browser')).not.toHaveProperty('interventionId');
     expect(fromRunner.some((header) => header.t === 'intervention' || header.t === 'need-solver')).toBe(false);
     expect(fromRunner.some((header) => header.t === 'close-browser')).toBe(true);
@@ -248,6 +252,7 @@ describe('automatic browser tasks through the backend', () => {
         identity: { userAgent: FIXTURE_USER_AGENT, policy: 'allow-joint-update' },
         human: false,
         timeoutMs: 30000,
+        language: 'pt-BR',
       }),
     ).toMatchObject({ t: 'reply', data: { browser: 'task-1', vnc: false } });
     await ask({ of: 'browser', browser: 'task-1', request: { action: 'goto', url: `${server.base}/page` } });
@@ -255,6 +260,7 @@ describe('automatic browser tasks through the backend', () => {
     expect(await evaluate('(input) => ({ prefix: input, images: document.images.length })', 'utl')).toMatchObject({
       data: { value: { prefix: 'utl', images: 2 } },
     });
+    expect(await evaluate('() => navigator.languages.join()')).toMatchObject({ data: { value: 'pt-BR,pt,en-US,en' } });
     expect(await evaluate('() => { throw new Error("PRIVATE-PAGE-TEXT") }')).toMatchObject({ data: { failure: 'SCRIPT_ERROR' } });
     expect(await evaluate('() => () => 1')).toMatchObject({ data: { failure: 'NOT_JSON' } });
     expect(await evaluate(`() => "x".repeat(${1024 * 1024 + 1})`)).toMatchObject({ data: { failure: 'RESULT_TOO_LARGE' } });

@@ -13,6 +13,9 @@ object ContractLevels {
     /** Chapter thumbnails (`thumbnailUrl`, `getChapterThumbnail`), automatic browsers and `browserAutomation`. */
     const val LEVEL_1_2 = "1.2"
 
+    /** The language a solver's browser opens in (`language` of `open-browser`). */
+    const val LEVEL_1_3 = "1.3"
+
     /** Methods a level added after `1.0`, by the level that added them. */
     private val METHOD_LEVELS = mapOf("getChapterThumbnail" to LEVEL_1_2)
 
@@ -57,6 +60,12 @@ object ContractLevels {
         if (atLeast(level, LEVEL_1_2) || capabilities == null || "browserAutomation" !in capabilities) return manifest
         return JsonObject(manifest + ("capabilities" to JsonObject(capabilities - "browserAutomation")))
     }
+
+    /** A solver browser session as [level] knows it: before 1.3 it names no `language`. */
+    fun browserSession(
+        session: JsonObject,
+        level: String,
+    ): JsonObject = if (atLeast(level, LEVEL_1_3)) session else JsonObject(session - "language")
 
     private fun work(value: JsonElement): JsonElement =
         (value as? JsonObject)?.let { work -> work["chapters"]?.let { JsonObject(work + ("chapters" to chapters(it))) } } ?: value

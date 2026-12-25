@@ -457,6 +457,27 @@ class ProcessSolverBridgeTest {
     }
 
     @Test
+    fun `a browser names its language only to a solver that knows it`() {
+        for ((level, language) in listOf("1.2" to null, "1.3" to JsonPrimitive("pt-BR"))) {
+            val launcher = FakeSolverLauncher { FakeSolver(level = level) }
+            val bridge = bridge(launcher)
+            bridge.receive(JsonObject(openBrowser("browser-$level") + ("language" to JsonPrimitive("pt-BR"))))
+            eventually {
+                launcher.started
+                    .singleOrNull()
+                    ?.requests("open-browser")
+                    ?.size == 1
+            }
+            val opened =
+                launcher.started
+                    .single()
+                    .requests("open-browser")
+                    .single()
+            assertEquals(language, opened["language"])
+        }
+    }
+
+    @Test
     fun `an automatic task waiting interactively closes at its deadline and a cancelled one frees its place`() {
         val launcher = FakeSolverLauncher { FakeSolver(level = "1.2") }
         val bridge = bridge(launcher)
