@@ -103,7 +103,7 @@ class StorageServiceTest {
         val paused = checkNotNull(repository.job("paused"))
         // A failed job's leftover folder has no downloaded chapter: it is never deleted here.
         val failed = job("failed", JobStatus.FAILED)
-        val processing = Files.createDirectories(directory.resolve("downloads/.processing/queued")).resolve("page")
+        val processing = Files.createDirectories(directory.resolve("downloads/staging/.processing/queued")).resolve("page")
         Files.write(processing, ByteArray(99))
         val expected = size(folder("done")) + size(folder("warned"))
         val failedBytes = size(folder("failed"))

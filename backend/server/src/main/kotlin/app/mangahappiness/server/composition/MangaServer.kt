@@ -97,7 +97,7 @@ class MangaServer private constructor(
         }
 
         /**
-         * Settles the `.processing/rewrite-*` work folders a stop left (swaps and container conversions):
+         * Settles the `rewrite-*` work folders a stop left (swaps and container conversions):
          * one INFO line with the counts, one WARN line per kept chapter; ids and codes only, never paths.
          */
         private fun recoverRewrites(components: ApplicationComponents) {

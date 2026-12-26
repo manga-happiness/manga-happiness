@@ -6,6 +6,8 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Fixed
 
+- Downloads, imports and conversions no longer fail on servers whose downloads folder belongs to another user, such as the `./downloads` Docker creates on Linux. Chapters downloaded every page and then ended with `OUTPUT_FAILED`, because the server built them in a hidden folder outside `library/` and `staging/`, the only ones the image prepares for it. It now builds them inside `staging/` and removes the old `.processing` folder when it can. Use **Download again** on the downloads that failed.
+- The server log names the error behind a download that fails for an unexpected reason.
 - Verifications open in the language of their source. ToonLivre sends browsers that do not ask for Portuguese to an address that no longer exists, so its verification closed before anyone could solve it.
 - Source requests, the verification browser and automatic browser tasks send the same `Accept-Language`, that of the source. Several sources sent none or another one, which a site can compare with the browser that solved its verification. FlareSolverr asked sites for a language named `C.UTF-8`; the example Compose file now sets its `LANG`, from `FLARESOLVERR_LANG` in `.env`. **If you run FlareSolverr from a Compose file of your own, add `LANG` to it**, for example `LANG: pt-BR,pt,en-US,en`.
 - A site that blocks the server no longer asks for a verification nobody can solve when an earlier one had expired. The server sent FlareSolverr the expired verification cookie and took its return for a new solution.

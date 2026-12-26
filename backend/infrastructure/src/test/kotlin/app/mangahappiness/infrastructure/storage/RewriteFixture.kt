@@ -164,17 +164,13 @@ internal class RewriteFixture(
         root: Path = downloads,
     ): List<OutputImage>? = LocalChapterOutputReader(root).images(chapter)
 
-    /** What is left in `.processing` under [root] by rewrites (and old identity copies). */
-    fun leftovers(root: Path = downloads): List<String> {
-        val processing = root.resolve(".processing")
-        if (!Files.isDirectory(processing, NOFOLLOW_LINKS)) return emptyList()
-        return Files.list(processing).use { list ->
-            list
-                .toList()
-                .map { it.fileName.toString() }
-                .filter { it.startsWith("rewrite-") || it.startsWith("identity-") }
-        }
-    }
+    /** What is left in the work folders under [root] by rewrites (and old identity copies). */
+    fun leftovers(root: Path = downloads): List<String> =
+        listOf("staging/.processing", ".processing")
+            .map(root::resolve)
+            .filter { Files.isDirectory(it, NOFOLLOW_LINKS) }
+            .flatMap { processing -> Files.list(processing).use { list -> list.toList().map { it.fileName.toString() } } }
+            .filter { it.startsWith("rewrite-") || it.startsWith("identity-") }
 
     /** A copy of the whole download folder at this instant, as a process stopped now would leave it. */
     fun stop(target: Path): Path {

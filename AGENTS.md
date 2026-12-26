@@ -555,7 +555,7 @@ Files and outputs:
   `source-packages/` and `runner/` (`2750` owner:`10003`) what the runner reads. The package
   store and the runner releases give every revision `0750` folders and `0640` files whatever
   the umask. In the downloads volume the backend writes only inside `library/` and
-  `staging/`, which the entrypoint gives to `MANGA_PUID:MANGA_PGID` without access for other
+  `staging/` (outputs being built or rewritten live in `staging/.processing/`), which the entrypoint gives to `MANGA_PUID:MANGA_PGID` without access for other
   users and never recursively; it never changes the mounted folder itself.
 - Reject symbolic links, junctions/reparse points and path traversal, and limit
   cleanup to owned work directories and known partial outputs. Installed packages

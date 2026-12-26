@@ -1,5 +1,6 @@
 package app.mangahappiness.infrastructure.storage
 
+import app.mangahappiness.application.FileFailure
 import app.mangahappiness.domain.models.download.DownloadedChapter
 import app.mangahappiness.infrastructure.storage.RewriteFixture.Companion.toJpeg
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -71,7 +72,7 @@ class ChapterOutputRewriteRecoveryTest {
         val chapter = fixture.download("between", cbz = false)
         val original = fixture.names(chapter)
         val corrupted = stops(chapter).getValue(RewriteStep.ORIGINAL_MOVED)
-        val work = corrupted.resolve(".processing/rewrite-${chapter.id}")
+        val work = corrupted.resolve("staging/.processing/rewrite-${chapter.id}")
         Files.delete(Files.list(work.resolve("new")).use { list -> list.toList().first { it.fileName.toString().endsWith(".jpg") } })
         val recovery = fixture.rewriter(corrupted).recover()
         assertEquals(1, recovery.undone)
@@ -96,7 +97,7 @@ class ChapterOutputRewriteRecoveryTest {
         // A CBZ is swapped by one atomic move: no marker, and only the steps before it.
         assertEquals(listOf(RewriteStep.GUARDED, RewriteStep.CHECKED), stops.keys.toList())
         val root = stops.getValue(RewriteStep.CHECKED)
-        assertTrue(Files.exists(root.resolve(".processing/rewrite-${chapter.id}/new.cbz")))
+        assertTrue(Files.exists(root.resolve("staging/.processing/rewrite-${chapter.id}/new.cbz")))
         val recovery = fixture.rewriter(root).recover()
         assertEquals(1, recovery.discarded)
         assertTrue(original.contentEquals(Files.readAllBytes(fixture.output(chapter, root))))
@@ -105,10 +106,35 @@ class ChapterOutputRewriteRecoveryTest {
     }
 
     @Test
+    fun `what a stop of an earlier version left in its work place is settled there, and the place goes away`() {
+        fun previous(root: Path): Path = root.resolve(".processing").also { Files.move(root.resolve("staging/.processing"), it) }
+        val chapter = fixture.download("earlier", cbz = false)
+        val root = stops(chapter).getValue(RewriteStep.ORIGINAL_MOVED)
+        val place = previous(root)
+        // The unfinished output of a download is built again from its pages, which are in the staging folder.
+        Files.write(Files.createDirectories(place.resolve("job-a/images")).resolve("000000__000000.png"), ByteArray(10))
+        assertEquals(OutputRewriteRecovery(1, 0, 0, emptyMap()), fixture.rewriter(root).recover())
+        assertEquals(3, fixture.served(chapter, root)?.size)
+        assertFalse(Files.exists(place))
+
+        // One that needs a person stays there, and no rewrite of the chapter starts over it.
+        val kept = fixture.download("kept", cbz = false)
+        val work = Files.createDirectories(fixture.downloads.resolve(".processing/rewrite-${kept.id}"))
+        Files.createDirectory(work.resolve("old"))
+        val aside = fixture.output(kept).resolveSibling("aside")
+        Files.move(fixture.output(kept), aside)
+        assertEquals(mapOf(kept.id to "ORIGINAL_WITHOUT_MARKER"), fixture.rewriter().recover().kept)
+        Files.move(aside, work.resolve("old/output"))
+        assertTrue(Files.isDirectory(work.resolve("old")))
+        assertThrows(FileFailure::class.java) { fixture.rewriter().rewrite(kept, toJpeg()) { false } }
+        assertTrue(Files.exists(work.resolve("old/output")))
+    }
+
+    @Test
     fun `an original without a marker is never discarded`() {
         val chapter = fixture.download("unmarked", cbz = false)
         val root = fixture.stop(directory.resolve("unmarked"))
-        val work = Files.createDirectories(root.resolve(".processing/rewrite-${chapter.id}"))
+        val work = Files.createDirectories(root.resolve("staging/.processing/rewrite-${chapter.id}"))
         Files.move(fixture.output(chapter, root), work.resolve("old"))
         val recovery = fixture.rewriter(root).recover()
         assertEquals(mapOf(chapter.id to "ORIGINAL_WITHOUT_MARKER"), recovery.kept)

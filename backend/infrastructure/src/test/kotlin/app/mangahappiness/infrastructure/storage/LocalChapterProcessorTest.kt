@@ -46,6 +46,7 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.zip.ZipFile
 
 @WithPersistence
@@ -94,12 +95,70 @@ class LocalChapterProcessorTest {
     }
 
     @Test
+    fun `an output is built without writing in the downloads folder itself, which may not be the server's`() {
+        val root = directory.resolve("downloads")
+        val seen = mutableSetOf<String>()
+        val processor =
+            LocalChapterProcessor(root, files, testTransformer(), testWriter(), archiveEntry = {
+                Files.list(root).use { list -> list.forEach { seen += it.fileName.toString() } }
+            })
+        val jobs =
+            listOf(true, false).map { cbz ->
+                repository.saveSettings(DownloadSettings(saveAsCbz = cbz, splitTallImages = false))
+                prepare("mounted-$cbz")
+            }
+        // The image prepares these two folders for the server and leaves the mounted one as it is.
+        Files.createDirectories(root.resolve("library"))
+        val posix = "posix" in root.fileSystem.supportedFileAttributeViews()
+        if (posix) Files.setPosixFilePermissions(root, PosixFilePermissions.fromString("r-xr-xr-x"))
+        try {
+            for (job in jobs) {
+                val output = processor.process(job, repository.pages(job.id)) { false }
+                assertTrue(Files.exists(root.resolve(output.path)))
+            }
+        } finally {
+            if (posix) Files.setPosixFilePermissions(root, PosixFilePermissions.fromString("rwxr-xr-x"))
+        }
+        assertEquals(setOf("library", "staging"), seen)
+        assertEquals(emptyList<Path>(), Files.list(root.resolve("staging/.processing")).use { it.toList() })
+    }
+
+    @Test
+    fun `an unexpected failure is logged by its name, without the path in its message`() {
+        val job = prepare("denied")
+        assertTrue(repository.updateJob(job.copy(status = JobStatus.PROCESSING)))
+        val denied =
+            object : app.mangahappiness.application.ChapterProcessor {
+                override fun process(
+                    job: DownloadJob,
+                    pages: List<DownloadPage>,
+                    metadata: ChapterMetadata,
+                    folder: String,
+                    cancelled: () -> Boolean,
+                ) = throw java.nio.file.AccessDeniedException("/downloads/private")
+            }
+        val buffer = LogBuffer(4L * 1024 * 1024)
+        LogBufferAppender.attach(buffer).use {
+            ProcessingCoordinator(repository, denied, log = MdcWorkLog()).use { coordinator ->
+                val deadline = System.nanoTime() + 10_000_000_000
+                while (!repository.job(job.id)!!.status.terminal && System.nanoTime() < deadline) {
+                    coordinator.tick()
+                    Thread.sleep(10)
+                }
+            }
+        }
+        assertEquals("OUTPUT_FAILED", repository.job(job.id)!!.errorCode)
+        val lines = buffer.page(LogFilter(text = "Processing failed"), null, null, 10).records.map { it.message }
+        assertEquals(listOf("Processing failed code=OUTPUT_FAILED error=AccessDeniedException"), lines)
+    }
+
+    @Test
     fun `uninstall waits for an interrupted processor to actually stop before deleting its owned files`() {
         val job = prepare("stubborn-writer")
         assertTrue(repository.updateJob(job.copy(status = JobStatus.PROCESSING)))
         val entered = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
-        val late = directory.resolve("downloads/.processing/${job.id}/late.txt")
+        val late = directory.resolve("downloads/staging/.processing/${job.id}/late.txt")
         val stubborn =
             object : app.mangahappiness.application.ChapterProcessor {
                 override fun process(
@@ -225,7 +284,7 @@ class LocalChapterProcessorTest {
         val promotedOutput = processor.process(promoted, repository.pages(promoted.id)) { false }
         val partial = directory.resolve("downloads/staging/${selected.first().id}/orphan.part")
         Files.writeString(partial, "partial")
-        val work = directory.resolve("downloads/.processing/${selected.first().id}/images")
+        val work = directory.resolve("downloads/staging/.processing/${selected.first().id}/images")
         Files.createDirectories(work)
         Files.writeString(work.resolve("cut.png"), "unfinished transform")
         val other = directory.resolve("downloads/staging/other-job/protected.png")
@@ -271,7 +330,7 @@ class LocalChapterProcessorTest {
         assertTrue(reopened.cleanupJobs("uninstall").all { it.complete })
         for (job in selected) {
             assertFalse(Files.exists(directory.resolve("downloads/staging/${job.id}")))
-            assertFalse(Files.exists(directory.resolve("downloads/.processing/${job.id}")))
+            assertFalse(Files.exists(directory.resolve("downloads/staging/.processing/${job.id}")))
             assertTrue(repository.pages(job.id).all { it.fileName == null && it.bytes == null })
             assertEquals(JobStatus.CANCELLED, repository.job(job.id)!!.status)
         }
@@ -481,7 +540,7 @@ class LocalChapterProcessorTest {
         assertTrue(repository.pages(job.id).all(files::verify))
         // Recreate only owned crash leftovers, as if a process was killed before finally.
         Files.writeString(partial, "incomplete ZIP")
-        val leftover = directory.resolve("downloads/.processing/${job.id}/images")
+        val leftover = directory.resolve("downloads/staging/.processing/${job.id}/images")
         Files.createDirectories(leftover)
         Files.writeString(leftover.resolve("incomplete.jpg"), "incomplete JPEG")
         val output =
@@ -603,7 +662,7 @@ class LocalChapterProcessorTest {
             assertEquals(output, processor.process(job, repository.pages(job.id)) { false })
             assertEquals(renders, engine.renders.size)
             assertEquals(1, log.lines.size)
-            assertFalse(Files.exists(directory.resolve("downloads/.processing/${job.id}")))
+            assertFalse(Files.exists(directory.resolve("downloads/staging/.processing/${job.id}")))
         }
     }
 
@@ -717,7 +776,7 @@ class LocalChapterProcessorTest {
             ),
             log.lines,
         )
-        assertFalse(Files.exists(directory.resolve("downloads/.processing/${job.id}")))
+        assertFalse(Files.exists(directory.resolve("downloads/staging/.processing/${job.id}")))
         // A resumption accepts the unconverted output with the same warning.
         assertEquals(output, processor.process(job, repository.pages(job.id)) { false })
         assertEquals(1, log.lines.size)
@@ -737,7 +796,7 @@ class LocalChapterProcessorTest {
         assertEquals("CANCELLED", failure.code)
         assertEquals(2, engine.renders.size, "no second build after a cancellation")
         assertEquals(emptyList<String>(), log.lines)
-        assertFalse(Files.exists(directory.resolve("downloads/.processing/${job.id}")))
+        assertFalse(Files.exists(directory.resolve("downloads/staging/.processing/${job.id}")))
         assertTrue(
             Files.notExists(directory.resolve("downloads/library")) ||
                 Files.walk(directory.resolve("downloads/library")).use { paths -> paths.noneMatch { job.id in it.toString() } },

@@ -35,8 +35,8 @@ test('translates POSIX paths', () => {
   const directory = '/home/dev/manga/downloads';
 
   assert.equal(
-    translateArgument('/home/dev/manga/downloads/.processing/2/page.avif', directory, posix),
-    '/downloads/.processing/2/page.avif',
+    translateArgument('/home/dev/manga/downloads/staging/.processing/2/page.avif', directory, posix),
+    '/downloads/staging/.processing/2/page.avif',
   );
   assert.equal(translateArgument('/home/dev/manga/downloads/', directory, posix), '/downloads');
 });

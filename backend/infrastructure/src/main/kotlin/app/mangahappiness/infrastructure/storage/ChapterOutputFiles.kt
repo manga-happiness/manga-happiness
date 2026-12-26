@@ -21,7 +21,7 @@ import java.util.zip.ZipFile
 /**
  * The final outputs under the download root, shared by the processor that promotes them and the
  * rewriter that replaces them: the places of the output layout, the one validation of an output
- * against its manifest, and the private work folders under `.processing/`. Nothing here follows a
+ * against its manifest, and the private work folders under `staging/.processing/`. Nothing here follows a
  * link or reaches outside the root.
  */
 internal class ChapterOutputFiles(
@@ -248,7 +248,10 @@ internal class ChapterOutputFiles(
                 ?.joinToString("; "),
         )
 
-    /** Deletes the private work folder [path] (a direct child of `.processing/`), refusing links. */
+    /** The private work folder called [name], in its place and in the one earlier versions used. */
+    fun works(name: String): List<Path> = listOf(PROCESSING, PREVIOUS_PROCESSING).map { owned("$it/$name") }
+
+    /** Deletes the private work folder [path] (a direct child of `staging/.processing/`), refusing links. */
     fun removeWork(path: Path) {
         require(path.toAbsolutePath().normalize().startsWith(root) && path.parent == root.resolve(PROCESSING))
         rejectLinks(path)
@@ -328,7 +331,15 @@ internal class ChapterOutputFiles(
 
     companion object {
         const val MANIFEST = "manifest.json"
-        const val PROCESSING = ".processing"
+
+        /**
+         * Where outputs are built before they are promoted. Inside `staging/`, because the server may write only there
+         * and in `library/`: the folder mounted for the downloads may belong to someone else.
+         */
+        const val PROCESSING = "staging/.processing"
+
+        /** Where earlier versions built them; only what a stop left there is still settled. */
+        const val PREVIOUS_PROCESSING = ".processing"
         const val MANIFEST_LIMIT = 32 * 1024 * 1024
         const val MAX_FILES = 100_000
         private const val BUFFER = 64 * 1024

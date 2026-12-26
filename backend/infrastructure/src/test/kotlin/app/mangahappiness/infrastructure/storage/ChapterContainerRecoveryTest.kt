@@ -57,7 +57,7 @@ class ChapterContainerRecoveryTest {
     private fun work(
         root: Path,
         chapter: DownloadedChapter,
-    ): Path = root.resolve(".processing/rewrite-${chapter.id}")
+    ): Path = root.resolve("staging/.processing/rewrite-${chapter.id}")
 
     @Test
     fun `a container conversion stopped at any point is completed or undone by the record at startup`() {

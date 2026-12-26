@@ -53,7 +53,7 @@ class LocalWorkFolderFiles(
     }
 
     override fun rewriting(id: String): Boolean =
-        Files.exists(files.owned("${ChapterOutputFiles.PROCESSING}/${ChapterOutputRewriter.WORK_PREFIX}$id"), NOFOLLOW_LINKS)
+        files.works("${ChapterOutputRewriter.WORK_PREFIX}$id").any { Files.exists(it, NOFOLLOW_LINKS) }
 
     override fun removeEmpty(name: String) {
         try {

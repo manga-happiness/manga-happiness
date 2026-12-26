@@ -343,7 +343,7 @@ class ChapterMaintenanceRunnerTest {
             assertEquals(listOf(40, 0, 0, 0), listOf(run.converted, run.already, run.failed, run.remaining))
             for (id in ids) assertTrue(app.servedAs(id, OutputFormat.FOLDER), id)
             assertEquals(listOf("000000__000000.png"), app.images(ids[10]))
-            val processing = downloads.resolve(".processing")
+            val processing = downloads.resolve("staging/.processing")
             val leftovers = if (Files.isDirectory(processing)) Files.list(processing).use { it.toList() } else emptyList()
             assertTrue(leftovers.none { it.fileName.toString().startsWith("rewrite-") }, leftovers.toString())
         }

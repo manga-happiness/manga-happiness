@@ -88,8 +88,10 @@ class ProcessingCoordinator(
                 } catch (error: Exception) {
                     val cause = error.cause ?: error
                     val code = if (cause is FileFailure) cause.code else "OUTPUT_FAILED"
+                    // The name of an unexpected failure, never its message, which may hold a path.
+                    val reason = if (cause is FileFailure) "" else " error=${cause.javaClass.simpleName}"
                     queue.updateJob(DownloadBusinessService.transition(current.copy(errorCode = code), JobStatus.FAILED, now()))
-                    log.within(mapOf("source" to current.sourceId, "job" to current.id)) { log.warn("Processing failed code=$code") }
+                    log.within(mapOf("source" to current.sourceId, "job" to current.id)) { log.warn("Processing failed code=$code$reason") }
                 }
                 finish(work)
             }

@@ -26,7 +26,7 @@ class OutputRewriteRecoveryStartupTest {
                 checkNotNull(app.get(DownloadedChapterStore::class.java).downloaded("job-swap")).relativePath
             }
         // The process stopped right after moving the original out of its place, before the new output took it.
-        val work = Files.createDirectories(downloads.resolve(".processing/rewrite-job-swap"))
+        val work = Files.createDirectories(downloads.resolve("staging/.processing/rewrite-job-swap"))
         Files.writeString(work.resolve("swap.json"), """{"version":1,"relativePath":"$relative","state":"SWAPPING"}""")
         Files.move(downloads.resolve(relative), work.resolve("old"))
 

@@ -556,7 +556,7 @@ print(json.dumps(errors))
     await waitFor(async () => (await downloadState('cancel'))?.status === 'CANCELLED', 'cancelled conversion');
     await waitFor(async () => !(await vipsProcesses()), 'libvips process shutdown');
     await waitFor(
-      async () => !(await docker('exec', application, 'sh', '-c', 'find /downloads/.processing -mindepth 1 -print -quit')),
+      async () => !(await docker('exec', application, 'sh', '-c', 'find /downloads/staging/.processing -mindepth 1 -print -quit')),
       'processing cleanup',
     );
     console.log('Verified corrupt-image fallback and cancellation of an active libvips conversion.');

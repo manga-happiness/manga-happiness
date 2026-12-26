@@ -38,7 +38,7 @@ import java.util.zip.ZipFile
  * conversion changes only the container (the path's `.cbz` and `options.saveAsCbz`).
  *
  * Invariants:
- * - Everything is built in the private work folder `.processing/rewrite-<id>/` of the download root
+ * - Everything is built in the private work folder `staging/.processing/rewrite-<id>/` of the download root
  *   (same volume as `library/`): `new/` or `new.cbz`, one extracted image at a time in `input/`, the
  *   transformation's `scratch/`. The served output is only read until the swap.
  * - A new CBZ is written by [ChapterArchiveWriter], the writer of promotion; the images of a new
@@ -72,7 +72,7 @@ import java.util.zip.ZipFile
  * - Only one rewrite of a chapter runs at a time in the process; another one (of any kind) is
  *   refused with `REWRITE_IN_PROGRESS`, so two rewrites never share (or delete) the same work folder.
  * - [recover] runs at startup before outputs are reconciled or served and settles every
- *   `.processing/rewrite-*` left by a stop (see [settle]).
+ *   `rewrite-*` work folder left by a stop, also where earlier versions kept them (see [settle]).
  */
 class ChapterOutputRewriter internal constructor(
     path: Path,
@@ -168,23 +168,17 @@ class ChapterOutputRewriter internal constructor(
     }
 
     /**
-     * Settles every `.processing/rewrite-<id>` work folder left by a stop (an interrupted swap or
-     * container conversion), holding each chapter's guard (see [settle]). Runs at startup, before the
+     * Settles every `rewrite-<id>` work folder left by a stop (an interrupted swap or container conversion),
+     * also in the place of earlier versions, which is then removed, holding each chapter's guard (see [settle]). Runs at startup, before the
      * reconciliation of outputs and before any request is served. A folder that cannot be settled
      * safely is kept untouched and reported.
      */
     fun recover(): OutputRewriteRecovery {
-        val processing = root.resolve(ChapterOutputFiles.PROCESSING)
-        // A `.processing` that is a link or junction is never entered (the rewriter refuses to work through it too).
-        if (Files.isSymbolicLink(processing) || !Files.isDirectory(processing, NOFOLLOW_LINKS) || processing.toRealPath() != processing) {
-            return OutputRewriteRecovery(0, 0, 0, emptyMap())
-        }
         var completed = 0
         var undone = 0
         var discarded = 0
         val kept = linkedMapOf<String, String>()
-        val children = Files.newDirectoryStream(processing).use { it.toList() }.sortedBy { it.fileName.toString() }
-        for (child in children) {
+        for (child in children(ChapterOutputFiles.PROCESSING) + children(ChapterOutputFiles.PREVIOUS_PROCESSING)) {
             val name = child.fileName.toString()
             val id = name.removePrefix(WORK_PREFIX).takeIf { name.startsWith(WORK_PREFIX) && it.matches(ChapterOutputFiles.ID) } ?: continue
             val settlement =
@@ -213,7 +207,30 @@ class ChapterOutputRewriter internal constructor(
                 }
             }
         }
+        removePreviousPlace()
         return OutputRewriteRecovery(completed, undone, discarded, kept)
+    }
+
+    /** What [place] holds, or nothing when it is a link or junction, which is never entered. */
+    private fun children(place: String): List<Path> {
+        val folder = root.resolve(place)
+        if (Files.isSymbolicLink(folder) || !Files.isDirectory(folder, NOFOLLOW_LINKS) || folder.toRealPath() != folder) return emptyList()
+        return Files.newDirectoryStream(folder).use { it.toList() }.sortedBy { it.fileName.toString() }
+    }
+
+    /**
+     * Removes the work place of earlier versions with the unfinished outputs of downloads in it, which are built again
+     * from their pages. A rewrite kept for inspection stays, and so does anything else.
+     */
+    private fun removePreviousPlace() {
+        for (child in children(ChapterOutputFiles.PREVIOUS_PROCESSING)) {
+            val name = child.fileName.toString()
+            if (name.matches(ChapterOutputFiles.ID) && !name.startsWith(WORK_PREFIX)) runCatching { OwnedDownloadTree(root).delete(child) }
+        }
+        // The mounted folder may not be ours to change: an empty folder left in it does no harm.
+        if (children(ChapterOutputFiles.PREVIOUS_PROCESSING).isEmpty()) {
+            runCatching { Files.deleteIfExists(root.resolve(ChapterOutputFiles.PREVIOUS_PROCESSING)) }
+        }
     }
 
     /**
@@ -593,8 +610,10 @@ class ChapterOutputRewriter internal constructor(
      * settled stops the new rewrite: `UNRESOLVED_REWRITE`, or the failure of a deletion.
      */
     private fun settleBefore(id: String) {
-        val settlement = guard.locked(id) { settle(id, work(id)) }
-        if (settlement.outcome == Outcome.KEPT) throw FileFailure(UNRESOLVED)
+        for (work in files.works("$WORK_PREFIX$id")) {
+            val settlement = guard.locked(id) { settle(id, work) }
+            if (settlement.outcome == Outcome.KEPT) throw FileFailure(UNRESOLVED)
+        }
     }
 
     /**

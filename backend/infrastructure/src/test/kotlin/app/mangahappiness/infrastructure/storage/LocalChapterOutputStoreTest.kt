@@ -62,7 +62,7 @@ class LocalChapterOutputStoreTest {
         val folder = folder("job-folder")
         val archive = cbz("job-cbz")
         Files.createDirectories(root.resolve("staging/job-folder")).also { Files.write(it.resolve("page"), ByteArray(100)) }
-        Files.createDirectories(root.resolve(".processing/job-x")).also { Files.write(it.resolve("page"), ByteArray(100)) }
+        Files.createDirectories(root.resolve("staging/.processing/job-x")).also { Files.write(it.resolve("page"), ByteArray(100)) }
         Files.write(manga.resolve("chapter-Chapter-job-next.cbz.part"), ByteArray(100))
         val folderBytes = tree(folder)
         val archiveBytes = Files.size(archive)
@@ -74,7 +74,7 @@ class LocalChapterOutputStoreTest {
         assertEquals(archiveBytes, store.removeOutput(relative(archive), "job-cbz"))
         assertFalse(Files.exists(archive))
         assertTrue(Files.exists(root.resolve("staging/job-folder/page")))
-        assertTrue(Files.exists(root.resolve(".processing/job-x/page")))
+        assertTrue(Files.exists(root.resolve("staging/.processing/job-x/page")))
         assertTrue(Files.exists(manga), "the unfinished part keeps the manga folder")
         assertEquals(0, store.usageBytes())
     }
