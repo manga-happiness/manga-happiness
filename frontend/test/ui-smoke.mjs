@@ -401,9 +401,9 @@ try {
   await page.getByLabel('Validade das buscas (minutos)').fill('10');
   await page.getByRole('button', { name: 'Salvar', exact: true }).click();
   await page.getByText('Configurações salvas.', { exact: true }).waitFor();
-  // FlareSolverr concurrency: persisted only when valid (1..8), confirmed after the server saves it.
+  // Solver concurrency: persisted only when valid (1..8), confirmed after the server saves it.
   await settingsLink('Runner').click();
-  const solverLimit = page.getByLabel('Resoluções simultâneas do FlareSolverr');
+  const solverLimit = page.getByLabel('Resoluções simultâneas', { exact: true });
   const saveSolver = page.getByRole('button', { name: 'Salvar', exact: true });
 
   assert.equal(await solverLimit.inputValue(), '1');
@@ -417,10 +417,8 @@ try {
   await page.reload();
   await page.getByRole('heading', { name: 'Configurações do servidor', exact: true }).waitFor();
   assert.equal(await solverLimit.inputValue(), '2');
-  // FlareSolverr is optional: the page says what changes without it, and an empty address saves.
-  const flareSolverr = page.getByLabel('Endereço do FlareSolverr (opcional)');
-
-  await page.getByText('Sem endereço, as verificações vão direto para uma pessoa em Verificações', { exact: false }).waitFor();
+  // Solvers are optional: the page says what changes without one, and an empty list saves.
+  await page.getByText('Sem nenhum solver ativo, as verificações vão direto para uma pessoa em Verificações.', { exact: true }).waitFor();
   const saveRunner = async () => {
     const [response] = await Promise.all([
       page.waitForResponse((answer) => answer.request().method() === 'PUT' && answer.url().includes('/api/settings/')),
@@ -430,12 +428,53 @@ try {
     assert.equal(response.status(), 200);
   };
 
-  await flareSolverr.fill('http://flaresolverr:8191');
+  const savedSolvers = async () => (await (await api(`/api/settings/runner`)).json()).solvers.map(({ name, enabled }) => [name, enabled]);
+  const solverEntry = (position) => page.getByRole('group', { name: `Solver ${position}`, exact: true });
+
+  for (const [position, name, address] of [
+    [1, 'FlareSolverr', 'http://flaresolverr:8191'],
+    [2, 'trawl', 'http://flaresolverr:8191/v1'],
+  ]) {
+    await page.getByRole('button', { name: 'Adicionar solver', exact: true }).click();
+    await solverEntry(position).getByLabel('Nome', { exact: true }).fill(name);
+    await solverEntry(position).getByLabel('Endereço', { exact: true }).fill(address);
+  }
+
+  // The refused entry says why, and nothing of the page is saved.
+  await saveSolver.click();
+  await solverEntry(2).getByText('Já existe um solver com esse nome ou endereço.', { exact: true }).waitFor();
+  assert.deepEqual(await savedSolvers(), []);
+  await solverEntry(2).getByLabel('Endereço', { exact: true }).fill('http://trawl:8191');
   await saveRunner();
-  assert.equal((await (await api(`/api/settings/runner`)).json()).flareSolverrUrl, 'http://flaresolverr:8191');
-  await flareSolverr.fill('');
+  assert.deepEqual(await savedSolvers(), [
+    ['FlareSolverr', true],
+    ['trawl', true],
+  ]);
+  // The order changes by keyboard and stays after a reload.
+  await solverEntry(2).getByRole('button', { name: 'Subir', exact: true }).focus();
+  await page.keyboard.press('Enter');
+
+  // The entries keep their names by position, so wait for the new order before changing one of them.
+  while ((await solverEntry(2).getByLabel('Nome', { exact: true }).inputValue()) !== 'FlareSolverr') {
+    await delay(50);
+  }
+
+  await solverEntry(2).getByLabel('Ativo', { exact: true }).uncheck();
   await saveRunner();
-  assert.equal((await (await api(`/api/settings/runner`)).json()).flareSolverrUrl, null);
+  await page.reload();
+  await page.getByRole('heading', { name: 'Configurações do servidor', exact: true }).waitFor();
+  assert.equal(await solverEntry(1).getByLabel('Nome', { exact: true }).inputValue(), 'trawl');
+  assert.deepEqual(await savedSolvers(), [
+    ['trawl', true],
+    ['FlareSolverr', false],
+  ]);
+
+  for (const position of [2, 1]) {
+    await solverEntry(position).getByRole('button', { name: 'Remover', exact: true }).click();
+  }
+
+  await saveRunner();
+  assert.deepEqual(await savedSolvers(), []);
   await page.getByRole('button', { name: 'Reiniciar runner', exact: true }).click();
   const restart = page.getByRole('alertdialog', { name: 'Reiniciar o runner?' });
 
@@ -631,18 +670,32 @@ try {
   const ownUserAgent = page.getByLabel('User-Agent próprio (opcional)', { exact: true });
   const identityStatus = (text) => page.getByRole('status').filter({ hasText: text });
 
-  await identityStatus('Esta fonte usa o User-Agent do FlareSolverr').waitFor();
+  await identityStatus('Esta fonte usa o User-Agent compartilhado').waitFor();
   await ownUserAgent.fill('UITest/1');
   await page.getByLabel('Origem dos cookies (opcional)').fill('https://fixture.invalid');
   await page.getByLabel('Cookies iniciais (opcional)').fill('private-ui=value; Path=/; Secure');
   await page.getByRole('button', { name: 'Aplicar identidade' }).click();
   await page.getByText('Identidade aplicada.', { exact: false }).waitFor();
   assert.equal(await page.getByLabel('Cookies iniciais (opcional)').inputValue(), '');
-  // A User-Agent of its own skips FlareSolverr; applying an empty one shares FlareSolverr's again.
+  // A User-Agent of its own skips the solvers; applying an empty one shares the verification browser's again.
   await identityStatus('Esta fonte usa um User-Agent próprio').waitFor();
   await ownUserAgent.fill('');
   await page.getByRole('button', { name: 'Aplicar identidade' }).click();
-  await identityStatus('Esta fonte usa o User-Agent do FlareSolverr').waitFor();
+  await identityStatus('Esta fonte usa o User-Agent compartilhado').waitFor();
+  // Pages through a solver are off until an administrator turns them on; the switch saves by itself.
+  const delivery = page.getByRole('checkbox', { name: 'Receber páginas pelo solver quando o site recusar o servidor' });
+  const deliveryAllowed = async () => (await (await api('/api/sources/test.kotlin/page-delivery')).json()).allowed;
+
+  assert.equal(await delivery.isChecked(), false);
+
+  for (const allowed of [true, false]) {
+    await Promise.all([
+      page.waitForResponse((answer) => answer.request().method() === 'PUT' && answer.url().endsWith('/page-delivery')),
+      delivery.setChecked(allowed),
+    ]);
+    assert.equal(await deliveryAllowed(), allowed);
+  }
+
   let failedFilters = false;
 
   await page.route('**/api/sources/test.kotlin/filters', (route) => {

@@ -10,7 +10,7 @@
 // infra/compose.yaml + compose.test.yaml + compose.e2e.yaml (the fixture of
 // scripts/runner-e2e-fixture.mjs in the application's network namespace) and checks, through the
 // application API only: global search, two online readings with a download in parallel, a
-// challenge resolved by the (fake) FlareSolverr, a human intervention whose noVNC desktop answers
+// challenge resolved by the second solver, a fake FlareSolverr, a human intervention whose noVNC desktop answers
 // the RFB handshake through the backend bridge, idle shutdown and a new start, restart through the
 // API, a release update with automatic rollback and a container restart that keeps the queue, the
 // active release and the runner sessions, and a JVM crash during an intervention that ends without
@@ -294,7 +294,15 @@ try {
   cookie = /manga_session=[^;]+/.exec(setup.headers.get('set-cookie'))[0];
   await until('fixture', async () => (await fetch(fixture + '/control/stats')).ok, 60000);
   await put('/settings/catalog-cache', { searchTtlMinutes: 1, detailsTtlMinutes: 1 });
-  await runnerSettings({ flareSolverrUrl: 'http://127.0.0.1:18100', workers: 2, updatePolicy: 'NOTIFY' });
+  await runnerSettings({
+    // Nothing answers at the first address, so every resolution also proves the change to the next solver.
+    solvers: [
+      { name: 'Offline', url: 'http://127.0.0.1:9', enabled: true, timeoutSeconds: 60 },
+      { name: 'Fake FlareSolverr', url: 'http://127.0.0.1:18100', enabled: true, timeoutSeconds: 60 },
+    ],
+    workers: 2,
+    updatePolicy: 'NOTIFY',
+  });
   const repository = await post('/source-repositories', { url: 'http://127.0.0.1:18100/repo/index.json' });
   const offers = await until(
     'two offers',
@@ -411,7 +419,7 @@ try {
   };
   log('2-readings-with-download', results.parallel);
 
-  // 3. A challenge resolved by the solver (fake FlareSolverr): the search succeeds with its cookie.
+  // 3. A challenge resolved by the second solver (fake FlareSolverr): the search succeeds with its cookie.
   const before = (await fixtureStats()).solver.length;
   const challenged = await search('e2e.alpha', 'challenge e2e');
   const solverCalls = (await fixtureStats()).solver.slice(before);

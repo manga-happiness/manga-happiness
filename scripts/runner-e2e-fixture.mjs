@@ -167,13 +167,17 @@ function challenge(response, key) {
   response.end(`<!doctype html><html><title>Just a moment...</title><body><p>E2E challenge ${key}</p></body></html>`);
 }
 
-/** A browser verification: a real browser loads it, waits for the smoke's acceptance and gets the cookie. */
+/**
+ * A browser verification: a real browser loads it, waits for the smoke's acceptance and gets the cookie. The page keeps
+ * Cloudflare's marker until then, because a person is only called while the browser shows a challenge.
+ */
 function browserVerification(response, key) {
   stats.humanPageLoads++;
   response.writeHead(403, { 'cf-mitigated': 'challenge', 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   response.end(`<!doctype html><html lang="pt-BR"><title>Verificação E2E</title>
 <body style="margin:0;background:#1f3b2c;color:#fff;font:32px sans-serif;display:grid;place-items:center;height:100vh">
 <p id="state">Verificação controlada ${key}: aguardando</p>
+<script>window._cf_chl_opt = { cType: 'managed' };</script>
 <script>
 const poll = async () => {
   const accepted = await fetch('/control/human').then((r) => r.json()).then((v) => v.accept).catch(() => false);
