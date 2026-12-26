@@ -1,8 +1,10 @@
 package app.mangahappiness.infrastructure.storage
 
 import app.mangahappiness.application.stores.RunnerSettingsStore
+import app.mangahappiness.domain.models.runner.ChallengeSolver
 import app.mangahappiness.domain.models.runner.RunnerSettings
 import app.mangahappiness.domain.models.runner.RunnerUpdatePolicy
+import app.mangahappiness.infrastructure.storage.exposed.BusinessPersistence
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -11,6 +13,33 @@ import java.nio.file.Path
 @WithPersistence
 class RunnerSettingsPersistenceTest {
     @TempDir lateinit var directory: Path
+
+    private val flareSolverr = ChallengeSolver("flare", "FlareSolverr", "http://flaresolverr:8191/v1", timeoutSeconds = 90)
+    private val trawl = ChallengeSolver("trawl", "trawl", "http://trawl:8191", enabled = false)
+
+    @Test
+    fun `the list of solvers keeps its order through moves, edits and removals`() {
+        val store = PersistenceFixture(directory.resolve("solvers.sqlite")).bean<RunnerSettingsStore>()
+        val third = ChallengeSolver("third", "Third", "http://third:8191")
+        for (solvers in listOf(
+            listOf(flareSolverr, trawl),
+            listOf(trawl.copy(enabled = true), third, flareSolverr.copy(name = "First")),
+            listOf(third, trawl),
+            emptyList(),
+        )) {
+            store.saveRunnerSettings(RunnerSettings(solvers = solvers))
+            assertEquals(solvers, store.runnerSettings().solvers)
+        }
+    }
+
+    @Test
+    fun `the single FlareSolverr of an earlier version becomes the first solver`() {
+        val locations = listOf(BusinessPersistence.MIGRATIONS, "classpath:db/single-solver")
+        val settings = PersistenceFixture(directory.resolve("upgraded.sqlite"), locations).bean<RunnerSettingsStore>().runnerSettings()
+        val solver = settings.solvers.single()
+        assertEquals(flareSolverr.copy(id = solver.id), solver)
+        assertEquals(3, settings.workers)
+    }
 
     @Test
     fun `runner settings start with the defaults and keep every saved value`() {
@@ -23,8 +52,7 @@ class RunnerSettingsPersistenceTest {
                 recycleMegabytes = 1024,
                 workers = 3,
                 solverIdleMinutes = 7,
-                flareSolverrUrl = "http://flaresolverr:8191/v1",
-                flareSolverrTimeoutSeconds = 90,
+                solvers = listOf(flareSolverr, trawl),
                 imageOverflowEnabled = false,
                 imageOverflowQuotaMegabytes = 64,
                 stalledClientSeconds = 30,

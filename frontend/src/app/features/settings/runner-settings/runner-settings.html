@@ -197,47 +197,14 @@
               (ngModelChange)="number('solverIdleMinutes', $event)"
             />
           </div>
-          <div class="field">
-            <label for="runner-flaresolverr-timeout">{{ 'runner.solver.timeout' | translate }}</label>
-            <input
-              id="runner-flaresolverr-timeout"
-              name="flareSolverrTimeoutSeconds"
-              type="number"
-              [min]="limits.flareSolverrTimeoutSeconds.min"
-              [max]="limits.flareSolverrTimeoutSeconds.max"
-              step="1"
-              required
-              [ngModel]="draft.flareSolverrTimeoutSeconds"
-              (ngModelChange)="number('flareSolverrTimeoutSeconds', $event)"
-            />
-          </div>
         </div>
-        <div class="field">
-          <label for="runner-flaresolverr-url">{{ 'runner.solver.address' | translate }}</label>
-          <input
-            id="runner-flaresolverr-url"
-            name="flareSolverrUrl"
-            type="url"
-            autocomplete="off"
-            spellcheck="false"
-            aria-describedby="runner-flaresolverr-hint"
-            [placeholder]="'runner.solver.addressPlaceholder' | translate"
-            [ngModel]="draft.flareSolverrUrl"
-            (ngModelChange)="flareSolverr($event)"
-          />
-          <small id="runner-flaresolverr-hint">{{ 'runner.solver.addressHint' | translate }}</small>
-        </div>
+        <app-challenge-solver-list [(solvers)]="solvers" [refused]="refused()" [severalSolvers]="process()?.severalSolvers ?? null" />
         <dl class="runner-facts mt-4 grid gap-4">
           <div>
             <dt>{{ 'runner.solver.userAgent' | translate }}</dt>
             <dd>
               @if (state.settings(); as saved) {
-                @if (saved.browserUserAgent) {
-                  <code class="break-all">{{ saved.browserUserAgent }}</code>
-                  <small class="block text-muted">{{ 'runner.solver.userAgentOrigin.' + saved.browserUserAgentOrigin | translate }}</small>
-                } @else {
-                  <span class="text-muted">{{ 'runner.solver.userAgentUnknown' | translate }}</span>
-                }
+                <code class="break-all">{{ saved.browserUserAgent }}</code>
               }
             </dd>
           </div>

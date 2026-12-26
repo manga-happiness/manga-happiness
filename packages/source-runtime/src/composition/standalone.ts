@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { createDefaultContext, DefaultHttpTransport, SourceError } from '@manga-happiness/extractor-sdk';
+import { createDefaultContext, DefaultHttpTransport, SourceError, systemClock } from '@manga-happiness/extractor-sdk';
 import type { Clock, HttpTransportOptions, HttpWire, JsonValue, SessionIdentity } from '@manga-happiness/extractor-sdk';
 import type { StandaloneContext } from './standalone-context.js';
 import type { SessionStore } from '../application/stores/session-store.js';
@@ -10,6 +10,8 @@ import type { BrowserController } from '../application/ports/browser-controller.
 import type { BrowserIdentityBinding } from '../application/ports/browser-identity-binding.js';
 import type { SolverClient } from '../application/ports/solver-client.js';
 import type { SolverQueue } from '../domain/models/solver/solver-queue.js';
+import type { SolverReport } from '../domain/models/solver/solver-report.js';
+import { PageDelivery } from '../domain/models/session/page-delivery.js';
 import type { OperationWait } from '../application/models/operation-wait.js';
 import { InMemorySessionStore } from '../infrastructure/sessions/in-memory-session-store.js';
 import { IdentityService } from '../application/services/identity-service.js';
@@ -17,6 +19,8 @@ import { StandaloneRecovery } from '../application/services/standalone-recovery.
 import { AutomaticRecovery } from '../application/services/automatic-recovery.js';
 import { ChallengeAwareTransport } from '../infrastructure/http/challenge-aware-transport.js';
 import { ChromeWire } from '../infrastructure/http/chrome-wire.js';
+import { PageDeliveryTransport } from '../infrastructure/http/page-delivery-transport.js';
+import { SolutionReplayTransport } from '../infrastructure/http/solution-replay-transport.js';
 import { browserLanguage, requestLanguage } from '../domain/services/browser-languages.js';
 import { hostAddressFamilies } from '../infrastructure/http/host-address-families.js';
 import { loadImpit } from '../infrastructure/http/impit-loader.js';
@@ -42,8 +46,8 @@ export async function createStandaloneContext(options: {
   identity?: SessionIdentity;
   managedNetwork?: { proxy?: string };
   /**
-   * The User-Agent the host shares with its challenge solver and browser; the session follows it unless it has
-   * one of its own.
+   * The User-Agent the host shares with its challenge browser; the session follows it unless it has one of its own or
+   * uses the solution of a solver.
    */
   managedUserAgent?: string;
   store?: SessionStore;
@@ -56,6 +60,10 @@ export async function createStandaloneContext(options: {
   solver?: SolverClient;
   /** Process-wide queue shared by every source; a private queue of one slot otherwise. */
   solverQueue?: SolverQueue;
+  /** Whether a solver may deliver the source's pages while its site refuses the server; read at each use. Off by default. */
+  pageDelivery?: () => boolean;
+  /** Receives the outcome of every solver tried and of every page one was asked for. */
+  onSolver?: (report: SolverReport) => void;
   waitOf?: (operationId: string) => OperationWait | undefined;
   pollIntervalMs?: number;
   timeoutMs?: number;
@@ -89,7 +97,16 @@ export async function createStandaloneContext(options: {
   const browser = options.browser ?? new PlaywrightBrowserController();
   const identity = new IdentityService(browser);
   const language = options.language ? browserLanguage(options.language) : undefined;
-  const recovery = new StandaloneRecovery(browser, new AutomaticRecovery(options.solver, identity, options.clock, options.solverQueue), {
+  const clock = options.clock ?? systemClock;
+  const automatic = new AutomaticRecovery(options.solver, identity, options.clock, options.solverQueue);
+  const delivery = new PageDelivery(
+    session,
+    () => automatic.delivers && (options.pageDelivery?.() ?? false),
+    () => clock.now(),
+  );
+  const recovery = new StandaloneRecovery(browser, automatic, {
+    delivery,
+    ...(options.onSolver ? { onSolver: options.onSolver } : {}),
     ...(options.waitOf ? { waitOf: options.waitOf } : {}),
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.pollIntervalMs !== undefined ? { pollIntervalMs: options.pollIntervalMs } : {}),
@@ -116,7 +133,20 @@ export async function createStandaloneContext(options: {
       },
     },
     sourceId: options.sourceId,
-    http: new ChallengeAwareTransport(http),
+    http: new SolutionReplayTransport(
+      new ChallengeAwareTransport(
+        new PageDeliveryTransport(
+          http,
+          session,
+          delivery,
+          (request) => automatic.deliver(session, request),
+          (solver, delivered, durationMs) =>
+            options.onSolver?.({ sourceId: options.sourceId, solver, outcome: delivered ? 'delivered' : 'undelivered', durationMs }),
+          () => clock.now(),
+        ),
+      ),
+      session,
+    ),
     preferences: options.preferences ?? {},
     recovery: recovery.capability(session),
     browser: recovery.browserCapability(session),
@@ -154,6 +184,9 @@ export async function createStandaloneContext(options: {
       },
       waitingForHuman(operationId) {
         return recovery.waitingForHuman(operationId);
+      },
+      pageDelivery() {
+        return delivery.current();
       },
       async configure(command) {
         assertOpen();

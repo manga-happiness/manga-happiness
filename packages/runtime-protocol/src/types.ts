@@ -1,7 +1,7 @@
 /** Major version of the private process contract; levels refine it inside the major. */
 export const PROTOCOL_MAJOR = 1 as const;
 /** Contract levels this definition declares, oldest first. The handshake picks one of them. */
-export const CONTRACT_LEVELS = ['1.0', '1.1', '1.2', '1.3'] as const;
+export const CONTRACT_LEVELS = ['1.0', '1.1', '1.2', '1.3', '1.4'] as const;
 export type ContractLevel = (typeof CONTRACT_LEVELS)[number];
 /**
  * First level of the chapter thumbnail (`Chapter.thumbnailUrl`, `getChapterThumbnail`), the automatic
@@ -10,6 +10,8 @@ export type ContractLevel = (typeof CONTRACT_LEVELS)[number];
 export const LEVEL_1_2 = '1.2' as const satisfies ContractLevel;
 /** First level that names the `language` a solver's browser opens in. */
 export const LEVEL_1_3 = '1.3' as const satisfies ContractLevel;
+/** First level with several challenge solvers (`exclude`, `solver`, `endpoint`) and pages delivered by one of them. */
+export const LEVEL_1_4 = '1.4' as const satisfies ContractLevel;
 /** Largest binary payload a single `chunk` frame may carry. */
 export const CHUNK_MAX_BYTES = 256 * 1024;
 /** Largest frame, header and payload together. */
@@ -28,10 +30,12 @@ export const REQUEST_KINDS = [
   'configure-network',
 ] as const;
 export type RequestKind = (typeof REQUEST_KINDS)[number];
-export const SOLVER_REQUEST_KINDS = ['solve', 'open-browser', 'close-browser', 'browser', 'user-agent'] as const;
+/** `deliver-page` exists since level 1.4. */
+export const SOLVER_REQUEST_KINDS = ['solve', 'open-browser', 'close-browser', 'browser', 'user-agent', 'deliver-page'] as const;
 /**
  * Why a verification ended, published with its terminal state. `NO_LONGER_NEEDED`, `BROWSER_FAILED` and
- * `SERVER_BLOCKED` end in the `CANCELLED` state; the reason tells them apart.
+ * `SERVER_BLOCKED` end in the `CANCELLED` state; the reason tells them apart. Since level 1.4 `PAGES_DELIVERED`, in
+ * the `RESOLVED` state, says that the site still refuses the server and a solver delivers the source's pages.
  */
 export const INTERVENTION_END_REASONS = [
   'RESOLVED',
@@ -42,6 +46,7 @@ export const INTERVENTION_END_REASONS = [
   'BROWSER_FAILED',
   'SERVER_BLOCKED',
   'RUNNER_STOPPED',
+  'PAGES_DELIVERED',
 ] as const;
 export type InterventionEndReason = (typeof INTERVENTION_END_REASONS)[number];
 export type SolverRequestKind = (typeof SOLVER_REQUEST_KINDS)[number];
@@ -75,6 +80,16 @@ export const EVALUATE_RESULT_MAX_BYTES = 1024 * 1024;
 /** Why an `evaluate` call failed; the page's own error text never leaves the solver. */
 export const EVALUATE_FAILURES = ['SCRIPT_ERROR', 'NOT_JSON', 'RESULT_TOO_LARGE', 'TIMEOUT'] as const;
 export type EvaluateFailure = (typeof EVALUATE_FAILURES)[number];
+/** Where a session's User-Agent comes from: shared with the challenge browser, set by an administrator or a solver's. */
+export const USER_AGENT_ORIGINS = ['SHARED', 'OWN', 'SOLVER'] as const;
+export type UserAgentOrigin = (typeof USER_AGENT_ORIGINS)[number];
+/** Longest form a solver submits for a delivered page. */
+export const PAGE_FORM_MAX_LENGTH = 64 * 1024;
+/** A challenge solver of the backend's list, as the runner knows it: never its address. */
+export interface SolverReference {
+  id: string;
+  name: string;
+}
 /** Who waits for an operation: a user on screen (bounded) or asynchronous work (unbounded). */
 export const WAIT_CLASSES = ['interactive', 'background'] as const;
 export type WaitClass = (typeof WAIT_CLASSES)[number];
@@ -139,6 +154,10 @@ export interface SessionSnapshot {
   status: string;
   /** The source uses a User-Agent of its own instead of the shared one, and skips the automatic solver. */
   ownUserAgent?: boolean;
+  /** Since level 1.4. */
+  userAgentOrigin?: UserAgentOrigin;
+  /** Since level 1.4: the solver that delivers the source's pages while the site refuses the server, until `until`. */
+  pageDelivery?: { solver: SolverReference; until: number };
 }
 export interface InterventionSnapshot {
   sourceRevision?: string;
@@ -191,9 +210,12 @@ export interface RunnerSettings {
   workers: number;
   heartbeatMs: number;
   maxChunkBytes: number;
-  /** The User-Agent every session without one of its own shares with FlareSolverr and the challenge browser. */
+  /** The User-Agent of the challenge browser, shared by every session without one of its own or of a solver. */
   userAgent?: string;
+  /** Since level 1.4: the sources whose pages a solver may deliver when their site refuses the server. */
+  pageDeliverySources?: string[];
 }
+/** Until level 1.3: the one FlareSolverr a solver process calls. Later levels name the solver in each request. */
 export interface SolverSettings {
   flareSolverrUrl?: string;
   flareSolverrTimeoutMs: number;
@@ -329,13 +351,19 @@ export type RunnerRequest = { t: 'request'; rid: number } & (
   | { of: 'configure-network'; routes: SourceNetworkRoute[] }
 );
 
-export type SolverRequestMessage = { t: 'request'; rid: number } & (
-  | { of: 'solve'; sourceId: string; url: string; identity: SolverIdentity; timeoutMs: number; seed?: string }
-  | ({ of: 'open-browser' } & BrowserSessionRequest)
-  | { of: 'close-browser'; browser: string; collectCookies: boolean }
-  | { of: 'browser'; browser: string; request: BrowserCall }
-  | { of: 'user-agent' }
-);
+/** The request of a delivered page: a `GET`, or a `POST` of a form. */
+export type PageRequest = { url: string; method: 'GET' } | { url: string; method: 'POST'; form: string };
+
+export type SolverRequestMessage = { t: 'request'; rid: number } &
+  /** `endpoint` (since level 1.4) is the address of the solver to call. */
+  (
+    | { of: 'solve'; sourceId: string; url: string; identity: SolverIdentity; timeoutMs: number; seed?: string; endpoint?: string }
+    | ({ of: 'deliver-page'; sourceId: string; identity: SolverIdentity; timeoutMs: number; seed?: string; endpoint: string } & PageRequest)
+    | ({ of: 'open-browser' } & BrowserSessionRequest)
+    | { of: 'close-browser'; browser: string; collectCookies: boolean }
+    | { of: 'browser'; browser: string; request: BrowserCall }
+    | { of: 'user-agent' }
+  );
 
 /** Every JSON frame header the backend writes to the runner. */
 export type RunnerDownMessage =
@@ -344,9 +372,15 @@ export type RunnerDownMessage =
   | { t: 'cancel' | 'pause' | 'resume'; op: string }
   | { t: 'cancel-intervention'; interventionId: string }
   | RunnerRequest
-  /** `challenge`: whether FlareSolverr met a challenge (its solution carried `cf_clearance`). */
-  | { t: 'solver-granted'; request: string; userAgent: string; delivery: string; challenge?: boolean }
-  | { t: 'solver-failed'; request: string; error: WireError }
+  /**
+   * `challenge`: whether the solver met a challenge (its solution carried `cf_clearance`). `solver` (since level 1.4)
+   * is the one that answered.
+   */
+  | { t: 'solver-granted'; request: string; userAgent: string; delivery: string; challenge?: boolean; solver?: SolverReference }
+  /** Since level 1.4 `solver` is the one that failed; without it no solver was left to try. */
+  | { t: 'solver-failed'; request: string; error: WireError; solver?: SolverReference }
+  /** Since level 1.4: one-use delivery files with the page (`page`) and its cookies (`delivery`). */
+  | { t: 'page-ready'; request: string; page: string; delivery: string }
   | { t: 'browser-opened'; browser: string }
   | { t: 'browser-result'; call: string; result: BrowserCallResult }
   | { t: 'browser-error'; call: string; error: WireError }
@@ -378,7 +412,22 @@ export type RunnerUpMessage =
       wait: WaitClass;
       deadline?: number;
       seed?: string;
+      /** Since level 1.4: the solvers this verification already tried. */
+      exclude?: string[];
     }
+  /** Since level 1.4: a page the solver `solver` (its id) requests for the source; `release-solver` cancels it. */
+  | ({
+      t: 'need-page';
+      request: string;
+      sourceId: string;
+      sessionId: string;
+      sessionGeneration: number;
+      identity: SolverIdentity;
+      solver: string;
+      wait: WaitClass;
+      deadline?: number;
+      seed?: string;
+    } & PageRequest)
   | { t: 'release-solver'; request: string }
   | ({ t: 'open-browser' } & InterventionBrowserRequest)
   /** Since level 1.2; `deadline` bounds an interactive wait for the slot (epoch milliseconds). */
@@ -397,7 +446,8 @@ export type SolverUpMessage =
   | { t: 'browser-lost'; browser: string };
 
 export type SolverDownMessage =
-  | { t: 'welcome'; level: ContractLevel; settings: SolverSettings }
+  /** `settings` until level 1.3. */
+  | { t: 'welcome'; level: ContractLevel; settings?: SolverSettings }
   | SolverRequestMessage
   | { t: 'browser-decision'; browser: string; decision: string; abort: boolean };
 

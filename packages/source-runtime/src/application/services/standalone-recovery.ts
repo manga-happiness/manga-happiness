@@ -25,6 +25,9 @@ import type { SessionStatus } from '../../domain/models/session/session-status.j
 import type { SolverWaitClass } from '../../domain/models/solver/solver-wait-class.js';
 import type { AddressFamily } from '../../domain/models/session/address-family.js';
 import { AddressFamilyTrial } from '../../domain/models/session/address-family-trial.js';
+import type { PageDelivery } from '../../domain/models/session/page-delivery.js';
+import type { SolverReference } from '../../domain/models/solver/solver-reference.js';
+import type { SolverReport } from '../../domain/models/solver/solver-report.js';
 
 interface Waiter {
   id: string;
@@ -54,6 +57,20 @@ interface RecoveryEntry {
   automatic: boolean;
   /** Why the verification is ending, set by whoever ends it first. */
   endReason?: InterventionEndReason;
+  /** The IP families the replays are trying now. */
+  families?: AddressFamilyTrial;
+  /** An operation of the entry asked a solver for its page in vain, so a person is its last resort. */
+  deliveryFailed: boolean;
+}
+
+/** What the solvers came to when the site refused the server with the solution of every one of them. */
+interface Refusal {
+  /** The first solver in order that opened the site, once any did. */
+  solver?: SolverReference;
+  opened: boolean;
+  /** Whether a solver that opened the site met a challenge there; a person would then have one to solve. */
+  challenged: boolean;
+  status?: number;
 }
 
 interface BrowserWaiter {
@@ -81,6 +98,7 @@ const SERVER_BLOCKED_PAUSE_MS = 20 * 60 * 1000;
 const SERVER_BLOCKED_CHECKS = 3;
 
 const challenged = (error: unknown): error is SourceError => error instanceof SourceError && error.code === 'CHALLENGE';
+const deliveryFailed = (error: SourceError) => error.details.pageDelivery === 'FAILED';
 const browserUnavailable = () => new SourceError('BROWSER_UNAVAILABLE', 'This host cannot offer a manual browser verification');
 
 /** The reason of an end nobody named: the error that stopped the verification. */
@@ -121,7 +139,9 @@ export class StandaloneRecovery {
   private addressFamilies: () => readonly AddressFamily[];
   private language: string | undefined;
   /** Sessions whose site blocks the server, while they open no verification; only for the generation that saw it. */
-  private paused = new Map<string, { generation: number; until: number }>();
+  private paused = new Map<string, { generation: number; until: number; delivers: boolean }>();
+  private delivery: PageDelivery | undefined;
+  private report: (report: SolverReport) => void;
 
   constructor(
     private browser: BrowserController,
@@ -138,6 +158,10 @@ export class StandaloneRecovery {
       addressFamilies?: () => readonly AddressFamily[];
       /** Language tag every browser opens in: the one of the source. */
       language?: string;
+      /** The pages of the source a solver may deliver, when its session and host allow it. */
+      delivery?: PageDelivery;
+      /** Receives the outcome of every solver of the list a verification tried. */
+      onSolver?: (report: SolverReport) => void;
     } = {},
   ) {
     this.clock = options.clock ?? systemClock;
@@ -148,6 +172,8 @@ export class StandaloneRecovery {
     this.waitOf = options.waitOf ?? (() => undefined);
     this.addressFamilies = options.addressFamilies ?? (() => []);
     this.language = options.language;
+    this.delivery = options.delivery;
+    this.report = options.onSolver ?? (() => {});
 
     if (![this.timeoutMs, this.pollIntervalMs, this.capacity].every((n) => Number.isSafeInteger(n) && n > 0)) {
       throw new RangeError('Intervention timeout, polling and capacity must be positive integers');
@@ -389,8 +415,12 @@ export class StandaloneRecovery {
     }
   }
 
-  /** True while the operation waits for, or is part of, an automatic challenge resolution. */
+  /** True while the operation waits for, or is part of, an automatic challenge resolution or a page of a solver. */
   waitingForSolver(id: string): boolean {
+    if (this.delivery?.pending) {
+      return true;
+    }
+
     for (const entry of this.entries.values()) {
       if (entry.automatic && entry.waiters.has(id)) {
         return true;
@@ -468,7 +498,10 @@ export class StandaloneRecovery {
     if (error.code === 'CHALLENGE' && !browserRequest) {
       const pause = this.paused.get(session.id);
 
-      if (pause && pause.generation === session.generation && pause.until > this.clock.now()) {
+      // Allowing a solver to deliver the source's pages gives the site another chance at once.
+      const delivers = this.delivery?.allowed ?? false;
+
+      if (pause && pause.generation === session.generation && pause.until > this.clock.now() && (pause.delivers || !delivers)) {
         throw this.serverBlocked(pause.until);
       }
 
@@ -517,6 +550,7 @@ export class StandaloneRecovery {
         timeoutMs,
         sessionValidated: false,
         automatic: true,
+        deliveryFailed: false,
       };
       this.entries.set(key, entry);
       start = true;
@@ -528,6 +562,8 @@ export class StandaloneRecovery {
     }
 
     const target = entry;
+
+    target.deliveryFailed ||= deliveryFailed(error);
     const result = new Promise<T>((resolve, reject) => {
       const id = options.operationId ?? randomUUID();
 
@@ -785,7 +821,7 @@ export class StandaloneRecovery {
     let browser: RuntimeBrowser | undefined;
     let releaseBrowser: (() => void) | undefined;
     let removeLost: (() => void) | undefined;
-    let families: AddressFamilyTrial | undefined;
+    let resumeDelivery: (() => void) | undefined;
     const startDeadline = () => {
       clearTimeout(timeout);
       const error = entry.automatic
@@ -804,53 +840,48 @@ export class StandaloneRecovery {
       this.publish(entry, { state: 'AUTO_SOLVING' });
       const reason = entry.snapshot.reason;
       const challenge = reason === 'CHALLENGE';
-      const automatic = challenge
-        ? await this.automatic.tryOnce(entry.session, {
-            interventionId: entry.id,
-            url: entry.url,
-            signal,
-            priority: () => this.priority(entry),
-            remainingMs: () => this.remaining(entry),
-          })
-        : { state: 'INTERVENTION_REQUIRED' as const, reason: 'SOURCE_BROWSER_VERIFICATION' };
 
-      entry.generation = entry.session.generation;
       entry.automatic = challenge;
-      families = new AddressFamilyTrial(entry.session, this.addressFamilies());
-      startDeadline();
+      const refusal = challenge ? await this.trySolvers(entry, { start: startDeadline, stop: () => clearTimeout(timeout) }) : 'BROWSER';
 
-      if (automatic.state === 'VALIDATION_REQUIRED') {
-        await this.transition(entry, 'VALIDATING');
+      if (refusal === 'DONE') {
+        return;
+      }
 
-        try {
-          if (await this.validateFromEachFamily(entry, families)) {
-            return;
-          }
-        } catch (error) {
-          signal.throwIfAborted();
+      // No solution got the server through, and the browser below presents its own User-Agent, never a solver's.
+      await this.automatic.leaveSolution(entry.session);
+      entry.generation = entry.session.generation;
 
-          if (!challenged(error)) {
-            throw error;
-          }
+      if (refusal !== 'BROWSER' && refusal.opened) {
+        // The pages wait for the solver like its solutions do: each operation has its own deadline, if any.
+        if (await this.startDelivery(entry, refusal)) {
+          return;
+        }
 
-          // FlareSolverr saw the site without a challenge and its cookies still do not get the server through:
-          // a person would see the same site, so no human phase can help.
-          if (automatic.challenge === false) {
-            throw this.blocked(entry);
-          }
+        // Every solver that opened the site saw it without a challenge and their cookies still do not get the server
+        // through: a person would see the same site, so no human phase can help.
+        if (!refusal.challenged) {
+          throw this.blocked(entry);
+        }
 
-          if (!entry.humanAvailable) {
-            throw new SourceError('CHALLENGE_REPLAY_BLOCKED', 'The source still challenges requests after automatic verification', {
-              ...(typeof error.details.status === 'number' ? { status: error.details.status } : {}),
-            });
-          }
+        if (!entry.humanAvailable) {
+          throw new SourceError('CHALLENGE_REPLAY_BLOCKED', 'The source still challenges requests after automatic verification', {
+            ...(refusal.status !== undefined ? { status: refusal.status } : {}),
+          });
         }
       }
 
+      startDeadline();
+      entry.families = new AddressFamilyTrial(entry.session, this.addressFamilies());
       signal.throwIfAborted();
 
       if (!entry.humanAvailable) {
         throw browserUnavailable();
+      }
+
+      // Each check below repeats an operation whose page the solver could not deliver: it waits for the person instead.
+      if (entry.deliveryFailed) {
+        resumeDelivery = this.delivery?.suspend(entry.snapshot.origin);
       }
 
       releaseBrowser = await this.acquireBrowser(entry);
@@ -900,6 +931,8 @@ export class StandaloneRecovery {
 
         try {
           if (await this.validate(entry)) {
+            this.delivery?.end(entry.snapshot.origin);
+
             return;
           }
 
@@ -940,7 +973,7 @@ export class StandaloneRecovery {
               }
             } else {
               // The browser got through, maybe from an address of the other IP family: the next check leaves by it.
-              families.next();
+              entry.families.next();
             }
           }
         }
@@ -957,7 +990,7 @@ export class StandaloneRecovery {
 
       // No replay got through from the family under trial, so it is not worth keeping.
       if (!entry.sessionValidated && (signal.aborted || ended === 'SERVER_BLOCKED')) {
-        families?.reset();
+        entry.families?.reset();
       }
 
       await this.transition(entry, ended === 'EXPIRED' ? 'EXPIRED' : ended === 'BROWSER_LOST' ? 'BROWSER_LOST' : 'CANCELLED', ended);
@@ -972,6 +1005,7 @@ export class StandaloneRecovery {
       entry.automatic = false;
       clearTimeout(timeout);
       removeLost?.();
+      resumeDelivery?.();
       this.publish(entry, { browserAvailable: false });
 
       try {
@@ -983,13 +1017,163 @@ export class StandaloneRecovery {
   }
 
   /**
+   * Tries the solvers in order until the operations get through with the solution of one: `DONE` when they all did,
+   * `BROWSER` when only work that needs the verification browser is left, or what the solvers saw when the site refused
+   * them all. A solver that sees no challenge does not end the search, because another browser may bring an identity
+   * the site accepts. Sites that refused every solver a short while ago are not tried again.
+   */
+  private async trySolvers(entry: RecoveryEntry, deadline: { start(): void; stop(): void }): Promise<Refusal | 'DONE' | 'BROWSER'> {
+    const signal = entry.controller.signal;
+    const recent = this.delivery?.refused(entry.snapshot.origin);
+
+    if (recent) {
+      return { opened: true, challenged: recent.challenged };
+    }
+
+    const refusal: Refusal = { opened: false, challenged: false };
+    const tried: string[] = [];
+
+    for (;;) {
+      const startedAt = this.clock.now();
+      const attempt = await this.automatic.tryOnce(entry.session, {
+        interventionId: entry.id,
+        url: entry.url,
+        signal,
+        priority: () => this.priority(entry),
+        remainingMs: () => this.remaining(entry),
+        exclude: [...tried],
+      });
+      const durationMs = this.clock.now() - startedAt;
+      const report = (outcome: SolverReport['outcome']) => {
+        if (attempt.solver) {
+          this.report({ sourceId: entry.session.scope.sourceId, solver: attempt.solver, outcome, durationMs });
+        }
+      };
+
+      entry.generation = entry.session.generation;
+
+      if (attempt.state === 'VALIDATION_REQUIRED') {
+        refusal.opened = true;
+        refusal.challenged ||= attempt.challenge !== false;
+
+        if (attempt.solver && !refusal.solver) {
+          refusal.solver = attempt.solver;
+        }
+
+        deadline.start();
+        await this.transition(entry, 'VALIDATING');
+        entry.families = new AddressFamilyTrial(entry.session, this.addressFamilies());
+
+        try {
+          const done = await this.validateFromEachFamily(entry, entry.families);
+
+          report('resolved');
+
+          return done ? 'DONE' : 'BROWSER';
+        } catch (error) {
+          signal.throwIfAborted();
+
+          if (!challenged(error)) {
+            report('resolved');
+
+            throw error;
+          }
+
+          report('refused');
+
+          if (typeof error.details.status === 'number') {
+            refusal.status = error.details.status;
+          }
+        }
+
+        deadline.stop();
+      } else {
+        report('failed');
+      }
+
+      if (!attempt.solver) {
+        return refusal;
+      }
+
+      tried.push(attempt.solver.id);
+      await this.transition(entry, 'AUTO_SOLVING');
+    }
+  }
+
+  /**
+   * Lets the solver that opened the site deliver its pages, when the source allows it, and repeats the operations that
+   * wait. True when none is left: those the solver cannot help, such as an image, go on with the verification.
+   */
+  private async startDelivery(entry: RecoveryEntry, refusal: Refusal): Promise<boolean> {
+    if (!refusal.solver || !this.delivery?.allowed) {
+      return false;
+    }
+
+    this.delivery.start(entry.snapshot.origin, refusal.solver, refusal.challenged);
+    await this.transition(entry, 'VALIDATING');
+    const repeated = new Set<string>();
+
+    for (;;) {
+      const waiters = [...entry.waiters.values()].filter((waiter) => !waiter.browserRequest && !repeated.has(waiter.id));
+
+      if (!waiters.length) {
+        break;
+      }
+
+      await Promise.all(waiters.map((waiter) => this.repeatDelivered(entry, waiter)));
+      waiters.forEach((waiter) => repeated.add(waiter.id));
+      entry.controller.signal.throwIfAborted();
+    }
+
+    if (entry.waiters.size) {
+      return false;
+    }
+
+    // The session itself still has no access, so nothing declares it ready.
+    this.publish(entry, { state: 'RESOLVED', sessionValidated: false, endReason: 'PAGES_DELIVERED' });
+    await entry.session.setStatus('UNVALIDATED');
+
+    return true;
+  }
+
+  private async repeatDelivered(entry: RecoveryEntry, waiter: Waiter): Promise<void> {
+    const signal = waiter.signal ? AbortSignal.any([waiter.signal, entry.controller.signal]) : entry.controller.signal;
+    let settle: () => void;
+
+    try {
+      const result = await waiter.operation(signal);
+
+      if (!entry.waiters.has(waiter.id)) {
+        await discard(result);
+
+        return;
+      }
+
+      settle = () => waiter.resolve(result);
+    } catch (error) {
+      if (challenged(error)) {
+        entry.deliveryFailed ||= deliveryFailed(error);
+
+        return;
+      }
+
+      settle = () => waiter.reject(error);
+    }
+
+    if (entry.waiters.delete(waiter.id)) {
+      waiter.dispose();
+      settle();
+    }
+  }
+
+  /**
    * Ends a verification whose site blocks the server and pauses the session's verifications. The browser saw the
    * site without a challenge while the source's requests stayed challenged, so solving one would not help.
    */
   private blocked(entry: RecoveryEntry): SourceError {
     const until = this.clock.now() + SERVER_BLOCKED_PAUSE_MS;
 
-    this.paused.set(entry.session.id, { generation: entry.session.generation, until });
+    this.paused.set(entry.session.id, { generation: entry.session.generation, until, delivers: this.delivery?.allowed ?? false });
     entry.endReason = 'SERVER_BLOCKED';
 
     return this.serverBlocked(until);

@@ -56,7 +56,7 @@ test('a signed release verifies with the test key and runs its runner', async ()
   const release = await buildRelease({ out, version: '1.2.3', key: keyFile });
 
   assert.equal(release.version, '1.2.3');
-  assert.deepEqual(release.contract, ['1.0', '1.1', '1.2', '1.3']);
+  assert.deepEqual(release.contract, ['1.0', '1.1', '1.2', '1.3', '1.4']);
   assert.match(release.engines.chromium, /^>=\d+$/);
   assert.equal(release.engines.impit, '>=0.14.10 <0.15.0');
   assert.equal((await verifyRelease({ dir: out, publicKey: publicFile })).sha256, release.sha256);

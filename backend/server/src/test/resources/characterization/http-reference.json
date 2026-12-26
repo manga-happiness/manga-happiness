@@ -2347,6 +2347,22 @@
     }
   },
   {
+    "call": "anonymous GET /api/sources/{sourceId}/page-delivery unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "anonymous GET /api/sources/{sourceId}/preferences unknown",
     "status": 401,
     "headers": {
@@ -5221,6 +5237,22 @@
     }
   },
   {
+    "call": "anonymous PUT /api/sources/{sourceId}/page-delivery unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "anonymous PUT /api/sources/{sourceId}/preferences unknown",
     "status": 401,
     "headers": {
@@ -6422,6 +6454,22 @@
   },
   {
     "call": "reader GET /api/sources/{sourceId}/filters unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader GET /api/sources/{sourceId}/page-delivery unknown",
     "status": 403,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -8470,6 +8518,22 @@
   },
   {
     "call": "reader PUT /api/source-repositories/{id} unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader PUT /api/sources/{sourceId}/page-delivery unknown",
     "status": 403,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -10951,9 +11015,6 @@
     },
     "body": {
       "browserUserAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
-      "browserUserAgentOrigin": "IMAGE",
-      "flareSolverrTimeoutSeconds": 60,
-      "flareSolverrUrl": null,
       "idleMinutes": 10,
       "imageOverflowEnabled": true,
       "imageOverflowQuotaMegabytes": 512,
@@ -10961,6 +11022,7 @@
       "onlineImagesPerReading": 4,
       "recycleMegabytes": null,
       "solverIdleMinutes": 5,
+      "solvers": [],
       "stalledClientSeconds": 60,
       "updatePolicy": "NOTIFY",
       "workers": 2,
@@ -10993,6 +11055,7 @@
         "lastEnd": null,
         "release": false,
         "residentBytes": null,
+        "severalSolvers": null,
         "state": "STOPPED",
         "version": null
       },
@@ -11184,6 +11247,18 @@
       "content-type": "application/json"
     },
     "body": []
+  },
+  {
+    "call": "admin GET /api/sources/{sourceId}/page-delivery seeded",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "allowed": false,
+      "supported": null
+    }
   },
   {
     "call": "admin GET /api/sources/{sourceId}/preferences seeded",
@@ -11697,6 +11772,21 @@
   },
   {
     "call": "admin GET /api/sources/{sourceId}/filters unknown",
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "code": "SOURCE_NOT_INSTALLED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "admin GET /api/sources/{sourceId}/page-delivery unknown",
     "status": 409,
     "headers": {
       "content-type": "application/json"
@@ -14865,6 +14955,22 @@
   },
   {
     "call": "admin PUT /api/source-repositories/{id} unknown",
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "INVALID_REQUEST",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "admin PUT /api/sources/{sourceId}/page-delivery unknown",
     "status": 400,
     "headers": {
       "content-type": "application/json",

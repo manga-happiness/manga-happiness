@@ -10,4 +10,6 @@ export interface SolverRequest {
   remainingMs?: () => number | undefined;
   /** Upper bound for this resolution, never above the solver's configured timeout. */
   timeoutMs?: number;
+  /** Ids of the solvers this verification already tried; the next one in order answers. */
+  exclude?: readonly string[];
 }

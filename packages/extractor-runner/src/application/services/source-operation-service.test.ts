@@ -13,7 +13,7 @@ function harness(waiting: { human: Set<string>; solver: Set<string> }) {
     sourceId: 'test.source',
     revision: 'rev-1',
     context: {
-      session: { id: 'session-1', generation: 1 },
+      session: { id: 'session-1', generation: 1, configuredGeneration: 1 },
       controls: {
         waitingForSolver: (id: string) => waiting.solver.has(id),
         waitingForHuman: (id: string) => waiting.human.has(id),
@@ -92,21 +92,30 @@ describe('operation deadlines', () => {
 });
 
 /** A source that answers at once: a chapter list, or a thumbnail image streamed from its worker. */
-function answering(level: '1.1' | '1.2', answer: unknown) {
+function answering(
+  level: '1.1' | '1.2',
+  answer: unknown,
+  session = { id: 'session-1', generation: 1, configuredGeneration: 1 },
+  working = () => {},
+) {
   const operations = new Map<string, OperationSnapshot>();
   const streamed: Uint8Array[] = [];
   const binding = {
     key: 'test.source@rev-1',
     sourceId: 'test.source',
     revision: 'rev-1',
-    context: { session: { id: 'session-1', generation: 1 }, controls: { cancelOperation: () => {} } },
+    context: { session, controls: { cancelOperation: () => {} } },
     leases: { acquire: () => () => {} },
     references: { entries: () => [], apply: () => {}, clear: () => {} },
     worker: {},
   } as unknown as SourceBinding;
   const chunks = [new Uint8Array([0xff, 0xd8, 0xff]), undefined];
   const executor = {
-    execute: async () => answer,
+    execute: async () => {
+      working();
+
+      return answer;
+    },
     readStream: async () => chunks.shift(),
     cancelStream: async () => {},
   } as unknown as SourceExecutor;
@@ -193,5 +202,28 @@ describe('chapter thumbnails', () => {
     await service.submit(submitCommand('getChapterThumbnail', { chapter: { ...chapter, thumbnailUrl: 'https://cdn.source.test/c1.jpg' } }));
     await expect.poll(() => operations.get('getChapterThumbnail')?.state).toBe('STREAMED');
     expect(streamed).toEqual([new Uint8Array([0xff, 0xd8, 0xff])]);
+  });
+});
+
+describe('identity changes during an operation', () => {
+  const answer = { value: { page: 1, hasNextPage: false, items: [] }, references: { set: [], delete: [] } };
+
+  /** An operation whose session changes to [after] while its source works. */
+  async function changing(after: { generation: number; configuredGeneration: number }) {
+    const session = { id: 'session-1', generation: 1, configuredGeneration: 1 };
+    const { service, operations } = answering('1.2', answer, session, () => Object.assign(session, after));
+
+    await service.submit(submitCommand('getSearchManga', { page: 1, query: 'x' }));
+    await expect.poll(() => operations.get('getSearchManga')?.state).not.toBe('RUNNING');
+
+    return operations.get('getSearchManga')!;
+  }
+
+  it('keeps the result when only the solution of its own challenge changed it', async () => {
+    expect(await changing({ generation: 3, configuredGeneration: 1 })).toMatchObject({ state: 'SUCCEEDED' });
+  });
+
+  it('refuses the result when someone configured the session', async () => {
+    expect(await changing({ generation: 2, configuredGeneration: 2 })).toMatchObject({ state: 'FAILED', error: { code: 'STALE_SESSION' } });
   });
 });

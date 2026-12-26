@@ -89,6 +89,17 @@ class FakeSolver(
             },
         )
 
+    /** Answers the `deliver-page` request [rid] with the names of its files. */
+    fun deliver(rid: Long) =
+        reply(
+            rid,
+            "deliver-page",
+            buildJsonObject {
+                put("page", "c".repeat(32))
+                put("delivery", "d".repeat(32))
+            },
+        )
+
     fun refuse(
         rid: Long,
         code: String = "CHALLENGE_SOLVER_FAILED",
@@ -195,7 +206,7 @@ class FakeSolver(
                 reply(rid, of, buildJsonObject { put("urls", buildJsonArray { add(JsonPrimitive("https://fixture.invalid/1.png")) }) })
             }
 
-            // `solve` waits for the test.
+            // `solve` and `deliver-page` wait for the test.
             else -> {}
         }
     }

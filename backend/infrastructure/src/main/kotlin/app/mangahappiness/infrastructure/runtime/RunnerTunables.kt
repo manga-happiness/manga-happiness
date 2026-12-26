@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLong
  * The persisted runner settings as the tunables of the runner supervisor, the solver processes and
  * the image buffer. Readers call these on every check or new operation, so the saved values are
  * cached for [ttl] to keep those paths off the database; a save [invalidate]s the cache once committed, so
- * work started after it (such as asking FlareSolverr at its new address) sees the saved values.
+ * work started after it (such as an attempt with a solver that was just added) sees the saved values.
  */
 class RunnerTunables(
     private val store: RunnerSettingsStore,
@@ -58,8 +58,7 @@ class RunnerTunables(
         settings().let {
             SolverProcessSettings(
                 idlePeriod = Duration.ofMinutes(it.solverIdleMinutes.toLong()),
-                flareSolverrUrl = it.flareSolverrUrl,
-                flareSolverrTimeout = Duration.ofSeconds(it.flareSolverrTimeoutSeconds.toLong()),
+                solvers = it.solvers,
             )
         }
 

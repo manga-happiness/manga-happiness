@@ -27,6 +27,7 @@
     "JsonValue": "type",
     "LEVEL_1_2": "value",
     "LEVEL_1_3": "value",
+    "LEVEL_1_4": "value",
     "levelAtLeast": "value",
     "LOG_CONTEXT_KEYS": "value",
     "LOG_CONTEXT_VALUE_MAX": "value",
@@ -49,6 +50,8 @@
     "OperationState": "type",
     "OperationSummary": "type",
     "PackageManifest": "type",
+    "PAGE_FORM_MAX_LENGTH": "value",
+    "PageRequest": "type",
     "parseCommand": "value",
     "parseOperation": "value",
     "ProcessLogLine": "type",
@@ -68,6 +71,7 @@
     "SOLVER_REQUEST_KINDS": "value",
     "SolverDownMessage": "type",
     "SolverIdentity": "type",
+    "SolverReference": "type",
     "SolverRequestKind": "type",
     "SolverRequestMessage": "type",
     "SolverSettings": "type",
@@ -75,10 +79,13 @@
     "SourceInfo": "type",
     "SourceMethod": "type",
     "SourceNetworkRoute": "type",
+    "USER_AGENT_ORIGINS": "value",
+    "UserAgentOrigin": "type",
     "validate": "value",
     "validateMessage": "value",
     "WAIT_CLASSES": "value",
     "WaitClass": "type",
+    "welcomeLevel": "value",
     "WireError": "type"
   }
 }

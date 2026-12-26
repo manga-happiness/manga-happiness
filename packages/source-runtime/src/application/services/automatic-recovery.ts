@@ -6,6 +6,9 @@ import { IdentityService } from './identity-service.js';
 import { SolverQueue } from '../../domain/models/solver/solver-queue.js';
 import type { RuntimeSession } from '../../domain/models/session/runtime-session.js';
 import type { SolverRequest } from '../../domain/models/solver/solver-request.js';
+import type { SolverPage } from '../../domain/models/solver/solver-page.js';
+import type { SolverPageRequest } from '../../domain/models/solver/solver-page-request.js';
+import { SolverAttemptError } from '../../domain/models/solver/solver-attempt-error.js';
 
 export class AutomaticRecovery {
   private attempts = new Map<string, { expiresAt: number; result: Promise<AutomaticRecoveryResult> }>();
@@ -21,8 +24,37 @@ export class AutomaticRecovery {
     return this.solver !== undefined && session.identity.policy !== 'fixed';
   }
 
+  /** Whether a solver can request pages for a source. */
+  get delivers(): boolean {
+    return this.solver?.deliver !== undefined;
+  }
+
+  /** Requests a page through a solver, in the same queue as the resolutions. */
+  async deliver(session: RuntimeSession, request: SolverPageRequest): Promise<SolverPage> {
+    if (!this.solver?.deliver) {
+      throw new SolverAttemptError(undefined);
+    }
+
+    const release = await this.queue.acquire({
+      priority: () => request.priority,
+      ...(request.signal ? { signal: request.signal } : {}),
+    });
+
+    try {
+      return await this.solver.deliver(session, request);
+    } finally {
+      release();
+    }
+  }
+
+  /** Leaves the identity of a solver's solution, which the site refused or a browser cannot present. */
+  async leaveSolution(session: RuntimeSession): Promise<void> {
+    await this.identities.leaveSolution(session);
+  }
+
+  /** One attempt per verification and solver: the first solver in order that `request.exclude` does not name. */
   async tryOnce(session: RuntimeSession, request: SolverRequest): Promise<AutomaticRecoveryResult> {
-    const key = `${session.id}:${request.interventionId}`;
+    const key = [session.id, request.interventionId, ...(request.exclude ?? [])].join(':');
     const prior = this.attempts.get(key);
 
     if (prior) {
@@ -68,6 +100,7 @@ export class AutomaticRecovery {
           ...(remaining !== undefined ? { timeoutMs: remaining } : {}),
         });
         const applied = await this.identities.applySolverResult(session, solution);
+        const solver = solution.solver ? { solver: solution.solver } : {};
 
         if (!applied.applied) {
           await session.setStatus('WAITING_FOR_BROWSER');
@@ -75,13 +108,14 @@ export class AutomaticRecovery {
           return {
             state: 'INTERVENTION_REQUIRED',
             reason: applied.reason ?? 'INCOMPATIBLE_SOLUTION',
+            ...solver,
           };
         }
 
         await session.setStatus('VALIDATING');
 
-        return { state: 'VALIDATION_REQUIRED', ...(solution.challenge !== undefined ? { challenge: solution.challenge } : {}) };
-      } catch (error) {
+        return { state: 'VALIDATION_REQUIRED', ...(solution.challenge !== undefined ? { challenge: solution.challenge } : {}), ...solver };
+      } catch (thrown) {
         if (request.signal?.aborted) {
           await session.setStatus('CANCELLED');
 
@@ -89,10 +123,13 @@ export class AutomaticRecovery {
         }
 
         await session.setStatus('WAITING_FOR_BROWSER');
+        const attempt = thrown instanceof SolverAttemptError ? thrown : undefined;
+        const error = attempt ? attempt.cause : thrown;
 
         return {
           state: 'INTERVENTION_REQUIRED',
           reason: error instanceof SourceError ? error.code : 'SOLVER_UNAVAILABLE',
+          ...(attempt?.solver ? { solver: attempt.solver } : {}),
         };
       } finally {
         release?.();

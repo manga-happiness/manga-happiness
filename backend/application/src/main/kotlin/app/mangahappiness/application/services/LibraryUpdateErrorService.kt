@@ -88,7 +88,7 @@ class LibraryUpdateErrorService(
         for (id in waiting) {
             val intervention = live[id] ?: recorded[id]?.takeIf { it.state in Intervention.TERMINAL_STATES || current(it) }
             val reason = if (intervention == null) RUNNER_STOPPED else endReason(intervention) ?: continue
-            val failed = store.endWaiting(id, if (reason == RESOLVED) null else "$VERIFICATION$reason", now())
+            val failed = store.endWaiting(id, if (reason in RESOLVED) null else "$VERIFICATION$reason", now())
             log.within(intervention?.let { mapOf("source" to it.sourceId) }.orEmpty()) {
                 failed.forEach { log.warn("Chapter check work failed after waiting library=$it code=$VERIFICATION$reason") }
             }
@@ -155,7 +155,9 @@ class LibraryUpdateErrorService(
     private companion object {
         const val MAX_PAGE = 100
         const val VERIFICATION = "VERIFICATION_"
-        const val RESOLVED = "RESOLVED"
+
+        /** The site lets the server in, or a solver delivers its pages: the works can be checked again. */
+        val RESOLVED = setOf("RESOLVED", "PAGES_DELIVERED")
         const val RUNNER_STOPPED = "RUNNER_STOPPED"
     }
 }

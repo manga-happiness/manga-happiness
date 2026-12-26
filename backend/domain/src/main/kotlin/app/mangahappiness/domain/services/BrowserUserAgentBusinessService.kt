@@ -5,8 +5,8 @@ import app.mangahappiness.domain.models.runner.RunnerVersion
 /** The User-Agent strings Manga Happiness shares between its runner and challenge browsers. */
 object BrowserUserAgentBusinessService {
     /**
-     * The User-Agent used while neither a solver nor the image says which Chromium there is (development): a desktop
-     * Chrome on Linux, the SDK's `DEFAULT_USER_AGENT`.
+     * The User-Agent used while the image does not say which Chromium there is (development): a desktop Chrome on Linux,
+     * the SDK's `DEFAULT_USER_AGENT`.
      */
     const val FALLBACK = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
 

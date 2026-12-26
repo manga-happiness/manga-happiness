@@ -1,9 +1,6 @@
 package app.mangahappiness.server.composition.modules
 
-import app.mangahappiness.application.models.BrowserUserAgent
-import app.mangahappiness.application.models.BrowserUserAgentOrigin
 import app.mangahappiness.application.services.BrowserAccessService
-import app.mangahappiness.application.services.BrowserUserAgentService
 import app.mangahappiness.application.services.ChallengeSolverService
 import app.mangahappiness.application.services.ChapterThumbnailService
 import app.mangahappiness.application.services.LibraryCoverService
@@ -13,6 +10,7 @@ import app.mangahappiness.application.services.RepositoryRefreshCoordinator
 import app.mangahappiness.application.services.RunnerAdministrationService
 import app.mangahappiness.application.services.RunnerScheduledNeedService
 import app.mangahappiness.application.services.RuntimeCompatibilityService
+import app.mangahappiness.application.services.SourcePageDeliveryService
 import app.mangahappiness.application.services.SourceRepositoryService
 import app.mangahappiness.application.services.SourceService
 import app.mangahappiness.application.stores.ChallengeSolverSettingsStore
@@ -21,6 +19,7 @@ import app.mangahappiness.application.stores.RepositoryHeaderStore
 import app.mangahappiness.application.stores.RepositoryRefreshStore
 import app.mangahappiness.application.stores.RunnerReleaseStore
 import app.mangahappiness.application.stores.RunnerSettingsStore
+import app.mangahappiness.application.stores.SourcePageDeliveryStore
 import app.mangahappiness.domain.models.proxies.ProxyCategory
 import app.mangahappiness.domain.models.runner.InstalledManifestVersion
 import app.mangahappiness.domain.services.BrowserUserAgentBusinessService
@@ -30,7 +29,6 @@ import app.mangahappiness.infrastructure.distribution.PackageArchiveStaging
 import app.mangahappiness.infrastructure.distribution.RepositoryHeaderRecords
 import app.mangahappiness.infrastructure.distribution.SqliteRepositoryHeaderStore
 import app.mangahappiness.infrastructure.http.HttpOutboundProxyProbe
-import app.mangahappiness.infrastructure.runtime.FileBrowserUserAgentStore
 import app.mangahappiness.infrastructure.runtime.RunnerTunables
 import app.mangahappiness.infrastructure.runtime.RuntimeSourceAdapter
 import app.mangahappiness.infrastructure.runtime.RuntimeSourcePackageAdapter
@@ -174,24 +172,17 @@ class SourceModule(
                     SystemRunnerProcessLauncher(),
                     runtimeDirectory,
                     settings = { solverSettings() },
-                    solvedUserAgent = { browserUserAgent.observe(BrowserUserAgent(it, BrowserUserAgentOrigin.FLARESOLVERR, 0)) },
                 ),
             ).also { it.start() }
 
     /**
-     * The one User-Agent the runner, FlareSolverr and the challenge browser share: FlareSolverr's own (it ignores
-     * any other and its cookies only work with it), or the challenge browser's Chromium without FlareSolverr.
+     * The User-Agent of the challenge browser, the Chromium of the image, which every source shares unless an
+     * administrator gave it one of its own or it uses the solution of a solver, whose cookies only work with the solver's.
      */
-    val browserUserAgent: BrowserUserAgentService =
-        BrowserUserAgentService(
-            // The backend's own data folder: the runtime volume belongs to the runner and the backend may only traverse it.
-            FileBrowserUserAgentStore(dataDirectory.toAbsolutePath().resolve("browser-user-agent.json")),
-            probe = solver,
-            fallback = {
-                RunnerReleaseManifests.engines(releaseConfiguration.engines)?.let { BrowserUserAgentBusinessService.chrome(it.chromium) }
-                    ?: BrowserUserAgentBusinessService.FALLBACK
-            },
-        )
+    val browserUserAgent: String =
+        RunnerReleaseManifests.engines(releaseConfiguration.engines)?.let { BrowserUserAgentBusinessService.chrome(it.chromium) }
+            ?: BrowserUserAgentBusinessService.FALLBACK
+    private val pageDeliveries = stores.stored<SourcePageDeliveryStore>()
     val supervisor: RunnerSupervisor =
         registry
             .add(
@@ -205,14 +196,16 @@ class SourceModule(
                     solver = solver,
                     settings = runnerTunables::process,
                     sourceRoutes = proxies::sourceRoutes,
-                    userAgent = browserUserAgent::userAgent,
+                    userAgent = browserUserAgent,
+                    pageDeliverySources = pageDeliveries::pageDeliverySources,
                 ),
-            ).also { supervisor ->
-                browserUserAgent.onChange { supervisor.userAgentChanged() }
-                supervisor.start()
-                // Without FlareSolverr the challenge browser takes whatever the sessions share, so there is nothing to ask.
-                if (runnerTunables.solver().flareSolverrUrl != null) refreshBrowserUserAgent()
-            }
+            ).also { it.start() }
+
+    /** Whether a solver may deliver the pages of each source when its site refuses the server. */
+    val pageDelivery =
+        registry.add(
+            SourcePageDeliveryService(pageDeliveries, stores.installations, supervisor::severalSolvers, supervisor::pageDeliveryChanged),
+        )
     private val verifier =
         RunnerPackageVerifier(
             runnerReleases,
@@ -229,7 +222,7 @@ class SourceModule(
                 packageRuntime::installedSources,
                 supervisor::compatibility,
                 solverLimitChanged = solver::limit,
-                sharedUserAgent = browserUserAgent::userAgent,
+                sharedUserAgent = { browserUserAgent },
             ),
         )
     val repositories =
@@ -291,9 +284,8 @@ class SourceModule(
                 stores.stored<RunnerSettingsStore>(),
                 runnerReleases,
                 supervisor,
-                browserUserAgent = browserUserAgent::current,
-                flareSolverrChanged = ::refreshBrowserUserAgent,
-                // Without this, the solver asked right after a save could still be welcomed with the old address.
+                browserUserAgent = browserUserAgent,
+                // Without this, an attempt right after a save could still use the previous list of solvers.
                 saved = runnerTunables::invalidate,
             ),
         )
@@ -301,13 +293,6 @@ class SourceModule(
     // Human intervention: noVNC bridged straight to the RFB unix socket of the solver's display.
     val browserTransport = registry.add(VncBrowserTransport(solver))
     val browserAccess = registry.add(BrowserAccessService(service, runtime, browserTransport))
-
-    /** Asks a solver for the shared User-Agent outside the caller: at startup and when the FlareSolverr address changes. */
-    private fun refreshBrowserUserAgent() {
-        Thread.ofVirtual().name("browser-user-agent").start {
-            if (!browserUserAgent.refresh()) logger.info("The solver did not report its User-Agent; the current one stays")
-        }
-    }
 
     private companion object {
         val logger = LoggerFactory.getLogger(SourceModule::class.java)

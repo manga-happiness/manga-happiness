@@ -14,6 +14,7 @@ import { parseSourceManifest, sourceContractSupport } from '@manga-happiness/ext
 import type { JsonObject } from '@manga-happiness/extractor-sdk';
 import type { RevisionLoad, SourceInfo, SourceNetworkRoute } from '@manga-happiness/runtime-protocol';
 import { proxyUrl } from '../relay/proxy-identity.js';
+import { solverRecord } from '../logging/solver-records.js';
 import type { RegistryOptions } from './registry-options.js';
 import { BindingReferences } from './binding-references.js';
 import type { SourceBindings } from '../../application/ports/source-bindings.js';
@@ -47,19 +48,26 @@ export class RevisionRegistry implements SourceBindings {
   private updatingNetwork = Promise.resolve();
   private closed = false;
   private sharedUserAgent: string | undefined;
+  /** Sources whose pages a solver may deliver; read at each use, so a change applies to open sessions. */
+  private pageDeliverySources: ReadonlySet<string>;
 
   constructor(private readonly options: RegistryOptions) {
     this.sharedUserAgent = options.userAgent;
+    this.pageDeliverySources = new Set(options.pageDeliverySources);
   }
 
-  /** The User-Agent sessions without one of their own share with FlareSolverr and the challenge browser. */
+  configurePageDelivery(sources: readonly string[]): void {
+    this.pageDeliverySources = new Set(sources);
+  }
+
+  /** The User-Agent of the challenge browser, shared by sessions without one of their own or of a solver. */
   get userAgent(): string | undefined {
     return this.sharedUserAgent;
   }
 
   /**
    * Applies a new shared User-Agent: open sessions that follow it change their identity in place (a new
-   * generation without cookies, which only worked with the old one); sessions with their own keep it.
+   * generation without cookies, which only worked with the old one); sessions with their own or a solver's keep it.
    */
   async configureUserAgent(userAgent: string): Promise<void> {
     if (userAgent === this.sharedUserAgent) {
@@ -70,6 +78,11 @@ export class RevisionRegistry implements SourceBindings {
 
     for (const binding of [...this.settled.values()]) {
       const session = binding.context.session;
+
+      if (session.userAgentOrigin === 'SOLVER') {
+        await session.rebase(userAgent);
+        continue;
+      }
 
       if (session.identity.policy === 'fixed' || session.identity.userAgent === userAgent) {
         continue;
@@ -448,6 +461,8 @@ export class RevisionRegistry implements SourceBindings {
       solverQueue: this.solverQueue,
       ...(this.options.waitOf ? { waitOf: this.options.waitOf } : {}),
       ...(this.options.solver ? { solver: this.options.solver } : {}),
+      pageDelivery: () => this.pageDeliverySources.has(sourceId),
+      onSolver: (report) => this.options.log.write(solverRecord(report)),
       store: new AtomicFileSessionStore(resolve(directory, 'sessions')),
       browser: this.options.browser,
     });

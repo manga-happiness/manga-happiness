@@ -227,7 +227,7 @@ class SolverProcess internal constructor(
         val SENT_TYPES = setOf("welcome", "request", "browser-decision")
 
         /** Request kinds sent to the solver. */
-        val REQUEST_KINDS = setOf("solve", "open-browser", "close-browser", "browser", "user-agent")
+        val REQUEST_KINDS = setOf("solve", "deliver-page", "open-browser", "close-browser", "browser")
 
         private val logger = LoggerFactory.getLogger(SolverProcess::class.java)
 

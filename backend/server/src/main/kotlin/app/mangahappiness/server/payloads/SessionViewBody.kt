@@ -59,9 +59,22 @@ data class SessionViewBody(
     val revision: Long,
     val sourceRevision: String?,
     val ownUserAgent: Boolean,
+    /** `SHARED`, `OWN` or `SOLVER`; null for a runner that does not tell it. */
+    val userAgentOrigin: String?,
+    /** The solver that delivers the source's pages now, because its site refuses the server. */
+    val pageDelivery: SolverPageDeliveryBody?,
 ) {
     companion object {
         fun of(value: SessionView) =
-            SessionViewBody(value.id, value.sourceId, value.generation, value.revision, value.sourceRevision, value.ownUserAgent)
+            SessionViewBody(
+                value.id,
+                value.sourceId,
+                value.generation,
+                value.revision,
+                value.sourceRevision,
+                value.ownUserAgent,
+                value.userAgentOrigin?.name,
+                value.pageDelivery?.let { SolverPageDeliveryBody(it.solver, it.until) },
+            )
     }
 }

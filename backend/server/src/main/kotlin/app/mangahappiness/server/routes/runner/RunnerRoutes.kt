@@ -61,7 +61,7 @@ fun Route.runnerRoutes() {
 /** Runner setting violations answer 400 and release failures their status, each with its stable code. */
 fun StatusPagesConfig.runnerErrors() {
     exception<RunnerRuleViolation> { call, error ->
-        ApiErrors.respond(call, HttpStatusCode.BadRequest, ApiError(error.code), CacheControls.NO_STORE)
+        ApiErrors.respond(call, HttpStatusCode.BadRequest, ApiError(error.code, item = error.item), CacheControls.NO_STORE)
     }
     exception<RunnerReleaseFailure> { call, error ->
         val status =
@@ -105,6 +105,8 @@ private data class RunnerProcessBody(
     val activeOperations: Int,
     val lastEnd: String?,
     val failure: String?,
+    /** Whether it tries several solvers and delivers their pages, which an older release does not; null while stopped. */
+    val severalSolvers: Boolean?,
 ) {
     companion object {
         fun of(status: RunnerProcessStatus) =
@@ -117,6 +119,7 @@ private data class RunnerProcessBody(
                 status.activeOperations,
                 status.lastEnd,
                 status.failure,
+                status.severalSolvers,
             )
     }
 }

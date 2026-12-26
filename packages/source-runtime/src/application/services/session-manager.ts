@@ -103,7 +103,7 @@ export class SessionManager {
 
     if (
       options.identity &&
-      (session.identity.userAgent !== options.identity.userAgent ||
+      (session.baseUserAgent !== options.identity.userAgent ||
         session.identity.proxy !== options.identity.proxy ||
         session.identity.policy !== options.identity.policy)
     ) {

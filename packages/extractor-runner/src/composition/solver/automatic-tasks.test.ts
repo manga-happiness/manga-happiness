@@ -124,7 +124,7 @@ async function bridge(hold = false) {
       );
     }
   });
-  await expect.poll(() => fromRunner[0], { timeout: 10000 }).toMatchObject({ t: 'hello', contract: ['1.0', '1.1', '1.2', '1.3'] });
+  await expect.poll(() => fromRunner[0], { timeout: 10000 }).toMatchObject({ t: 'hello', contract: ['1.0', '1.1', '1.2', '1.3', '1.4'] });
   solver.send({ t: 'welcome', level, settings: { flareSolverrTimeoutMs: 60000 } });
   runner.send({
     t: 'welcome',

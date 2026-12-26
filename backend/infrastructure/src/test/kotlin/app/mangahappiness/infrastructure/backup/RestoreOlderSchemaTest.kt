@@ -8,9 +8,11 @@ import app.mangahappiness.application.models.RestorePlan
 import app.mangahappiness.application.models.RestoreReport
 import app.mangahappiness.application.stores.PersonalLibraryStore
 import app.mangahappiness.application.stores.RunnerSettingsStore
+import app.mangahappiness.application.stores.SourcePageDeliveryStore
 import app.mangahappiness.application.stores.UserStore
 import app.mangahappiness.domain.models.backup.BackupGroup
 import app.mangahappiness.domain.models.progress.ChapterStatus
+import app.mangahappiness.domain.models.runner.ChallengeSolver
 import app.mangahappiness.domain.models.runner.RunnerSettings
 import app.mangahappiness.domain.models.user.User
 import app.mangahappiness.domain.models.user.UserRole
@@ -24,6 +26,7 @@ import app.mangahappiness.infrastructure.storage.exposed.BusinessPersistence
 import app.mangahappiness.infrastructure.storage.exposed.adapters.StoredLibraryFilters
 import app.mangahappiness.infrastructure.storage.exposed.tables.UserLibraryPreferencesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.UsersTable
+import app.mangahappiness.infrastructure.storage.installFixtureSource
 import org.flywaydb.core.Flyway
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.Database
@@ -67,6 +70,77 @@ class RestoreOlderSchemaTest {
 
         val restored = restore(fixture, old, "1", setOf(BackupGroup.SETTINGS.id), "restore")
         assertEquals(listOf(listOf("3")), SqliteBackupDatabase.rows(restored, "runner_settings", listOf("workers")))
+    }
+
+    @Test
+    fun `the solvers of a backup replace the list, and the single one of an older backup becomes its first`() {
+        val locations = locations + "classpath:db/single-solver"
+        val fixture = PersistenceFixture(directory.resolve("business.sqlite"), locations)
+        val store = fixture.bean<RunnerSettingsStore>()
+        val solvers =
+            listOf(
+                ChallengeSolver("trawl", "trawl", "http://trawl:8191"),
+                ChallengeSolver("flare", "FlareSolverr", "http://flaresolverr:8191", timeoutSeconds = 30),
+            )
+        store.saveRunnerSettings(RunnerSettings(workers = 2, solvers = solvers))
+        val groups = setOf(BackupGroup.SETTINGS)
+        val snapshot = directory.resolve("snapshot.sqlite")
+        val schema =
+            fixture.persistence.backupSnapshots
+                .snapshot(snapshot, groups)
+                .schemaVersion
+        // The live server moved one, changed the other and added a third after the backup.
+        store.saveRunnerSettings(
+            RunnerSettings(
+                workers = 2,
+                solvers = listOf(solvers[1].copy(enabled = false), ChallengeSolver("new", "New", "http://new:8191"), solvers[0]),
+            ),
+        )
+
+        fun list(database: Path) =
+            SqliteBackupDatabase
+                .rows(database, "challenge_solvers", listOf("position", "name", "url", "enabled", "timeout_seconds"))
+                .sortedBy { it[0] }
+        val restored = restore(fixture, snapshot, schema, groups.map { it.id }.toSet(), "current-restore")
+        assertEquals(
+            listOf(
+                listOf("0", "trawl", "http://trawl:8191", "1", "60"),
+                listOf("1", "FlareSolverr", "http://flaresolverr:8191", "1", "30"),
+            ),
+            list(restored),
+        )
+
+        val old = directory.resolve("single-solver.sqlite")
+        Flyway
+            .configure()
+            .dataSource("jdbc:sqlite:${old.toAbsolutePath()}", null, null)
+            .locations(*locations.toTypedArray())
+            .target("20.1")
+            .load()
+            .migrate()
+        val upgraded = restore(fixture, old, "20.1", groups.map { it.id }.toSet(), "old-restore")
+        assertEquals(listOf(listOf("0", "FlareSolverr", "http://flaresolverr:8191/v1", "1", "90")), list(upgraded))
+    }
+
+    @Test
+    fun `the sources whose pages a solver may deliver return with the sources of the backup`() {
+        val fixture = PersistenceFixture(directory.resolve("business.sqlite"), locations)
+        val store = fixture.bean<SourcePageDeliveryStore>()
+        for (source in listOf("kept", "restored", "later")) fixture.installFixtureSource(source)
+        for (source in listOf("kept", "restored")) store.savePageDelivery(source, true)
+        val groups = setOf(BackupGroup.SOURCES)
+        val snapshot = directory.resolve("snapshot.sqlite")
+        val schema =
+            fixture.persistence.backupSnapshots
+                .snapshot(snapshot, groups)
+                .schemaVersion
+        store.savePageDelivery("restored", false)
+        store.savePageDelivery("later", true)
+        val restored = restore(fixture, snapshot, schema, groups.map { it.id }.toSet(), "delivery-restore")
+        assertEquals(
+            listOf("kept", "restored"),
+            SqliteBackupDatabase.rows(restored, "source_page_delivery", listOf("source_id")).map { it.single() }.sortedBy { it },
+        )
     }
 
     @Test

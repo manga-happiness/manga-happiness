@@ -29,7 +29,9 @@ import app.mangahappiness.domain.models.source.SourcePreference
 import app.mangahappiness.domain.models.source.SourceReference
 import app.mangahappiness.domain.models.source.lifecycle.RuntimeSourceInstallation
 import app.mangahappiness.domain.models.source.session.Intervention
+import app.mangahappiness.domain.models.source.session.SolverPageDelivery
 import app.mangahappiness.domain.models.source.session.SourceSession
+import app.mangahappiness.domain.models.source.session.UserAgentOrigin
 import app.mangahappiness.domain.services.ChapterCommentsBusinessService
 import app.mangahappiness.domain.services.WorkTitleBusinessService
 import app.mangahappiness.infrastructure.json.JsonValues
@@ -81,7 +83,7 @@ class RuntimeSourceAdapter(
     private val interactiveTimeout: Duration = INTERACTIVE_TIMEOUT,
     /** Applies a saved challenge-solver limit to the backend's solver queue at once. */
     private val solverLimitChanged: (Int) -> Unit = {},
-    /** The User-Agent sessions share with FlareSolverr and the challenge browser, when known. */
+    /** The User-Agent sessions share with the challenge browser, when known. */
     private val sharedUserAgent: () -> String? = { null },
 ) : SourceRuntime {
     /** Challenge-solver limit last applied to the backend's solver queue (the runner never receives it). */
@@ -789,6 +791,8 @@ class RuntimeSourceAdapter(
             text(value, "status"),
             optional(value, "sourceRevision"),
             flag(value.path("ownUserAgent")),
+            optional(value, "userAgentOrigin")?.let(UserAgentOrigin::valueOf),
+            value.path("pageDelivery")?.let { SolverPageDelivery(text(it.path("solver"), "name"), long(it.path("until"))) },
         )
 
     /** The choices of a filter or preference; a source may leave the name of its "no selection" choice blank. */

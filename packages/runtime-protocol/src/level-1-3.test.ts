@@ -58,7 +58,7 @@ describe('contract level 1.3', () => {
   });
 
   it('adds only the browser messages to the catalogue', () => {
-    expect(CONTRACT_LEVELS).toEqual(['1.0', '1.1', '1.2', '1.3']);
+    expect(CONTRACT_LEVELS.slice(0, 4)).toEqual(['1.0', '1.1', '1.2', '1.3']);
     expect(messages['1.3'].runner.down).toEqual(messages['1.2'].runner.down);
     expect(messages['1.3'].solver.up).toEqual(messages['1.2'].solver.up);
     expect(messages['1.3'].runner.up).toEqual({ ...messages['1.2'].runner.up, 'open-browser': 'OpenBrowser13' });

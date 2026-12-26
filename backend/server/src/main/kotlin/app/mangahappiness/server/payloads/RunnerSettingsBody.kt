@@ -11,16 +11,15 @@ data class RunnerSettingsBody(
     val workersInUse: Int,
     val maxWorkers: Int,
     val solverIdleMinutes: Int,
-    val flareSolverrUrl: String?,
-    val flareSolverrTimeoutSeconds: Int,
+    /** The challenge solvers in the order they are tried. */
+    val solvers: List<ChallengeSolverBody>,
     val imageOverflowEnabled: Boolean,
     val imageOverflowQuotaMegabytes: Int,
     val stalledClientSeconds: Int,
     val updatePolicy: String,
     val onlineImagesPerReading: Int,
-    /** Read only: the User-Agent sessions share with FlareSolverr and the challenge browser, and where it came from. */
+    /** Read only: the User-Agent sessions share with the challenge browser. */
     val browserUserAgent: String?,
-    val browserUserAgentOrigin: String?,
 ) {
     companion object {
         fun of(view: RunnerSettingsView): RunnerSettingsBody {
@@ -32,15 +31,13 @@ data class RunnerSettingsBody(
                 view.workersInUse,
                 view.maxWorkers,
                 value.solverIdleMinutes,
-                value.flareSolverrUrl,
-                value.flareSolverrTimeoutSeconds,
+                value.solvers.map(ChallengeSolverBody::of),
                 value.imageOverflowEnabled,
                 value.imageOverflowQuotaMegabytes,
                 value.stalledClientSeconds,
                 value.updatePolicy.name,
                 value.onlineImagesPerReading,
-                view.browserUserAgent?.userAgent,
-                view.browserUserAgent?.origin?.name,
+                view.browserUserAgent,
             )
         }
     }

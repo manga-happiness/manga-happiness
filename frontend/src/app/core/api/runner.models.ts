@@ -3,14 +3,23 @@ export type RunnerUpdatePolicy = 'OFF' | 'NOTIFY' | 'AUTOMATIC';
 
 export const RUNNER_UPDATE_POLICIES: readonly RunnerUpdatePolicy[] = ['OFF', 'NOTIFY', 'AUTOMATIC'];
 
-/** Runner settings as saved; [recycleMegabytes] and [flareSolverrUrl] null turn those features off. */
+/** One challenge solver of the ordered list; [id] is null until it is saved. */
+export interface ChallengeSolver {
+  id: string | null;
+  name: string;
+  url: string;
+  enabled: boolean;
+  timeoutSeconds: number;
+}
+
+/** Runner settings as saved; [recycleMegabytes] null turns that feature off. */
 export interface RunnerSettingsDraft {
   idleMinutes: number;
   recycleMegabytes: number | null;
   workers: number;
   solverIdleMinutes: number;
-  flareSolverrUrl: string | null;
-  flareSolverrTimeoutSeconds: number;
+  /** The challenge solvers in the order they are tried. */
+  solvers: ChallengeSolver[];
   imageOverflowEnabled: boolean;
   imageOverflowQuotaMegabytes: number;
   stalledClientSeconds: number;
@@ -19,16 +28,12 @@ export interface RunnerSettingsDraft {
   onlineImagesPerReading: number;
 }
 
-/** Where the shared User-Agent came from. */
-export type BrowserUserAgentOrigin = 'FLARESOLVERR' | 'BROWSER' | 'IMAGE';
-
 /** Saved settings with the workers in use, the processors available now and the shared User-Agent. */
 export interface RunnerSettings extends RunnerSettingsDraft {
   workersInUse: number;
   maxWorkers: number;
-  /** The User-Agent sources share with FlareSolverr and the verification browser; null while unknown. */
+  /** The User-Agent sources share with the verification browser. */
   browserUserAgent: string | null;
-  browserUserAgentOrigin: BrowserUserAgentOrigin | null;
 }
 
 /** Limits the server enforces, mirrored for immediate validation. */
@@ -36,11 +41,14 @@ export const RUNNER_LIMITS = {
   idleMinutes: { min: 0, max: 1440 },
   recycleMegabytes: { min: 128, max: 65536 },
   solverIdleMinutes: { min: 1, max: 1440 },
-  flareSolverrTimeoutSeconds: { min: 10, max: 600 },
+  solverTimeoutSeconds: { min: 10, max: 600 },
   imageOverflowQuotaMegabytes: { min: 16, max: 65536 },
   stalledClientSeconds: { min: 10, max: 3600 },
   onlineImagesPerReading: { min: 1, max: 10 },
 } as const;
+
+/** Most challenge solvers the list holds. */
+export const CHALLENGE_SOLVERS_MAX = 8;
 
 /** Online images a browser on HTTP/1.1 transfers at most, whatever the setting. */
 export const HTTP1_ONLINE_IMAGES = 4;
@@ -58,6 +66,8 @@ export interface RunnerProcess {
   activeOperations: number;
   lastEnd: string | null;
   failure: string | null;
+  /** Whether it tries several solvers and delivers their pages, which an older release does not; null while stopped. */
+  severalSolvers: boolean | null;
 }
 
 /** A published release found by the last check; [reason] is a stable code when it is not eligible. */

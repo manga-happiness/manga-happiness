@@ -2,7 +2,9 @@ package app.mangahappiness.infrastructure.storage
 
 import app.mangahappiness.application.models.SourceIdentity
 import app.mangahappiness.application.services.SourceService
+import app.mangahappiness.domain.models.source.session.SolverPageDelivery
 import app.mangahappiness.domain.models.source.session.SourceSession
+import app.mangahappiness.domain.models.source.session.UserAgentOrigin
 import app.mangahappiness.infrastructure.runtime.RunnerHarness
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -81,5 +83,32 @@ class RuntimeSessionMirrorTest {
         val validated = restarted.copy(revision = 2, status = "ACTIVE")
         queue.saveSession(validated)
         assertEquals(validated, queue.sessions().single())
+    }
+
+    @Test
+    fun `an ended runner delivers no pages and its successor is heard from its first snapshot`() {
+        val database = PersistenceFixture(directory.resolve("delivery.sqlite")).also { it.installFixtureSource() }
+        val queue = BusinessRepositories(database)
+        val delivering =
+            SourceSession(
+                "session",
+                "source",
+                3,
+                6,
+                "UNVALIDATED",
+                "fixture-a",
+                userAgentOrigin = UserAgentOrigin.SHARED,
+                pageDelivery = SolverPageDelivery("trawl", 5_000),
+            )
+        queue.saveSession(delivering)
+        assertEquals(delivering, queue.sessions().single())
+        queue.endSessions(setOf("session"))
+        assertEquals(delivering, queue.sessions().single())
+
+        queue.endSessions(emptySet())
+        assertEquals(delivering.copy(revision = 0, pageDelivery = null), queue.sessions().single())
+        val first = delivering.copy(revision = 1, status = "ACTIVE", userAgentOrigin = UserAgentOrigin.SOLVER, pageDelivery = null)
+        queue.saveSession(first)
+        assertEquals(first, queue.sessions().single())
     }
 }

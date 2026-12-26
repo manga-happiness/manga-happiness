@@ -9,6 +9,7 @@ const reasons = new Set([
   'BROWSER_FAILED',
   'SERVER_BLOCKED',
   'RUNNER_STOPPED',
+  'PAGES_DELIVERED',
 ]);
 
 /** Translation key of the sentence that says why a verification ended; the generic ending when the reason is unknown. */

@@ -73,7 +73,7 @@ internal class RunnerHarness(
             settings = settings,
             clock = clock,
             sourceRoutes = sourceRoutes,
-            userAgent = { USER_AGENT },
+            userAgent = USER_AGENT,
         )
     val packageRuntime =
         RuntimeSourcePackageAdapter(

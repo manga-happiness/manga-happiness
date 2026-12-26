@@ -8,6 +8,7 @@ import app.mangahappiness.application.models.SourceProxyEdit
 import app.mangahappiness.application.services.OutboundProxyService
 import app.mangahappiness.application.stores.OutboundProxyStore
 import app.mangahappiness.application.stores.SourceInstallationStore
+import app.mangahappiness.application.stores.SourcePageDeliveryStore
 import app.mangahappiness.domain.models.proxies.NetworkPlanDiff
 import app.mangahappiness.domain.models.proxies.ProxyCategory
 import app.mangahappiness.domain.models.proxies.ProxyCoverage
@@ -134,11 +135,22 @@ class OutboundProxyPersistenceTest {
         assertFalse(store.saveSourceMode("source", null, override))
         assertFalse(installations.removeInstallation("source", "wrong-revision"))
         assertEquals(SourceProxyMode.OVERRIDE, store.sourceModes().getValue("source").mode)
+        // Whether a solver may deliver its pages belongs to the installed source too.
+        val delivery = fixture.bean<SourcePageDeliveryStore>()
+        assertEquals(emptySet<String>(), delivery.pageDeliverySources())
+        assertFalse(delivery.savePageDelivery("absent", true))
+        assertTrue(delivery.savePageDelivery("source", true))
+        assertTrue(delivery.savePageDelivery("source", true))
+        assertEquals(setOf("source"), delivery.pageDeliverySources())
 
         assertTrue(installations.removeInstallation("source", "fixture-a"))
         fixture.installFixtureSource(revision = "fixture-b")
         assertFalse(store.sourceModes().containsKey("source"))
         assertEquals(null, store.sourceCredentials("source"))
+        assertEquals(emptySet<String>(), delivery.pageDeliverySources())
+        delivery.savePageDelivery("source", true)
+        delivery.savePageDelivery("source", false)
+        assertEquals(emptySet<String>(), delivery.pageDeliverySources())
     }
 
     private fun proxy(

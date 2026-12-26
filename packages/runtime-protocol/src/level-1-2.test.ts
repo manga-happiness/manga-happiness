@@ -181,7 +181,7 @@ describe('contract level 1.2', () => {
   it('keeps the schemas of levels 1.0 and 1.1 as they were, except for the levels a welcome may name', () => {
     const hash = createHash('sha256');
     const names = Object.keys(schemas)
-      .filter((name) => !/1[23]$/.test(name))
+      .filter((name) => !/1[2-4]$/.test(name))
       .sort();
 
     for (const name of names) {

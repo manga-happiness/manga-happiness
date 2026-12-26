@@ -3,7 +3,6 @@ package app.mangahappiness.application.services
 import app.mangahappiness.application.RunnerAdministration
 import app.mangahappiness.application.RunnerReleaseFailure
 import app.mangahappiness.application.RunnerReleases
-import app.mangahappiness.application.models.BrowserUserAgent
 import app.mangahappiness.application.models.RunnerProcessStatus
 import app.mangahappiness.application.models.RunnerReleaseOverview
 import app.mangahappiness.application.models.RunnerSettingsView
@@ -26,10 +25,8 @@ class RunnerAdministrationService(
     private val availableProcessors: () -> Int = { Runtime.getRuntime().availableProcessors() },
     private val now: () -> Long = System::currentTimeMillis,
     private val random: Random = Random.Default,
-    /** The User-Agent sessions share with FlareSolverr and the challenge browser. */
-    private val browserUserAgent: () -> BrowserUserAgent? = { null },
-    /** Another FlareSolverr address was saved: its User-Agent is asked again, outside the request. */
-    private val flareSolverrChanged: () -> Unit = {},
+    /** The User-Agent sessions share with the challenge browser. */
+    private val browserUserAgent: String? = null,
     /** Settings were saved and committed: runs before the other effects, so they see the saved values. */
     private val saved: () -> Unit = {},
 ) {
@@ -51,12 +48,10 @@ class RunnerAdministrationService(
         settings.checkWorkers(availableProcessors(), previous.workers)
         store.saveRunnerSettings(settings)
         val policyChanged = settings.updatePolicy != previous.updatePolicy
-        val flareSolverrMoved = settings.flareSolverrUrl != previous.flareSolverrUrl
         // One action: a caller may keep a single after-commit action per service.
         afterCommit {
             saved()
             if (policyChanged) nextCheckAt = null
-            if (flareSolverrMoved) flareSolverrChanged()
         }
         return view(settings)
     }
@@ -102,7 +97,7 @@ class RunnerAdministrationService(
 
     private fun view(settings: RunnerSettings): RunnerSettingsView {
         val processors = availableProcessors().coerceAtLeast(1)
-        return RunnerSettingsView(settings, settings.workersInUse(processors), processors, browserUserAgent())
+        return RunnerSettingsView(settings, settings.workersInUse(processors), processors, browserUserAgent)
     }
 
     companion object {

@@ -475,6 +475,8 @@ object RoutePolicy {
         )
         rule(RouteAccess.ADMIN, "GET", "/api/settings/proxies")
         rule(RouteAccess.ADMIN, "PUT", "/api/settings/proxies", "/api/sources/{sourceId}/proxy")
+        rule(RouteAccess.ADMIN, "PUT", "/api/sources/{sourceId}/page-delivery")
+        rule(RouteAccess.CURATOR, "GET", "/api/sources/{sourceId}/page-delivery")
         rule(RouteAccess.ADMIN, "DELETE", "/api/sources/{sourceId}/proxy")
         // The "Imagens" tab: real-time conversion rules and their limit, administrators only.
         rule(RouteAccess.ADMIN, "GET", "/api/settings/real-time-conversion")

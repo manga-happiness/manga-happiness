@@ -1,6 +1,6 @@
 import { resolvePreferences } from '@manga-happiness/extractor-sdk';
 import type { JsonObject, PreferenceDefinition } from '@manga-happiness/extractor-sdk';
-import { CONTRACT_LEVELS, LEVEL_1_2, levelAtLeast } from '@manga-happiness/runtime-protocol';
+import { CONTRACT_LEVELS, LEVEL_1_2, LEVEL_1_4, levelAtLeast } from '@manga-happiness/runtime-protocol';
 import type { JsonValue, OperationSnapshot, RunnerRequest, SourceInfo } from '@manga-happiness/runtime-protocol';
 import type { RunnerOptions } from './runner-options.js';
 import type { ProcessLog } from '../application/ports/process-log.js';
@@ -55,6 +55,7 @@ export class Runner {
       ...(options.openContext ? { openContext: options.openContext } : {}),
       waitOf: (operationId) => this.operations.waitOf(operationId),
       ...(options.userAgent ? { userAgent: options.userAgent } : {}),
+      ...(options.pageDeliverySources ? { pageDeliverySources: options.pageDeliverySources } : {}),
       onBinding: (binding) => this.sessions.track(binding),
       onClosed: (binding) => this.sessions.forget(binding),
       onRevoking: (sourceId, revision) => this.operations.revoke(sourceId, revision),
@@ -73,7 +74,13 @@ export class Runner {
       ...(options.defaultTimeoutMs !== undefined ? { defaultTimeoutMs: options.defaultTimeoutMs } : {}),
       ...(options.level ? { level: options.level } : {}),
     });
-    this.sessions = new SessionService(options.events, (snapshot) => this.operations.applyIntervention(snapshot), now, 300000);
+    this.sessions = new SessionService(
+      options.events,
+      (snapshot) => this.operations.applyIntervention(snapshot),
+      now,
+      300000,
+      levelAtLeast(options.level ?? CONTRACT_LEVELS[CONTRACT_LEVELS.length - 1]!, LEVEL_1_4),
+    );
     this.polling = setInterval(() => {
       this.budget.flush();
       this.sessions.refresh();
@@ -163,6 +170,7 @@ export class Runner {
         return { revisions: await this.registry.usage() };
       case 'configure':
         this.pool.resize(request.settings.workers);
+        this.registry.configurePageDelivery(request.settings.pageDeliverySources ?? []);
 
         if (request.settings.userAgent) {
           await this.registry.configureUserAgent(request.settings.userAgent);

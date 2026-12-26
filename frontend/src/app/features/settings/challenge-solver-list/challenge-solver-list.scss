@@ -1,0 +1,25 @@
+:host {
+  display: block;
+  margin-block: 1rem;
+}
+
+.solver-settings,
+.solver-list,
+.solver-entry {
+  display: grid;
+  gap: 1rem;
+}
+
+.solver-entry {
+  margin: 0;
+  min-inline-size: 0;
+  padding: clamp(1rem, 2vw, 1.5rem);
+}
+
+.solver-entry .field {
+  margin-block-end: 0;
+}
+
+.solver-list:empty {
+  display: none;
+}

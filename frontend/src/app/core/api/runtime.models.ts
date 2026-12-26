@@ -5,8 +5,18 @@ export interface Session {
   sourceId: string;
   generation: number;
   revision: number;
-  /** The source uses a User-Agent of its own instead of FlareSolverr's, and skips FlareSolverr. */
+  /** The source uses a User-Agent of its own instead of the shared one, and skips the challenge solvers. */
   ownUserAgent?: boolean;
+  /** Where the User-Agent comes from; null for a runner that does not tell it. */
+  userAgentOrigin?: 'SHARED' | 'OWN' | 'SOLVER' | null;
+  /** The solver that delivers the source's pages while its site refuses the server, until `until` (epoch milliseconds). */
+  pageDelivery?: { solver: string; until: number } | null;
+}
+
+/** Whether a solver may deliver the pages of a source, and whether the active runner can (null while it is stopped). */
+export interface SourcePageDelivery {
+  allowed: boolean;
+  supported: boolean | null;
 }
 
 export interface Intervention {
@@ -30,7 +40,7 @@ export interface Snapshot {
   interventions: Intervention[];
 }
 
-/** A source's access identity: a User-Agent of its own (absent to share FlareSolverr's) and initial cookies. */
+/** A source's access identity: a User-Agent of its own (absent to share the verification browser's) and initial cookies. */
 export interface Identity {
   userAgent?: string;
   cookies: { url: string; cookie: string }[];

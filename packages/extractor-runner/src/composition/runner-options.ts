@@ -20,8 +20,10 @@ export interface RunnerOptions {
   records?: ProcessLog;
   /** Solver bridge through the backend; without it, recovery needs no browser and fails cleanly. */
   relay?: BackendRelay;
-  /** The User-Agent sessions share with FlareSolverr and the challenge browser; source operations wait for one. */
+  /** The User-Agent sessions share with the challenge browser; source operations wait for one. */
   userAgent?: string;
+  /** Sources whose pages a solver may deliver when their site refuses the server. */
+  pageDeliverySources?: readonly string[];
   /** Opens the main-thread session context of a source; tests inject their own. */
   openContext?: (sourceId: string, stateDirectory: string) => Promise<StandaloneContext>;
   /** Compiled worker entry; defaults to the one next to the runner. */

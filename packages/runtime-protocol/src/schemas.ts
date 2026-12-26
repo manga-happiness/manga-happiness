@@ -15,9 +15,11 @@ import {
   METHOD_LEVELS,
   METHODS,
   OPERATION_STATES,
+  PAGE_FORM_MAX_LENGTH,
   PROTOCOL_MAJOR,
   REQUEST_KINDS,
   SOLVER_REQUEST_KINDS,
+  USER_AGENT_ORIGINS,
   WAIT_CLASSES,
 } from './types.js';
 
@@ -244,70 +246,86 @@ function operationSchema(includeResult: boolean, next: Next = false): Schema {
   };
 }
 
-const session = object(
-  {
-    sourceRevision,
-    id,
-    sourceId,
-    generation: positive,
-    revision: uint,
-    status: {
-      enum: [
-        'UNVALIDATED',
-        'ACTIVE',
-        'AUTO_SOLVING',
-        'VALIDATING',
-        'WAITING_FOR_BROWSER',
-        'WAITING_FOR_HUMAN',
-        'EXPIRED',
-        'CANCELLED',
-        'BROWSER_LOST',
-      ],
+/** Since level 1.4: a challenge solver of the backend's list, never with its address. */
+const solverReference = object({ id, name: { ...text, maxLength: 80 } });
+const sessionSchema = (added: Record<string, Schema> = {}) =>
+  object(
+    {
+      sourceRevision,
+      id,
+      sourceId,
+      generation: positive,
+      revision: uint,
+      status: {
+        enum: [
+          'UNVALIDATED',
+          'ACTIVE',
+          'AUTO_SOLVING',
+          'VALIDATING',
+          'WAITING_FOR_BROWSER',
+          'WAITING_FOR_HUMAN',
+          'EXPIRED',
+          'CANCELLED',
+          'BROWSER_LOST',
+        ],
+      },
+      /** The source uses a User-Agent of its own instead of the shared one, and skips the automatic solver. */
+      ownUserAgent: boolean,
+      ...added,
     },
-    /** The source uses a User-Agent of its own instead of the shared one, and skips the automatic solver. */
-    ownUserAgent: boolean,
-  },
-  ['id', 'sourceId', 'generation', 'revision', 'status'],
-);
-const intervention = object(
-  {
-    sourceRevision,
-    id,
-    sessionId: id,
-    sourceId,
-    origin: url,
-    reason: text,
-    generation: positive,
-    operationIds: list(id, 1000),
-    state: {
-      enum: ['AUTO_SOLVING', 'WAITING_FOR_BROWSER', 'WAITING_FOR_HUMAN', 'VALIDATING', 'RESOLVED', 'EXPIRED', 'CANCELLED', 'BROWSER_LOST'],
+    ['id', 'sourceId', 'generation', 'revision', 'status'],
+  );
+/** Reasons a verification could end for before level 1.4, which adds `PAGES_DELIVERED`. */
+const endReasonsUntilOneThree = INTERVENTION_END_REASONS.filter((reason) => reason !== 'PAGES_DELIVERED');
+const interventionSchema = (endReasons: readonly string[]) =>
+  object(
+    {
+      sourceRevision,
+      id,
+      sessionId: id,
+      sourceId,
+      origin: url,
+      reason: text,
+      generation: positive,
+      operationIds: list(id, 1000),
+      state: {
+        enum: [
+          'AUTO_SOLVING',
+          'WAITING_FOR_BROWSER',
+          'WAITING_FOR_HUMAN',
+          'VALIDATING',
+          'RESOLVED',
+          'EXPIRED',
+          'CANCELLED',
+          'BROWSER_LOST',
+        ],
+      },
+      revision: positive,
+      createdAt: uint,
+      updatedAt: uint,
+      expiresAt: uint,
+      lastError: text,
+      resultAvailable: boolean,
+      sessionValidated: boolean,
+      browserAvailable: boolean,
+      /** Why the verification ended; present once its state is terminal. */
+      endReason: { enum: [...endReasons] },
     },
-    revision: positive,
-    createdAt: uint,
-    updatedAt: uint,
-    expiresAt: uint,
-    lastError: text,
-    resultAvailable: boolean,
-    sessionValidated: boolean,
-    browserAvailable: boolean,
-    /** Why the verification ended; present once its state is terminal. */
-    endReason: { enum: [...INTERVENTION_END_REASONS] },
-  },
-  [
-    'id',
-    'sessionId',
-    'sourceId',
-    'origin',
-    'reason',
-    'generation',
-    'operationIds',
-    'state',
-    'revision',
-    'createdAt',
-    'updatedAt',
-    'expiresAt',
-  ],
-);
+    [
+      'id',
+      'sessionId',
+      'sourceId',
+      'origin',
+      'reason',
+      'generation',
+      'operationIds',
+      'state',
+      'revision',
+      'createdAt',
+      'updatedAt',
+      'expiresAt',
+    ],
+  );
 const booleanCapabilities = Object.fromEntries(
   ['popular', 'latestUpdates', 'filters', 'dynamicFilters', 'preferences', 'browserVerification', 'imageUrlResolution'].map((name) => [
     name,
@@ -352,22 +370,25 @@ const revisionLoadOf = (next: Next) => ({
   packageVersion: positive,
   manifest: ref(named('PackageManifest', next)),
 });
-const runnerSettings = object(
-  {
-    /** Worker threads in use, already clamped by the backend to the processors available. */
-    workers: { type: 'integer', minimum: 1, maximum: 1024 },
-    /** Heartbeat period the backend's watchdog expects. */
-    heartbeatMs: { type: 'integer', minimum: 100, maximum: 60000 },
-    /** Largest image chunk the backend accepts. */
-    maxChunkBytes: { type: 'integer', minimum: 1024, maximum: CHUNK_MAX_BYTES },
-    /**
-     * The User-Agent every session without one of its own shares with FlareSolverr and the challenge
-     * browser. Until the runner has one it refuses source operations.
-     */
-    userAgent: { ...text, maxLength: 1024 },
-  },
-  ['workers', 'heartbeatMs', 'maxChunkBytes'],
-);
+const runnerSettingsSchema = (added: Record<string, Schema> = {}) =>
+  object(
+    {
+      /** Worker threads in use, already clamped by the backend to the processors available. */
+      workers: { type: 'integer', minimum: 1, maximum: 1024 },
+      /** Heartbeat period the backend's watchdog expects. */
+      heartbeatMs: { type: 'integer', minimum: 100, maximum: 60000 },
+      /** Largest image chunk the backend accepts. */
+      maxChunkBytes: { type: 'integer', minimum: 1024, maximum: CHUNK_MAX_BYTES },
+      /**
+       * The User-Agent every session without one of its own shares with FlareSolverr and the challenge
+       * browser. Until the runner has one it refuses source operations.
+       */
+      userAgent: { ...text, maxLength: 1024 },
+      ...added,
+    },
+    ['workers', 'heartbeatMs', 'maxChunkBytes'],
+  );
+const runnerSettings = runnerSettingsSchema();
 const solverSettings = object(
   {
     flareSolverrUrl: url,
@@ -469,21 +490,21 @@ const automaticBrowserSession = {
 };
 const automaticBrowserSessionRequired = Object.keys(automaticBrowserSession).filter((key) => key !== 'seed');
 
-const repliesOf = (next: Next): Record<(typeof REQUEST_KINDS)[number], Schema> => ({
+const repliesOf = (next: Next, sessionName = 'Session', settings = runnerSettings): Record<(typeof REQUEST_KINDS)[number], Schema> => ({
   preferences: ref('Preferences'),
   'save-preferences': ref('Preferences'),
-  'configure-session': ref('Session'),
-  'retry-session': ref('Session'),
-  'retry-source': ref('Session'),
+  'configure-session': ref(sessionName),
+  'retry-session': ref(sessionName),
+  'retry-source': ref(sessionName),
   'load-revision': object({ sourceId, revision: sourceRevision, source: ref(named('Source', next)) }),
   'revoke-revision': object({ sourceId, revision: sourceRevision }),
   usage: object({ revisions: list(object({ sourceId, sourceRevision, activeLeases: uint, draining: boolean })) }),
-  configure: runnerSettings,
+  configure: settings,
   'configure-network': object({}),
 });
 const replies = repliesOf(false);
 
-const solverRepliesOf = (next: Next): Record<(typeof SOLVER_REQUEST_KINDS)[number], Schema> => ({
+const solverRepliesOf = (next: Next): Record<Exclude<(typeof SOLVER_REQUEST_KINDS)[number], 'deliver-page'>, Schema> => ({
   /** `challenge`: whether FlareSolverr met a challenge, which its solution shows with `cf_clearance`. */
   solve: object({ userAgent: { ...text, maxLength: 1024 }, delivery, challenge: boolean }, ['userAgent', 'delivery']),
   'open-browser': object({ browser: id, vnc: boolean }),
@@ -553,7 +574,7 @@ function submit(next: Next = false): Schema {
 }
 
 /** Backend requests to the runner; level 4.1 loads manifests that declare accepted upstream source IDs. */
-function request(next: Next = false): Schema {
+function request(next: Next = false, settingsName = 'RunnerSettings'): Schema {
   const revisionLoad = revisionLoadOf(next);
 
   return {
@@ -585,7 +606,7 @@ function request(next: Next = false): Schema {
         uninstall: boolean,
       }),
       message('request', { rid, of: { const: 'usage' } }),
-      message('request', { rid, of: { const: 'configure' }, settings: ref('RunnerSettings') }),
+      message('request', { rid, of: { const: 'configure' }, settings: ref(settingsName) }),
       message('request', {
         rid,
         of: { const: 'configure-network' },
@@ -593,6 +614,29 @@ function request(next: Next = false): Schema {
       }),
     ],
   };
+}
+
+/** An automatic resolution the runner asks for; [added] are the fields a later level adds. */
+function needSolver(added: Record<string, Schema> = {}): Schema {
+  return message(
+    'need-solver',
+    {
+      request: id,
+      sourceId,
+      sessionId: id,
+      sessionGeneration: positive,
+      interventionId: id,
+      url,
+      identity: solverIdentity,
+      wait: { enum: WAIT_CLASSES },
+      /** Epoch milliseconds after which an interactive wait no longer accepts a slot. */
+      deadline: uint,
+      /** One-use delivery file with the session cookies the solver sends to FlareSolverr. */
+      seed: delivery,
+      ...added,
+    },
+    ['request', 'sourceId', 'sessionId', 'sessionGeneration', 'interventionId', 'url', 'identity', 'wait'],
+  );
 }
 
 /** Definitions of levels 1.0 and 1.1. */
@@ -614,8 +658,8 @@ const baseDefinitions: Record<string, Schema> = {
   Error: error,
   Source: object({ id: sourceId, name: text, language: text, version: text, capabilities, sourceRevision }),
   Preferences: object({ sourceId, values: metadata, definitions: list(metadata, 1000) }),
-  Session: session,
-  Intervention: intervention,
+  Session: sessionSchema(),
+  Intervention: interventionSchema(endReasonsUntilOneThree),
   Operation: operationSchema(true),
   OperationSummary: operationSchema(false),
   RunnerSettings: runnerSettings,
@@ -643,24 +687,7 @@ const baseDefinitions: Record<string, Schema> = {
     oneOf: Object.entries(replies).map(([kind, data]) => message('reply', { rid, of: { const: kind }, data })),
   },
   Failure: message('error', { rid, error: ref('Error') }),
-  NeedSolver: message(
-    'need-solver',
-    {
-      request: id,
-      sourceId,
-      sessionId: id,
-      sessionGeneration: positive,
-      interventionId: id,
-      url,
-      identity: solverIdentity,
-      wait: { enum: WAIT_CLASSES },
-      /** Epoch milliseconds after which an interactive wait no longer accepts a slot. */
-      deadline: uint,
-      /** One-use delivery file with the session cookies the solver sends to FlareSolverr. */
-      seed: delivery,
-    },
-    ['request', 'sourceId', 'sessionId', 'sessionGeneration', 'interventionId', 'url', 'identity', 'wait'],
-  ),
+  NeedSolver: needSolver(),
   ReleaseSolver: message('release-solver', { request: id }),
   OpenBrowser: message('open-browser', browserSession, browserSessionRequired),
   BrowserCall: message('browser-call', { call: id, browser: id, request: browserCall }),
@@ -787,8 +814,8 @@ const openBrowser = (added: Record<string, Schema> = {}): Schema => ({
     ),
   ],
 });
-/** What the backend asks a solver process from level 1.2; [added] as in [openBrowser]. */
-const solverRequest = (added: Record<string, Schema> = {}): Schema => ({
+/** What the backend asks a solver process from level 1.2; [added] as in [openBrowser], [solve] the same for `solve`. */
+const solverRequest = (added: Record<string, Schema> = {}, solve: Record<string, Schema> = {}, more: Schema[] = []): Schema => ({
   oneOf: [
     message(
       'request',
@@ -800,8 +827,9 @@ const solverRequest = (added: Record<string, Schema> = {}): Schema => ({
         identity: solverIdentity,
         timeoutMs: { type: 'integer', minimum: 1000, maximum: 600000 },
         seed: delivery,
+        ...solve,
       },
-      ['rid', 'of', 'sourceId', 'url', 'identity', 'timeoutMs'],
+      ['rid', 'of', 'sourceId', 'url', 'identity', 'timeoutMs', ...Object.keys(solve)],
     ),
     message('request', { rid, of: { const: 'open-browser' }, ...browserSession, ...added }, ['rid', 'of', ...browserSessionRequired]),
     message('request', { rid, of: { const: 'open-browser' }, ...automaticBrowserSession, ...added }, [
@@ -812,6 +840,7 @@ const solverRequest = (added: Record<string, Schema> = {}): Schema => ({
     message('request', { rid, of: { const: 'close-browser' }, browser: id, collectCookies: boolean }),
     message('request', { rid, of: { const: 'browser' }, browser: id, request: browserCallSchema(true) }),
     message('request', { rid, of: { const: 'user-agent' } }),
+    ...more,
   ],
 });
 
@@ -849,10 +878,103 @@ const levelOneThreeDefinitions: Record<string, Schema> = {
   SolverRequest13: solverRequest({ language: browserLanguage }),
 };
 
+/** The request of a page a solver delivers: a `GET`, or a `POST` of a form. */
+const pageRequests: { properties: Record<string, Schema>; required: string[] }[] = [
+  { properties: { url, method: { const: 'GET' } }, required: ['url', 'method'] },
+  {
+    properties: { url, method: { const: 'POST' }, form: { type: 'string', minLength: 1, maxLength: PAGE_FORM_MAX_LENGTH } },
+    required: ['url', 'method', 'form'],
+  },
+];
+/** Addresses never travel to the runner: only a request to a solver process names one. */
+const solverEndpoint = { ...url, maxLength: 2048 };
+/** One-use delivery files of a delivered page: its content and its cookies. */
+const deliveredPage = { page: delivery, delivery };
+
+/** Definitions that level 1.4 adds: several challenge solvers, and pages delivered by one of them. */
+const levelOneFourDefinitions: Record<string, Schema> = {
+  Session14: sessionSchema({
+    userAgentOrigin: { enum: [...USER_AGENT_ORIGINS] },
+    /** The solver that delivers the source's pages while the site refuses the server, until `until` (epoch milliseconds). */
+    pageDelivery: object({ solver: solverReference, until: uint }),
+  }),
+  Intervention14: interventionSchema(INTERVENTION_END_REASONS),
+  /** `pageDeliverySources`: the sources whose pages a solver may deliver when their site refuses the server. */
+  RunnerSettings14: runnerSettingsSchema({ pageDeliverySources: list(sourceId) }),
+  SessionMessage14: message('session', { session: ref('Session14') }),
+  InterventionMessage14: message('intervention', { intervention: ref('Intervention14') }),
+  Reply14: {
+    oneOf: Object.entries(repliesOf(true, 'Session14', ref('RunnerSettings14'))).map(([kind, data]) =>
+      message('reply', { rid, of: { const: kind }, data }),
+    ),
+  },
+  /** `exclude`: the solvers this verification already tried. */
+  NeedSolver14: needSolver({ exclude: list(id, 64) }),
+  /** A page the solver `solver` requests for the source, in the same queue; `release-solver` cancels it. */
+  NeedPage14: {
+    oneOf: pageRequests.map(({ properties, required }) =>
+      message(
+        'need-page',
+        {
+          request: id,
+          sourceId,
+          sessionId: id,
+          sessionGeneration: positive,
+          ...properties,
+          identity: solverIdentity,
+          solver: id,
+          wait: { enum: WAIT_CLASSES },
+          deadline: uint,
+          seed: delivery,
+        },
+        ['request', 'sourceId', 'sessionId', 'sessionGeneration', ...required, 'identity', 'solver', 'wait'],
+      ),
+    ),
+  },
+  Welcome14: message('welcome', { level, generation: positive, packagesRoot: text, settings: ref('RunnerSettings14') }),
+  Request14: request(true, 'RunnerSettings14'),
+  SolverGranted14: message(
+    'solver-granted',
+    { request: id, userAgent: { ...text, maxLength: 1024 }, delivery, challenge: boolean, solver: solverReference },
+    ['request', 'userAgent', 'delivery', 'solver'],
+  ),
+  /** `solver` is the one that failed; without it no solver was left to try. */
+  SolverFailed14: message('solver-failed', { request: id, error: ref('Error'), solver: solverReference }, ['request', 'error']),
+  PageReady14: message('page-ready', { request: id, ...deliveredPage }),
+  /** Every request names its own solver, so the handshake carries no settings. */
+  SolverWelcome14: message('welcome', { level }),
+  SolverRequest14: solverRequest(
+    { language: browserLanguage },
+    { endpoint: solverEndpoint },
+    pageRequests.map(({ properties, required }) =>
+      message(
+        'request',
+        {
+          rid,
+          of: { const: 'deliver-page' },
+          sourceId,
+          ...properties,
+          identity: solverIdentity,
+          timeoutMs: { type: 'integer', minimum: 1000, maximum: 600000 },
+          seed: delivery,
+          endpoint: solverEndpoint,
+        },
+        ['rid', 'of', 'sourceId', ...required, 'identity', 'timeoutMs', 'endpoint'],
+      ),
+    ),
+  ),
+  SolverReply14: {
+    oneOf: Object.entries({ ...solverRepliesOf(true), 'deliver-page': object(deliveredPage) }).map(([kind, data]) =>
+      message('reply', { rid, of: { const: kind }, data }),
+    ),
+  },
+};
+
 const definitionsUntilOneTwo: Record<string, Schema> = { ...baseDefinitions, ...levelOneTwoDefinitions };
+const definitionsUntilOneThree: Record<string, Schema> = { ...definitionsUntilOneTwo, ...levelOneThreeDefinitions };
 
 /** Every definition of every level, by schema name. */
-export const definitions: Record<string, Schema> = { ...definitionsUntilOneTwo, ...levelOneThreeDefinitions };
+export const definitions: Record<string, Schema> = { ...definitionsUntilOneThree, ...levelOneFourDefinitions };
 
 /**
  * Message catalogue by contract level and direction: `up` is what a process writes, `down` what
@@ -960,6 +1082,32 @@ const levelOneThree = {
   },
 } as const;
 
+/** Level 1.4: several challenge solvers tried in order, and pages delivered by one of them. */
+const levelOneFour = {
+  runner: {
+    up: {
+      ...levelOneThree.runner.up,
+      session: 'SessionMessage14',
+      intervention: 'InterventionMessage14',
+      reply: 'Reply14',
+      'need-solver': 'NeedSolver14',
+      'need-page': 'NeedPage14',
+    },
+    down: {
+      ...levelOneThree.runner.down,
+      welcome: 'Welcome14',
+      request: 'Request14',
+      'solver-granted': 'SolverGranted14',
+      'solver-failed': 'SolverFailed14',
+      'page-ready': 'PageReady14',
+    },
+  },
+  solver: {
+    up: { ...levelOneThree.solver.up, reply: 'SolverReply14' },
+    down: { ...levelOneThree.solver.down, welcome: 'SolverWelcome14', request: 'SolverRequest14' },
+  },
+} as const;
+
 /**
  * Message catalogue by contract level and direction: `up` is what a process writes, `down` what
  * the backend writes to it. The backend validates every JSON header by its `t` against this table.
@@ -969,6 +1117,7 @@ export const messages = {
   [CONTRACT_LEVELS[1]]: levelOneOne,
   [CONTRACT_LEVELS[2]]: levelOneTwo,
   [CONTRACT_LEVELS[3]]: levelOneThree,
+  [CONTRACT_LEVELS[4]]: levelOneFour,
 } as const satisfies Record<string, Record<'runner' | 'solver', Record<'up' | 'down', Record<string, string>>>>;
 
 /**
@@ -985,7 +1134,8 @@ const document = (name: string, defs: Record<string, Schema>): Schema => ({
 export const schemas = Object.fromEntries([
   ...Object.keys(baseDefinitions).map((name) => [name, document(name, baseDefinitions)]),
   ...Object.keys(levelOneTwoDefinitions).map((name) => [name, document(name, definitionsUntilOneTwo)]),
-  ...Object.keys(levelOneThreeDefinitions).map((name) => [name, document(name, definitions)]),
+  ...Object.keys(levelOneThreeDefinitions).map((name) => [name, document(name, definitionsUntilOneThree)]),
+  ...Object.keys(levelOneFourDefinitions).map((name) => [name, document(name, definitions)]),
 ]) as Record<string, Schema>;
 
 /** The properties of [value] without the session binding (`sessionId` and `generation`). */

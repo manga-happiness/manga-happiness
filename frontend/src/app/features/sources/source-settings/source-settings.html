@@ -15,6 +15,7 @@
     <div class="notice success" role="status">{{ saved() | translate }}</div>
   }
   <app-source-proxy-settings [sourceId]="source().id" [admin]="admin()" />
+  <app-source-page-delivery [sourceId]="source().id" [admin]="admin()" [session]="session()" />
   @if (preferences(); as preferences) {
     <fieldset class="preference-fields" [disabled]="!admin()">
       @for (definition of preferences.definitions; track definition.id) {
@@ -74,7 +75,7 @@
       <p>
         {{ 'sources.text19' | translate }}
       </p>
-      @if (session(); as session) {
+      @if (session()) {
         <form (ngSubmit)="saveIdentity()">
           <div class="field">
             <label for="user-agent"> {{ 'sources.text20' | translate }} </label><input
@@ -87,7 +88,7 @@
             /><small id="user-agent-help"> {{ 'sources.userAgentHelp' | translate }} </small>
           </div>
           <p class="notice" role="status">
-            {{ (session.ownUserAgent ? 'sources.userAgentOwn' : 'sources.userAgentShared') | translate }}
+            {{ userAgentText() | translate }}
           </p>
           <div class="form-grid">
             <div class="field">

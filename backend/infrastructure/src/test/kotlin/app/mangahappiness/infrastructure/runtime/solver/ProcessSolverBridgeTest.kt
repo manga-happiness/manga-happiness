@@ -1,5 +1,6 @@
 package app.mangahappiness.infrastructure.runtime.solver
 
+import app.mangahappiness.domain.models.runner.ChallengeSolver
 import app.mangahappiness.infrastructure.runtime.channel.ProcessContract
 import app.mangahappiness.infrastructure.runtime.channel.ProcessDirection
 import app.mangahappiness.infrastructure.runtime.channel.ProcessMessage
@@ -12,6 +13,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -31,7 +33,12 @@ class ProcessSolverBridgeTest {
     @TempDir lateinit var directory: Path
 
     private val clock = AtomicLong(1_000_000)
-    private var settings = SolverProcessSettings(flareSolverrUrl = "http://127.0.0.1:8191", idlePeriod = Duration.ofMinutes(5))
+    private val flareSolverr = ChallengeSolver("flare", "FlareSolverr", "http://127.0.0.1:8191")
+    private val trawl = ChallengeSolver("trawl", "trawl", "http://trawl:8191")
+    private var settings = SolverProcessSettings(solvers = listOf(flareSolverr), idlePeriod = Duration.ofMinutes(5))
+
+    /** The level of the runner that receives the answers: automatic browsers exist from 1.2, several solvers from 1.4. */
+    private var runnerLevel = "1.2"
     private val closeables = mutableListOf<AutoCloseable>()
 
     /** Everything the bridge answered to the runner, validated against the runner contract. */
@@ -56,8 +63,7 @@ class ProcessSolverBridgeTest {
     ).also { closeables += it }
 
     private fun reply(header: JsonObject) {
-        // Automatic browsers exist from level 1.2; every earlier answer is valid there too.
-        val violations = ProcessContract.bundled.validate("1.2", ProcessRole.RUNNER, ProcessDirection.DOWN, header)
+        val violations = ProcessContract.bundled.validate(runnerLevel, ProcessRole.RUNNER, ProcessDirection.DOWN, header)
         check(violations.isEmpty()) { "Bridge answered the runner outside the contract: $violations" }
         toRunner += header
     }
@@ -72,6 +78,7 @@ class ProcessSolverBridgeTest {
         sourceId: String = "source.a",
         wait: String = "background",
         deadline: Long? = null,
+        exclude: List<String>? = null,
     ) = buildJsonObject {
         put("t", "need-solver")
         put("request", request)
@@ -87,7 +94,41 @@ class ProcessSolverBridgeTest {
         put("wait", wait)
         deadline?.let { put("deadline", it) }
         put("seed", "b".repeat(32))
+        exclude?.let { putJsonArray("exclude") { it.forEach { id -> add(JsonPrimitive(id)) } } }
     }
+
+    private fun needPage(
+        request: String,
+        solver: ChallengeSolver,
+        form: String? = null,
+    ) = buildJsonObject {
+        put("t", "need-page")
+        put("request", request)
+        put("sourceId", "source.a")
+        put("sessionId", "session-source.a")
+        put("sessionGeneration", 1)
+        put("url", "https://fixture.invalid/$request")
+        put("method", if (form == null) "GET" else "POST")
+        form?.let { put("form", it) }
+        putJsonObject("identity") {
+            put("userAgent", "UA")
+            put("policy", "allow-joint-update")
+        }
+        put("solver", solver.id)
+        put("wait", "background")
+        put("seed", "b".repeat(32))
+    }
+
+    /** A runner and solver processes that know several solvers. */
+    private fun several(vararg solvers: ChallengeSolver): FakeSolverLauncher {
+        runnerLevel = "1.4"
+        settings = settings.copy(solvers = solvers.toList())
+        return FakeSolverLauncher { FakeSolver(level = "1.4") }
+    }
+
+    private fun endpoint(solve: JsonObject) = (solve["endpoint"] as JsonPrimitive).content
+
+    private fun millis(solve: JsonObject) = (solve["timeoutMs"] as JsonPrimitive).longOrNull!!
 
     private fun openBrowser(
         browser: String,
@@ -137,7 +178,7 @@ class ProcessSolverBridgeTest {
 
     @Test
     fun `an unconfigured automatic solver never takes a slot or starts a process`() {
-        settings = settings.copy(flareSolverrUrl = null)
+        settings = settings.copy(solvers = listOf(flareSolverr.copy(enabled = false)))
         val launcher = FakeSolverLauncher()
         val bridge = bridge(launcher)
         bridge.receive(need("no-solver"))
@@ -576,8 +617,9 @@ class ProcessSolverBridgeTest {
     }
 
     @Test
-    fun `the solver welcome carries the FlareSolverr settings`() {
-        settings = settings.copy(flareSolverrUrl = "http://flaresolverr:8191", flareSolverrTimeout = Duration.ofSeconds(45))
+    fun `an older runner gets the first enabled solver only, in the welcome of its solver process`() {
+        val first = flareSolverr.copy(url = "http://flaresolverr:8191", timeoutSeconds = 45)
+        settings = settings.copy(solvers = listOf(trawl.copy(enabled = false), first, trawl.copy(id = "other")))
         val launcher = FakeSolverLauncher()
         val bridge = bridge(launcher)
         bridge.receive(need("r1"))
@@ -591,5 +633,161 @@ class ProcessSolverBridgeTest {
         assertEquals(JsonPrimitive("http://flaresolverr:8191"), values["flareSolverrUrl"])
         assertEquals(45_000L, (values["flareSolverrTimeoutMs"] as JsonPrimitive).longOrNull)
         assertEquals(45_000L, (solves(launcher).single()["timeoutMs"] as JsonPrimitive).longOrNull)
+        assertFalse("endpoint" in solves(launcher).single())
+        solverOf(launcher, "https://fixture.invalid/r1").let { (solver, rid) -> solver.grant(rid) }
+        eventually { answers("solver-granted").size == 1 }
+        assertFalse("solver" in answers("solver-granted").single())
+
+        // Another first solver replaces the process, which learned the previous one in its handshake.
+        settings = settings.copy(solvers = listOf(trawl, first))
+        bridge.receive(need("r2"))
+        eventually { launcher.started.size == 2 && solves(launcher).size == 2 }
+        val next =
+            launcher.started
+                .last()
+                .received
+                .first()["settings"] as JsonObject
+        assertEquals(JsonPrimitive("http://trawl:8191"), next["flareSolverrUrl"])
+    }
+
+    @Test
+    fun `each attempt goes to the first enabled solver the verification did not try`() {
+        val launcher = several(flareSolverr, trawl.copy(id = "off", enabled = false), trawl)
+        val bridge = bridge(launcher)
+        bridge.receive(need("r1", exclude = emptyList()))
+        eventually { solves(launcher).size == 1 }
+        assertEquals(flareSolverr.url, endpoint(solves(launcher).single()))
+        assertFalse(
+            "settings" in
+                launcher.started
+                    .single()
+                    .received
+                    .first(),
+            "since level 1.4 the handshake names no solver",
+        )
+        solverOf(launcher, "https://fixture.invalid/r1").let { (solver, rid) -> solver.refuse(rid) }
+        eventually { answers("solver-failed").size == 1 }
+        assertEquals("""{"id":"flare","name":"FlareSolverr"}""", answers("solver-failed").single()["solver"].toString())
+
+        bridge.receive(need("r2", exclude = listOf("flare")))
+        eventually { solves(launcher).size == 2 }
+        assertEquals(trawl.url, endpoint(solves(launcher).last()))
+        solverOf(launcher, "https://fixture.invalid/r2").let { (solver, rid) -> solver.grant(rid) }
+        eventually { answers("solver-granted").size == 1 }
+        assertEquals("""{"id":"trawl","name":"trawl"}""", answers("solver-granted").single()["solver"].toString())
+        assertEquals(1, launcher.started.size, "another solver needs no other process")
+
+        // None left: the runner learns it without a slot, by an answer that names no solver.
+        bridge.receive(need("r3", exclude = listOf("flare", "trawl")))
+        eventually { answers("solver-failed").size == 2 }
+        assertFalse("solver" in answers("solver-failed").last())
+        assertEquals(2, solves(launcher).size)
+    }
+
+    @Test
+    fun `a new order applies to the next attempt, even one already waiting`() {
+        val launcher = several(flareSolverr, trawl)
+        val bridge = bridge(launcher)
+        bridge.receive(need("r1", exclude = emptyList()))
+        eventually { solves(launcher).size == 1 }
+        bridge.receive(need("r2", "source.b", exclude = emptyList()))
+        settings = settings.copy(solvers = listOf(trawl, flareSolverr))
+        solverOf(launcher, "https://fixture.invalid/r1").let { (solver, rid) -> solver.grant(rid) }
+        eventually { solves(launcher).size == 2 }
+        assertEquals(trawl.url, endpoint(solves(launcher).last()))
+
+        // One whose solvers all left the list fails when its slot comes.
+        bridge.receive(need("r3", "source.c", exclude = emptyList()))
+        settings = settings.copy(solvers = emptyList())
+        solverOf(launcher, "https://fixture.invalid/r2").let { (solver, rid) -> solver.grant(rid) }
+        eventually { answers("solver-failed").size == 1 }
+        assertFalse("solver" in answers("solver-failed").single())
+    }
+
+    @Test
+    fun `whoever waits on screen shares the remaining time among the solvers left, and a download does not`() {
+        val launcher = several(flareSolverr, trawl)
+        val bridge = bridge(launcher, limit = 4)
+        bridge.receive(need("search", wait = "interactive", deadline = clock.get() + 90_000, exclude = emptyList()))
+        eventually { solves(launcher).size == 1 }
+        assertEquals(45_000, millis(solves(launcher).last()))
+        clock.addAndGet(45_000)
+        bridge.receive(need("search-2", wait = "interactive", deadline = clock.get() + 45_000, exclude = listOf("flare")))
+        eventually { solves(launcher).size == 2 }
+        assertEquals(45_000, millis(solves(launcher).last()))
+        bridge.receive(need("download", exclude = emptyList()))
+        eventually { solves(launcher).size == 3 }
+        assertEquals(60_000, millis(solves(launcher).last()))
+    }
+
+    @Test
+    fun `a search is served between two solvers of a download`() {
+        val launcher = several(flareSolverr, trawl)
+        val bridge = bridge(launcher)
+        bridge.receive(need("download", exclude = emptyList()))
+        eventually { solves(launcher).size == 1 }
+        bridge.receive(need("search", "source.b", wait = "interactive", deadline = clock.get() + 60_000, exclude = emptyList()))
+        solverOf(launcher, "https://fixture.invalid/download").let { (solver, rid) -> solver.refuse(rid) }
+        eventually { answers("solver-failed").size == 1 }
+        bridge.receive(need("download-2", exclude = listOf("flare")))
+        eventually { solves(launcher).size == 2 }
+        assertEquals(JsonPrimitive("https://fixture.invalid/search"), solves(launcher).last()["url"])
+        solverOf(launcher, "https://fixture.invalid/search").let { (solver, rid) -> solver.grant(rid) }
+        eventually { solves(launcher).size == 3 }
+        assertEquals(trawl.url, endpoint(solves(launcher).last()))
+    }
+
+    @Test
+    fun `a page waits for a slot, goes to its own solver and comes back as file names`() {
+        val launcher = several(flareSolverr, trawl)
+        val bridge = bridge(launcher)
+
+        fun pages() = launcher.started.flatMap { it.requests("deliver-page") }
+        bridge.receive(need("r1", exclude = emptyList()))
+        eventually { solves(launcher).size == 1 }
+        bridge.receive(needPage("chapters", trawl, form = "action=chapters"))
+        stays { pages().isEmpty() && bridge.waiting() == 1 }
+        solverOf(launcher, "https://fixture.invalid/r1").let { (solver, rid) -> solver.grant(rid) }
+        eventually { pages().size == 1 }
+        val asked = pages().single()
+        assertEquals(trawl.url, endpoint(asked))
+        assertEquals(JsonPrimitive("POST"), asked["method"])
+        assertEquals(JsonPrimitive("action=chapters"), asked["form"])
+        assertEquals(60_000, millis(asked))
+        launcher.started.single().deliver(rid(asked))
+        eventually { answers("page-ready").size == 1 }
+        assertEquals(setOf("t", "request", "page", "delivery"), answers("page-ready").single().keys)
+
+        // The solver left the list: nobody delivers its pages, and no slot is taken.
+        settings = settings.copy(solvers = listOf(flareSolverr))
+        bridge.receive(needPage("gone", trawl))
+        eventually { answers("solver-failed").size == 1 }
+        assertFalse("solver" in answers("solver-failed").single())
+        assertEquals(1, pages().size)
+    }
+
+    @Test
+    fun `a page nobody waits for leaves the queue`() {
+        val launcher = several(trawl)
+        val bridge = bridge(launcher)
+        bridge.receive(need("r1", exclude = emptyList()))
+        eventually { solves(launcher).size == 1 }
+        bridge.receive(needPage("left", trawl))
+        eventually { bridge.waiting() == 1 }
+        bridge.receive(
+            buildJsonObject {
+                put("t", "release-solver")
+                put("request", "left")
+            },
+        )
+        assertEquals(0, bridge.waiting())
+        solverOf(launcher, "https://fixture.invalid/r1").let { (solver, rid) -> solver.grant(rid) }
+        eventually { bridge.busy() == 0 }
+        assertTrue(
+            launcher.started
+                .single()
+                .requests("deliver-page")
+                .isEmpty(),
+        )
     }
 }

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateMessage } from '@manga-happiness/runtime-protocol';
+import type { ContractLevel } from '@manga-happiness/runtime-protocol';
 import { encodeFrame } from '../stdio/frames.js';
 import { DeliveryFiles } from '../../infrastructure/deliveries/delivery-files.js';
 import { remoteDisplayAvailable } from '../../infrastructure/display/remote-display-available.js';
@@ -46,6 +47,7 @@ function processOf(
   runtime: string,
   onMessage: (header: Record<string, unknown>) => void,
   headless = true,
+  level: ContractLevel = '1.0',
 ) {
   const child = spawn(process.execPath, ['--import', detector, script], {
     env: { ...process.env, MANGA_RUNTIME_DIRECTORY: runtime, MANGA_SOLVER_HEADLESS: String(headless) },
@@ -62,7 +64,7 @@ function processOf(
       const frame = buffered.subarray(4, 4 + buffered.readUInt32BE(0));
       const header = JSON.parse(frame.subarray(0, frame.indexOf(0x0a)).toString('utf8')) as Record<string, unknown>;
 
-      onMessage(validateMessage('1.0', role, 'up', header));
+      onMessage(validateMessage(level, role, 'up', header));
       buffered = buffered.subarray(4 + frame.byteLength);
     }
   });
@@ -71,7 +73,7 @@ function processOf(
     child,
     stderr: () => stderr,
     send: (header: object) => {
-      validateMessage('1.0', role, 'down', header);
+      validateMessage(level, role, 'down', header);
       child.stdin.write(encodeFrame(header));
     },
   };
@@ -119,6 +121,80 @@ describe('solver process', () => {
       })
       .toBeDefined();
     expect(runner.stderr()).not.toContain('PLAYWRIGHT_LOADED');
+  }, 30000);
+  it('calls the solver each request names, for solutions and for pages', async () => {
+    const asked: { cmd: string; url: string; postData?: string; cookies: { name: string }[] }[] = [];
+    const flare = createServer((request, response) => {
+      const parts: Buffer[] = [];
+
+      request.on('data', (part: Buffer) => parts.push(part));
+      request.on('end', () => {
+        asked.push(JSON.parse(Buffer.concat(parts).toString()) as (typeof asked)[number]);
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            status: 'ok',
+            solution: {
+              url: 'https://source.test/work',
+              status: 200,
+              userAgent: 'Firefox/159',
+              cookies: [{ name: 'seen', value: '1' }],
+              response: '<html><body>Private work page</body></html>',
+            },
+          }),
+        );
+      });
+    });
+
+    await new Promise<void>((done) => flare.listen(0, '127.0.0.1', done));
+    const runtime = await mkdtemp(join(tmpdir(), 'solver-pages-runtime-'));
+    const deliveries = new DeliveryFiles(runtime);
+    const seen: Record<string, unknown>[] = [];
+    const solver = processOf('solver', dist('composition/solver/main.js'), runtime, (header) => seen.push(header), true, '1.4');
+    const reply = (rid: number) =>
+      seen.find((header) => header.rid === rid) as { t: string; data: { page: string; delivery: string } } | undefined;
+    const common = {
+      t: 'request',
+      sourceId: manifest.id,
+      url: 'https://source.test/work',
+      identity: { userAgent: 'Chrome/159', policy: 'allow-joint-update' },
+      timeoutMs: 5000,
+    };
+
+    try {
+      await expect.poll(() => seen[0], { timeout: 10000 }).toMatchObject({ t: 'hello' });
+      // Since level 1.4 the handshake names no solver.
+      solver.send({ t: 'welcome', level: '1.4' });
+      const endpoint = `http://127.0.0.1:${(flare.address() as AddressInfo).port}`;
+      const seed = () => deliveries.write([{ url: common.url, cookie: 'theme=dark; Path=/' }]);
+
+      solver.send({ ...common, rid: 1, of: 'solve', endpoint, seed: await seed() });
+      await expect
+        .poll(() => reply(1), { timeout: 10000 })
+        .toMatchObject({ t: 'reply', data: { userAgent: 'Firefox/159', challenge: false } });
+
+      solver.send({ ...common, rid: 2, of: 'deliver-page', method: 'POST', form: 'action=chapters', endpoint, seed: await seed() });
+      await expect.poll(() => reply(2), { timeout: 10000 }).toMatchObject({ t: 'reply' });
+      expect(asked).toMatchObject([
+        { cmd: 'request.get', cookies: [{ name: 'theme' }] },
+        { cmd: 'request.post', postData: 'action=chapters', cookies: [{ name: 'theme' }] },
+      ]);
+      // The page travels only in its one-use file: no frame or log line carries it.
+      expect(JSON.stringify(seen) + solver.stderr()).not.toContain('Private work page');
+      await expect(deliveries.takePage(reply(2)!.data.page)).resolves.toMatchObject({
+        url: common.url,
+        status: 200,
+        body: '<html><body>Private work page</body></html>',
+      });
+      await expect(deliveries.takePage(reply(2)!.data.page)).rejects.toThrow();
+      await expect(deliveries.take(reply(2)!.data.delivery)).resolves.toMatchObject([{ cookie: 'seen=1; Path=/' }]);
+
+      solver.send({ ...common, rid: 3, of: 'deliver-page', method: 'GET', endpoint: 'http://127.0.0.1:1', timeoutMs: 1000 });
+      await expect.poll(() => reply(3), { timeout: 10000 }).toMatchObject({ t: 'error' });
+    } finally {
+      flare.closeAllConnections();
+      await new Promise<void>((done) => flare.close(() => done()));
+    }
   }, 30000);
   it('uses the structured proxy and Basic credentials to open a browser page', async () => {
     const target = 'http://source.invalid/page';

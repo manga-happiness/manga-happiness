@@ -84,6 +84,34 @@ describe('automatic browser tasks in Chromium', () => {
     expect(context!.controls.snapshot()).toEqual([]);
   }, 60000);
 
+  it("never presents a solver's User-Agent or the cookies that only work with it", async () => {
+    const session = context!.session;
+
+    await session.installConfiguration({ userAgent: 'Browser/1', policy: 'allow-joint-update' }, [], {
+      preserveCookies: true,
+      advanceGeneration: true,
+    });
+    await session.adoptSolution('SolverFirefox/159', [
+      { url: `${base}/`, cookie: 'cf_clearance=solved; Path=/' },
+      { url: `${base}/`, cookie: 'session_cookie=kept; Path=/' },
+    ]);
+    const generation = session.generation;
+    const userAgent = await context!.browser!.run!(
+      task(base, async (page, signal) => {
+        await page.goto(`${base}/robots.txt`, signal);
+
+        return page.evaluate!('() => navigator.userAgent', null);
+      }),
+    );
+
+    expect(userAgent).toBe('Browser/1');
+    expect(cookies[0]).toBe('session_cookie=kept');
+    // The source goes on with the solution.
+    expect(session.identity.userAgent).toBe('SolverFirefox/159');
+    expect(session.generation).toBe(generation);
+    expect(session.cookieHeader(`${base}/`)).toContain('cf_clearance=solved');
+  }, 60000);
+
   it('reports script failures by their reason only', async () => {
     const failures = await context!.browser!.run!(
       task(base, async (page, signal) => {

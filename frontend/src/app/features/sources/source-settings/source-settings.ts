@@ -11,6 +11,7 @@ import type { Identity } from '../../../core/api/runtime.models.js';
 import { AuthSession } from '../../../core/auth/auth-session.js';
 import { RuntimeStatus } from '../../../core/runtime-status/runtime-status.js';
 import { SourceText } from '../../../shared/presentation/source-text.js';
+import { SourcePageDelivery } from '../source-page-delivery/source-page-delivery.js';
 import { SourceProxySettings } from '../source-proxy-settings/source-proxy-settings.js';
 
 /**
@@ -20,7 +21,7 @@ import { SourceProxySettings } from '../source-proxy-settings/source-proxy-setti
  */
 @Component({
   selector: 'app-source-settings',
-  imports: [LucideLoaderCircle, TranslatePipe, SourceText, FormsModule, ButtonModule, SourceProxySettings],
+  imports: [LucideLoaderCircle, TranslatePipe, SourceText, FormsModule, ButtonModule, SourcePageDelivery, SourceProxySettings],
   templateUrl: './source-settings.html',
   styleUrl: './source-settings.scss',
 })
@@ -42,6 +43,13 @@ export class SourceSettings {
   protected readonly cookies = signal('');
   protected readonly cookieUrl = signal('');
   protected readonly session = computed(() => this.runtime.snapshot().sessions.find((s) => s.sourceId === this.source().id));
+  /** Which User-Agent the source uses now, in one sentence. */
+  protected readonly userAgentText = computed(() => {
+    const session = this.session();
+    const origin = session?.ownUserAgent ? 'OWN' : (session?.userAgentOrigin ?? 'SHARED');
+
+    return `sources.userAgentOrigin.${origin}`;
+  });
   private selection = 0;
 
   constructor() {
@@ -137,7 +145,7 @@ export class SourceSettings {
     this.busy.set(true);
     this.error.set('');
     const userAgent = this.userAgent().trim();
-    // An empty User-Agent shares FlareSolverr's again; one of its own makes this source skip FlareSolverr.
+    // An empty User-Agent shares the verification browser's again; one of its own makes this source skip the solvers.
     const identity: Identity = {
       ...(userAgent ? { userAgent } : {}),
       cookies: cookies.map((cookie) => ({ url: this.cookieUrl().trim(), cookie })),

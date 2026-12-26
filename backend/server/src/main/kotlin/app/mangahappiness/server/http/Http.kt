@@ -19,6 +19,8 @@ import io.ktor.util.AttributeKey
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -40,6 +42,7 @@ val ApiJson: Json =
     }
 
 /** The error body of every application failure; null fields are written. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class ApiError(
     val code: String,
@@ -50,6 +53,8 @@ data class ApiError(
     val retryAfterSeconds: Long? = null,
     /** For `SERVER_BLOCKED`: when the source's pause of verifications ends (epoch milliseconds). */
     val pausedUntil: Long? = null,
+    /** The position of the refused entry, only when a list was sent. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val item: Int? = null,
 )
 
 /** Cache-Control values the API answers with. */

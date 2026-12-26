@@ -1,20 +1,31 @@
 import { randomUUID } from 'node:crypto';
 import { SourceError } from '@manga-happiness/extractor-sdk';
-import { CONTRACT_LEVELS, levelAtLeast } from '@manga-happiness/runtime-protocol';
+import { CONTRACT_LEVELS, LEVEL_1_4, levelAtLeast } from '@manga-happiness/runtime-protocol';
+import { SolverAttemptError } from '@manga-happiness/source-runtime';
 import type {
   AutomaticBrowserRequest,
   BrowserCall,
   BrowserCallResult,
   ContractLevel,
   InterventionBrowserRequest,
+  PageRequest,
   RunnerDownMessage,
   RunnerUpMessage,
   SolverIdentity,
+  SolverReference,
   WaitClass,
   WireError,
 } from '@manga-happiness/runtime-protocol';
 
 import type { RelayedBrowserEvents } from './relayed-browser-events.js';
+
+/** A solver's solution, with the solver that found it since level 1.4. */
+interface SolverGrant {
+  userAgent: string;
+  delivery: string;
+  challenge?: boolean;
+  solver?: SolverReference;
+}
 
 type Deferred<T> = { resolve: (value: T) => void; reject: (error: Error) => void };
 
@@ -23,7 +34,9 @@ type Deferred<T> = { resolve: (value: T) => void; reject: (error: Error) => void
  * processes that only the backend reaches, so every request and event goes through it.
  */
 export class BackendRelay {
-  private solves = new Map<string, Deferred<{ userAgent: string; delivery: string; challenge?: boolean }>>();
+  private solves = new Map<string, Deferred<SolverGrant>>();
+  /** Pages asked of a solver, answered with the names of their one-use files. */
+  private pages = new Map<string, Deferred<{ page: string; delivery: string }>>();
   private opening = new Map<string, Deferred<void>>();
   private browsers = new Map<string, RelayedBrowserEvents>();
   private calls = new Map<string, Deferred<BrowserCallResult>>();
@@ -49,9 +62,11 @@ export class BackendRelay {
       wait: WaitClass;
       deadline?: number;
       seed?: string;
+      /** Only from level 1.4. */
+      exclude?: string[];
     },
     signal?: AbortSignal,
-  ): Promise<{ userAgent: string; delivery: string; challenge?: boolean }> {
+  ): Promise<SolverGrant> {
     const id = randomUUID();
 
     return this.pending(
@@ -98,6 +113,33 @@ export class BackendRelay {
     return browser;
   }
 
+  /** Since level 1.4: asks a solver for a page, in the same queue, and resolves with its one-use files. */
+  needPage(
+    request: {
+      sourceId: string;
+      sessionId: string;
+      sessionGeneration: number;
+      identity: SolverIdentity;
+      solver: string;
+      wait: WaitClass;
+      seed?: string;
+    },
+    page: PageRequest,
+    signal?: AbortSignal,
+  ): Promise<{ page: string; delivery: string }> {
+    const id = randomUUID();
+
+    return this.pending(
+      this.pages,
+      id,
+      signal,
+      () => this.send({ t: 'need-page', request: id, ...request, ...page }),
+      () => {
+        this.send({ t: 'release-solver', request: id });
+      },
+    );
+  }
+
   call(browser: string, request: BrowserCall, signal?: AbortSignal): Promise<BrowserCallResult> {
     const call = randomUUID();
 
@@ -123,14 +165,24 @@ export class BackendRelay {
             userAgent: message.userAgent,
             delivery: message.delivery,
             ...(message.challenge !== undefined ? { challenge: message.challenge } : {}),
+            ...(message.solver ? { solver: message.solver } : {}),
           }),
         );
 
         return true;
-      case 'solver-failed':
-        this.settle(this.solves, message.request, (call) => call.reject(failure(message.error)));
+      case 'page-ready':
+        this.settle(this.pages, message.request, (call) => call.resolve({ page: message.page, delivery: message.delivery }));
 
         return true;
+      case 'solver-failed': {
+        // Since level 1.4 the failure names its solver, or none when the list has no other to try.
+        const error = this.supports(LEVEL_1_4) ? new SolverAttemptError(message.solver, failure(message.error)) : failure(message.error);
+
+        this.settle(this.solves, message.request, (call) => call.reject(error));
+        this.settle(this.pages, message.request, (call) => call.reject(error));
+
+        return true;
+      }
       case 'browser-opened':
         this.settle(this.opening, message.browser, (call) => call.resolve());
 
@@ -167,7 +219,7 @@ export class BackendRelay {
   fail(): void {
     const lost = new SourceError('BROWSER_LOST', 'The solver bridge ended');
 
-    for (const map of [this.solves, this.opening, this.calls] as Map<string, Deferred<never>>[]) {
+    for (const map of [this.solves, this.pages, this.opening, this.calls] as Map<string, Deferred<never>>[]) {
       for (const call of map.values()) {
         call.reject(lost);
       }

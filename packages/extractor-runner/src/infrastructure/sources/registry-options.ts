@@ -26,6 +26,8 @@ export interface RegistryOptions {
   onRevoking?: (sourceId: string, revision: string) => void;
   /** Wait class and deadline of a running operation, used by the solver queue. */
   waitOf?: (operationId: string) => OperationWait | undefined;
-  /** The User-Agent sessions share with FlareSolverr and the challenge browser, when the backend already sent it. */
+  /** The User-Agent sessions share with the challenge browser, when the backend already sent it. */
   userAgent?: string;
+  /** Sources whose pages a solver may deliver when their site refuses the server. */
+  pageDeliverySources?: readonly string[];
 }

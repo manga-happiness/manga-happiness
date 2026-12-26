@@ -9,8 +9,6 @@ internal object RunnerSettingsTable : Table("runner_settings") {
     val recycleMegabytes = integer("recycle_megabytes").nullable()
     val workers = integer("workers")
     val solverIdleMinutes = integer("solver_idle_minutes")
-    val flareSolverrUrl = text("flaresolverr_url").nullable()
-    val flareSolverrTimeoutSeconds = integer("flaresolverr_timeout_seconds")
     val imageOverflowEnabled = integer("image_overflow_enabled")
     val imageOverflowQuotaMegabytes = integer("image_overflow_quota_megabytes")
     val stalledClientSeconds = integer("stalled_client_seconds")

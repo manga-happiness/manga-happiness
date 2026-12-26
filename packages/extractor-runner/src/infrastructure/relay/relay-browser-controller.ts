@@ -1,5 +1,6 @@
 import { SourceError } from '@manga-happiness/extractor-sdk';
 import { LEVEL_1_2, LEVEL_1_3 } from '@manga-happiness/runtime-protocol';
+import { sharedWithBrowser } from '@manga-happiness/source-runtime';
 import type {
   AutomaticBrowserOpening,
   BrowserController,
@@ -51,7 +52,7 @@ export class RelayBrowserController implements BrowserController, BrowserIdentit
           sessionId: session.id,
           sessionGeneration: session.generation,
           url: opening.url,
-          identity: prepareSolverIdentity(session.identity),
+          identity: this.identity(session),
           human: false,
           timeoutMs: Math.min(3600000, Math.max(1000, opening.timeoutMs)),
           seed,
@@ -90,7 +91,6 @@ export class RelayBrowserController implements BrowserController, BrowserIdentit
 
     await existing?.close();
     const seed = await this.seed(session);
-    const identity = session.identity;
     // Events can arrive while the open call is still answering, before both objects exist.
     const opened: { browser?: RelayBrowser; page?: RelayPage } = {};
     const id = await this.relay
@@ -101,7 +101,7 @@ export class RelayBrowserController implements BrowserController, BrowserIdentit
           sessionGeneration: session.generation,
           interventionId: opening.interventionId,
           url: opening.url,
-          identity: prepareSolverIdentity(identity),
+          identity: this.identity(session),
           human: true,
           timeoutMs: Math.min(3600000, Math.max(1000, opening.timeoutMs)),
           seed,
@@ -128,6 +128,11 @@ export class RelayBrowserController implements BrowserController, BrowserIdentit
     return opened.browser;
   }
 
+  /** The identity a browser presents: never the User-Agent of a solver, whose engine may be another. */
+  private identity(session: RuntimeSession) {
+    return prepareSolverIdentity({ ...session.identity, userAgent: session.baseUserAgent });
+  }
+
   /** The language the browser opens in, which only level 1.3 can name. */
   private language(opening: { language?: string }): { language?: string } {
     return opening.language && this.relay.supports(LEVEL_1_3) ? { language: opening.language } : {};
@@ -139,7 +144,7 @@ export class RelayBrowserController implements BrowserController, BrowserIdentit
 
     return this.deliveries.write(
       stored.flatMap((cookie) =>
-        cookie.domain && cookie.key
+        cookie.domain && cookie.key && sharedWithBrowser(session, cookie.key)
           ? [
               {
                 url: `${cookie.secure ? 'https' : 'http'}://${cookie.domain.replace(/^\./, '')}${cookie.path ?? '/'}`,

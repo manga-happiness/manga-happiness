@@ -3,7 +3,9 @@ package app.mangahappiness.infrastructure.storage.exposed.adapters
 import app.mangahappiness.application.stores.SettingsStore
 import app.mangahappiness.domain.models.download.DownloadSettings
 import app.mangahappiness.domain.models.source.session.Intervention
+import app.mangahappiness.domain.models.source.session.SolverPageDelivery
 import app.mangahappiness.domain.models.source.session.SourceSession
+import app.mangahappiness.domain.models.source.session.UserAgentOrigin
 import app.mangahappiness.infrastructure.json.JsonValues
 import app.mangahappiness.infrastructure.storage.elements
 import app.mangahappiness.infrastructure.storage.exposed.BusinessDatabase
@@ -18,9 +20,11 @@ import kotlinx.serialization.json.JsonObject
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.less
 import org.jetbrains.exposed.v1.core.or
+import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
@@ -118,7 +122,7 @@ internal class PublicStatePersistence(
                         it[revision] = session.revision
                         it[status] = session.status
                         it[sourceRevision] = session.sourceRevision
-                        it[ownUserAgent] = session.ownUserAgent.bit()
+                        it.fillIdentity(session)
                     }
                 if (changed == 0) return@write
             } else {
@@ -129,11 +133,42 @@ internal class PublicStatePersistence(
                     it[revision] = session.revision
                     it[status] = session.status
                     it[sourceRevision] = session.sourceRevision
-                    it[ownUserAgent] = session.ownUserAgent.bit()
+                    it.fillIdentity(session)
                 }
             }
             events.append("session", null)
         }
+
+    /**
+     * The runner no longer holds the sessions outside [running]: nothing delivers their pages, and the next process
+     * numbers their snapshots from 1 again, so its first one must not look older than the last of the ended process.
+     */
+    fun endSessions(running: Set<String>) {
+        val ended =
+            db.read {
+                RuntimeSessionsTable
+                    .selectAll()
+                    .where { RuntimeSessionsTable.revision greater 0L }
+                    .associate { it[RuntimeSessionsTable.externalId] to (it[RuntimeSessionsTable.deliverySolver] != null) }
+                    .filterKeys { it !in running }
+            }
+        if (ended.isEmpty()) return
+        db.write {
+            RuntimeSessionsTable.update({ RuntimeSessionsTable.externalId inList ended.keys }) {
+                it[revision] = 0
+                it[deliverySolver] = null
+                it[deliveryUntil] = null
+            }
+            if (ended.values.any { it }) events.append("session", null)
+        }
+    }
+
+    private fun UpdateBuilder<*>.fillIdentity(session: SourceSession) {
+        this[RuntimeSessionsTable.ownUserAgent] = session.ownUserAgent.bit()
+        this[RuntimeSessionsTable.userAgentOrigin] = session.userAgentOrigin?.name
+        this[RuntimeSessionsTable.deliverySolver] = session.pageDelivery?.solver
+        this[RuntimeSessionsTable.deliveryUntil] = session.pageDelivery?.until
+    }
 
     fun sessions(): List<SourceSession> =
         db.read {
@@ -146,6 +181,10 @@ internal class PublicStatePersistence(
                     it[RuntimeSessionsTable.status],
                     it[RuntimeSessionsTable.sourceRevision],
                     it[RuntimeSessionsTable.ownUserAgent] == 1,
+                    it[RuntimeSessionsTable.userAgentOrigin]?.let(UserAgentOrigin::valueOf),
+                    it[RuntimeSessionsTable.deliverySolver]?.let { solver ->
+                        SolverPageDelivery(solver, checkNotNull(it[RuntimeSessionsTable.deliveryUntil]))
+                    },
                 )
             }
         }

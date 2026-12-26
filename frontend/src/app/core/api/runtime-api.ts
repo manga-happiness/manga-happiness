@@ -1,6 +1,14 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import type { ChallengeSolverSettings, Identity, InterventionAccess, RuntimeCompatibility, Session, Snapshot } from './runtime.models.js';
+import type {
+  ChallengeSolverSettings,
+  Identity,
+  InterventionAccess,
+  RuntimeCompatibility,
+  Session,
+  Snapshot,
+  SourcePageDelivery,
+} from './runtime.models.js';
 import { request, segment } from './http-request.js';
 
 /** Public runtime status, session identity and authorized intervention access. */
@@ -26,6 +34,14 @@ export class RuntimeApi {
 
   saveChallengeSolver(value: ChallengeSolverSettings) {
     return request(this.http.put<ChallengeSolverSettings>('api/settings/challenge-solver', value));
+  }
+
+  pageDelivery(sourceId: string) {
+    return request(this.http.get<SourcePageDelivery>(`api/sources/${segment(sourceId)}/page-delivery`));
+  }
+
+  savePageDelivery(sourceId: string, allowed: boolean) {
+    return request(this.http.put<SourcePageDelivery>(`api/sources/${segment(sourceId)}/page-delivery`, { allowed }));
   }
 
   identity(session: Session, identity: Identity) {

@@ -62,6 +62,7 @@ class RunnerSupervisorTest {
 
     private inner class Stack(
         launcher: FakeLauncher,
+        pageDeliverySources: () -> Set<String> = { emptySet() },
         sourceRoutes: () -> Map<String, OutboundNetworkRoute> = { emptyMap() },
     ) {
         val operations =
@@ -85,6 +86,8 @@ class RunnerSupervisorTest {
                 clock = clock::get,
                 host = mapOf("PATH" to "/bin", "MANGA_SECRETS_KEY" to "secret", "JAVA_TOOL_OPTIONS" to "-Dx"),
                 sourceRoutes = sourceRoutes,
+                userAgent = "Chrome of the image",
+                pageDeliverySources = pageDeliverySources,
             ).also { closeables += it }
         val client =
             RunnerClient(supervisor, operations, { sourceId, revision ->
@@ -129,6 +132,32 @@ class RunnerSupervisorTest {
         val latest = launcher.last.received.last()
         assertEquals(JsonPrimitive("configure-network"), latest["of"])
         assertTrue(latest.getValue("routes").toString().contains("\"routeId\":\"route-v2\""))
+    }
+
+    @Test
+    fun `the sources that accept pages of a solver reach a runner that knows them, at its start and when they change`() {
+        var delivering = setOf("test.fake")
+
+        fun settings(header: JsonObject) = header.getValue("settings") as JsonObject
+        for ((level, known) in listOf("1.3" to false, "1.4" to true)) {
+            delivering = setOf("test.fake")
+            val hello = JsonObject(FakeRunner.HELLO + ("contract" to buildJsonArray { add(JsonPrimitive(level)) }))
+            val launcher = FakeLauncher { FakeRunner(hello) }
+            val stack = Stack(launcher, { delivering })
+            assertNull(stack.supervisor.severalSolvers())
+            stack.supervisor.ready()
+            assertEquals(known, stack.supervisor.severalSolvers())
+            assertEquals(known, stack.supervisor.status().severalSolvers)
+            val welcome = settings(launcher.last.received.first())
+            assertEquals(JsonPrimitive("Chrome of the image"), welcome["userAgent"])
+            assertEquals(if (known) """["test.fake"]""" else null, welcome["pageDeliverySources"]?.toString(), level)
+
+            delivering = emptySet()
+            stack.supervisor.pageDeliveryChanged()
+            waitFor { launcher.last.received.any { it["of"] == JsonPrimitive("configure") } }
+            val configured = settings(launcher.last.received.last { it["of"] == JsonPrimitive("configure") })
+            assertEquals(if (known) "[]" else null, configured["pageDeliverySources"]?.toString(), level)
+        }
     }
 
     private fun advance(duration: Duration) {

@@ -4,6 +4,7 @@ import type { IdentityUpdate } from '../../domain/models/identity/identity-updat
 import type { SolverIdentityResult } from '../../domain/models/identity/solver-identity-result.js';
 import type { RuntimeSession } from '../../domain/models/session/runtime-session.js';
 import type { BrowserIdentityBinding } from '../ports/browser-identity-binding.js';
+import { isClearanceCookie } from '../../domain/services/solver-cookies.js';
 
 export class IdentityService {
   private updates = new Map<string, Promise<unknown>>();
@@ -88,12 +89,19 @@ export class IdentityService {
         throw new SourceError('STALE_SESSION', 'Identity changed while applying solver result');
       }
 
-      await session.installConfiguration({ ...current, userAgent: result.userAgent }, result.cookies, {
-        preserveCookies: !changed,
-        advanceGeneration: changed,
-      });
+      await session.adoptSolution(result.userAgent, result.cookies);
 
       return { applied: true };
+    });
+  }
+
+  /** Returns a session that uses a solver's solution to the User-Agent of its browser; nothing changes for others. */
+  async leaveSolution(session: RuntimeSession): Promise<void> {
+    return this.serialize(session.id, async () => {
+      if (session.userAgentOrigin === 'SOLVER') {
+        await this.browser?.invalidate(session.id);
+        await session.leaveSolution(isClearanceCookie);
+      }
     });
   }
 }

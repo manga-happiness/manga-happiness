@@ -13,15 +13,13 @@ const settings: RunnerSettings = {
   workersInUse: 4,
   maxWorkers: 4,
   solverIdleMinutes: 5,
-  flareSolverrUrl: null,
-  flareSolverrTimeoutSeconds: 60,
+  solvers: [],
   imageOverflowEnabled: true,
   imageOverflowQuotaMegabytes: 512,
   stalledClientSeconds: 60,
   updatePolicy: 'NOTIFY',
   onlineImagesPerReading: 4,
   browserUserAgent: null,
-  browserUserAgentOrigin: null,
 };
 const releases: RunnerReleases = {
   unavailable: null,
@@ -45,6 +43,7 @@ const status: RunnerStatus = {
     activeOperations: 0,
     lastEnd: null,
     failure: null,
+    severalSolvers: null,
   },
   releases,
 };

@@ -1,0 +1,113 @@
+<div class="solver-settings">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h3 class="m-0 text-base" id="runner-solvers-title">{{ 'runner.solvers.title' | translate }}</h3>
+    <p-button
+      type="button"
+      severity="secondary"
+      [outlined]="true"
+      [label]="'runner.solvers.add' | translate"
+      [disabled]="full()"
+      (onClick)="add()"
+    />
+  </div>
+  <p class="muted m-0">{{ 'runner.solvers.help' | translate }}</p>
+  @if (unused()) {
+    <p class="notice m-0" role="status" data-solvers="unused">{{ 'runner.solvers.unused' | translate }}</p>
+  }
+  @if (olderRunner()) {
+    <p class="notice warning m-0" role="status" data-solvers="older-runner">{{ 'runner.solvers.olderRunner' | translate }}</p>
+  }
+
+  <div
+    class="solver-list"
+    role="list"
+    aria-labelledby="runner-solvers-title"
+    cdkDropList
+    [cdkDropListData]="solvers()"
+    (cdkDropListDropped)="drop($event)"
+  >
+    @for (solver of solvers(); track solver.key; let index = $index; let last = $last) {
+      <div role="listitem" cdkDrag>
+        <fieldset class="panel solver-entry" [attr.aria-labelledby]="solver.key + '-title'">
+          <div class="flex flex-wrap items-center gap-2">
+            <span cdkDragHandle class="cursor-grab select-none px-1" aria-hidden="true"><svg lucideGripVertical class="size-4"></svg></span>
+            <h4 class="m-0 mr-auto text-sm" [id]="solver.key + '-title'">
+              {{ 'runner.solvers.entry' | translate: { position: index + 1 } }}
+            </h4>
+            <p-button
+              type="button"
+              severity="secondary"
+              [outlined]="true"
+              [label]="'runner.solvers.up' | translate"
+              [disabled]="index === 0"
+              (onClick)="move(index, index - 1)"
+            />
+            <p-button
+              type="button"
+              severity="secondary"
+              [outlined]="true"
+              [label]="'runner.solvers.down' | translate"
+              [disabled]="last"
+              (onClick)="move(index, index + 1)"
+            />
+            <p-button
+              type="button"
+              severity="danger"
+              [outlined]="true"
+              [label]="'runner.solvers.remove' | translate"
+              (onClick)="remove(solver.key)"
+            />
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label [for]="solver.key + '-name'">{{ 'runner.solvers.name' | translate }}</label>
+              <input
+                [id]="solver.key + '-name'"
+                maxlength="80"
+                autocomplete="off"
+                [ngModelOptions]="{ standalone: true }"
+                [ngModel]="solver.name"
+                (ngModelChange)="update(solver.key, { name: $event })"
+              />
+            </div>
+            <div class="field">
+              <label [for]="solver.key + '-timeout'">{{ 'runner.solvers.timeout' | translate }}</label>
+              <input
+                [id]="solver.key + '-timeout'"
+                type="number"
+                step="1"
+                [min]="limits.min"
+                [max]="limits.max"
+                [ngModelOptions]="{ standalone: true }"
+                [ngModel]="solver.timeoutSeconds"
+                (ngModelChange)="update(solver.key, { timeoutSeconds: $event })"
+              />
+            </div>
+          </div>
+          <div class="field">
+            <label [for]="solver.key + '-url'">{{ 'runner.solvers.address' | translate }}</label>
+            <input
+              [id]="solver.key + '-url'"
+              type="url"
+              autocomplete="off"
+              spellcheck="false"
+              [placeholder]="'runner.solvers.addressPlaceholder' | translate"
+              [ngModelOptions]="{ standalone: true }"
+              [ngModel]="solver.url"
+              (ngModelChange)="update(solver.key, { url: $event })"
+            />
+          </div>
+          <label class="flex items-center gap-2">
+            <input #enabled type="checkbox" [checked]="solver.enabled" (change)="update(solver.key, { enabled: enabled.checked })" />
+            {{ 'runner.solvers.enabled' | translate }}
+          </label>
+          @if (refused(); as entry) {
+            @if (entry.index === index) {
+              <p class="notice error m-0" role="alert">{{ entry.error | translate }}</p>
+            }
+          }
+        </fieldset>
+      </div>
+    }
+  </div>
+</div>

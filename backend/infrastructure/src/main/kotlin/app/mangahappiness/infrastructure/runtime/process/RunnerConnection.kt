@@ -1,6 +1,7 @@
 package app.mangahappiness.infrastructure.runtime.process
 
 import app.mangahappiness.application.SourceFailure
+import app.mangahappiness.infrastructure.runtime.channel.ContractLevels
 import app.mangahappiness.infrastructure.runtime.channel.ProcessChannel
 import app.mangahappiness.infrastructure.runtime.channel.ProcessChannelEndReason
 import app.mangahappiness.infrastructure.runtime.channel.ProcessChannelException
@@ -253,7 +254,7 @@ class RunnerConnection internal constructor(
                 submit { solver.onMessage(generation, message) { reply -> send(reply) } }
             }
 
-            // The channel delivers only types the agreed level declares; see HANDLED_TYPES.
+            // The channel delivers only types the agreed level declares; see [handledTypes].
             else -> {}
         }
     }
@@ -337,8 +338,8 @@ class RunnerConnection internal constructor(
         const val RUNNER_CONTRACT_VIOLATION = "RUNNER_CONTRACT_VIOLATION"
         const val INCOMPATIBLE_VERSION = "INCOMPATIBLE_VERSION"
 
-        /** Runner → backend message types this client handles; the contract coverage test compares them with the contract. */
-        val HANDLED_TYPES =
+        /** Runner → backend message types this client handles at every level, the solver bridge's included. */
+        private val HANDLED_TYPES =
             setOf(
                 "hello",
                 "ready",
@@ -352,8 +353,8 @@ class RunnerConnection internal constructor(
                 "error",
             ) + SolverBridge.TYPES
 
-        /** Backend → runner message types this client sends (the solver bridge replies included). */
-        val SENT_TYPES =
+        /** Backend → runner message types this client sends at every level (the solver bridge replies included). */
+        private val SENT_TYPES =
             setOf(
                 "welcome",
                 "submit",
@@ -389,12 +390,20 @@ class RunnerConnection internal constructor(
         private val logger = LoggerFactory.getLogger(RunnerConnection::class.java)
 
         private const val CANCEL_INTERVENTION = "cancel-intervention"
-        private val SENT_TYPES_WITH_INTERVENTION_CANCELLATION = SENT_TYPES + CANCEL_INTERVENTION
 
         private fun supportsInterventionCancellation(level: String?): Boolean = level != null && version(level) >= version("1.1")
 
+        private fun deliversPages(level: String?): Boolean = level != null && version(level) >= version(ContractLevels.LEVEL_1_4)
+
+        /** Message types a level added, on top of the ones every level has; the coverage test compares both with the contract. */
         internal fun sentTypes(level: String?): Set<String> =
-            if (supportsInterventionCancellation(level)) SENT_TYPES_WITH_INTERVENTION_CANCELLATION else SENT_TYPES
+            SENT_TYPES +
+                listOfNotNull(
+                    CANCEL_INTERVENTION.takeIf { supportsInterventionCancellation(level) },
+                    "page-ready".takeIf { deliversPages(level) },
+                )
+
+        internal fun handledTypes(level: String?): Set<String> = if (deliversPages(level)) HANDLED_TYPES else HANDLED_TYPES - "need-page"
 
         private fun version(level: String): Long = level.split('.').fold(0L) { total, part -> total * 100_000 + (part.toLongOrNull() ?: 0) }
     }

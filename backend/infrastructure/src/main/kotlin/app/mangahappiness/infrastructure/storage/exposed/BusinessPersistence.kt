@@ -52,6 +52,7 @@ import app.mangahappiness.infrastructure.storage.exposed.adapters.ServerWorkRemo
 import app.mangahappiness.infrastructure.storage.exposed.adapters.SettingsPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.SourceCatalogPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.SourceInstallationPersistenceAdapter
+import app.mangahappiness.infrastructure.storage.exposed.adapters.SourcePageDeliveryPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.TrackerClientPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.TrackerConnectionPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.TrackerLinkPersistenceAdapter
@@ -188,6 +189,7 @@ class BusinessPersistence(
                     SourceCatalogPersistenceAdapter(db),
                     SourceInstallationPersistenceAdapter(db, chapterUpdates),
                     OutboundProxyPersistenceAdapter(db, cipher, events),
+                    SourcePageDeliveryPersistenceAdapter(db),
                     CatalogPersistenceAdapter(db),
                     PersonalLibraryPersistenceAdapter(db),
                     ChapterUpdatePersistenceAdapter(db),

@@ -1,7 +1,7 @@
 CREATE TEMP TABLE business_schema_checks (valid INTEGER NOT NULL CHECK (valid = 1));
 
 INSERT INTO business_schema_checks
-SELECT count(*) = 91 AND count(*) FILTER (WHERE name IN (
+SELECT count(*) = 93 AND count(*) FILTER (WHERE name IN (
     'settings', 'source_preferences', 'mangas', 'chapters', 'jobs', 'pages',
     'attempts', 'runtime_sessions', 'interventions', 'queue_events',
     'users', 'user_sessions', 'catalog_cache_settings',
@@ -25,8 +25,8 @@ SELECT count(*) = 91 AND count(*) FILTER (WHERE name IN (
     'outbound_proxies', 'outbound_proxy_categories', 'source_proxy_modes', 'proxy_settings',
     'chapter_maintenance_runs', 'chapter_maintenance_run_categories', 'chapter_maintenance_items',
     'real_time_conversion_rules', 'real_time_conversion_rule_consumers', 'real_time_conversion_rule_sources',
-    'real_time_conversion_settings', 'opds_settings'
-)) = 91
+    'real_time_conversion_settings', 'opds_settings', 'challenge_solvers', 'source_page_delivery'
+)) = 93
 FROM sqlite_schema
 WHERE type = 'table' AND name NOT IN ('sqlite_sequence', 'flyway_schema_history');
 

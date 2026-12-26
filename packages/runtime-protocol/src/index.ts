@@ -10,6 +10,7 @@ export {
   FRAME_MAX_BYTES,
   LEVEL_1_2,
   LEVEL_1_3,
+  LEVEL_1_4,
   INTERVENTION_END_REASONS,
   LOG_CONTEXT_KEYS,
   LOG_CONTEXT_VALUE_MAX,
@@ -22,9 +23,11 @@ export {
   METHOD_LEVELS,
   METHODS,
   OPERATION_STATES,
+  PAGE_FORM_MAX_LENGTH,
   PROTOCOL_MAJOR,
   REQUEST_KINDS,
   SOLVER_REQUEST_KINDS,
+  USER_AGENT_ORIGINS,
   WAIT_CLASSES,
 } from './types.js';
 export type {
@@ -47,6 +50,7 @@ export type {
   OperationState,
   OperationSummary,
   PackageManifest,
+  PageRequest,
   ProcessLogLine,
   RequestKind,
   RevisionLoad,
@@ -60,12 +64,14 @@ export type {
   SourceNetworkRoute,
   SessionSnapshot,
   SolverDownMessage,
+  SolverReference,
   SolverRequestKind,
   SolverRequestMessage,
   SolverSettings,
   SolverUpMessage,
   SourceInfo,
   SourceMethod,
+  UserAgentOrigin,
   WaitClass,
   WireError,
 } from './types.js';
@@ -78,5 +84,6 @@ export {
   ProtocolError,
   validate,
   validateMessage,
+  welcomeLevel,
 } from './validation.js';
 export type { Direction, ProcessRole } from './validation.js';

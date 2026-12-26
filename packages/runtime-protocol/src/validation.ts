@@ -103,6 +103,13 @@ export function agreeLevel(offered: readonly string[]): ContractLevel | undefine
   return [...CONTRACT_LEVELS].reverse().find((level) => offered.includes(level));
 }
 
+/** The level a `welcome` names, which the process that receives it validates it by; the first level for any other frame. */
+export function welcomeLevel(frame: unknown): ContractLevel {
+  const named = frame && typeof frame === 'object' && 't' in frame && frame.t === 'welcome' && 'level' in frame ? frame.level : undefined;
+
+  return CONTRACT_LEVELS.find((level) => level === named) ?? CONTRACT_LEVELS[0];
+}
+
 /** Validates a submission by the newest level: frames were already checked against the agreed one. */
 export const parseCommand = (value: unknown) =>
   validate<OperationCommand>(messages[CONTRACT_LEVELS[CONTRACT_LEVELS.length - 1]!].runner.down.submit, value);

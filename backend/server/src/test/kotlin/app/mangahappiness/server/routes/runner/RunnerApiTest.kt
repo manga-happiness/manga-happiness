@@ -43,10 +43,10 @@ class RunnerApiTest {
     private fun settings(
         workers: Int,
         policy: String = "NOTIFY",
-        flareSolverrUrl: String? = "http://flaresolverr:8191/v1",
+        solvers: String = SOLVERS,
         onlineImages: Int = 10,
     ) = """{"idleMinutes":15,"recycleMegabytes":768,"workers":$workers,"solverIdleMinutes":3,""" +
-        """"flareSolverrUrl":${flareSolverrUrl?.let { "\"$it\"" } ?: "null"},"flareSolverrTimeoutSeconds":90,""" +
+        """"solvers":$solvers,""" +
         """"imageOverflowEnabled":false,"imageOverflowQuotaMegabytes":256,"stalledClientSeconds":45,"updatePolicy":"$policy",""" +
         """"onlineImagesPerReading":$onlineImages}"""
 
@@ -79,8 +79,12 @@ class RunnerApiTest {
             val above = app.call("/api/settings/runner", "PUT", settings(processors + 1))
             assertEquals(400, above.statusCode())
             assertEquals("RUNNER_WORKERS_ABOVE_MAX", above.tree().path("code").asString())
-            val url = app.call("/api/settings/runner", "PUT", settings(1, flareSolverrUrl = "ftp://solver"))
-            assertEquals("INVALID_FLARESOLVERR_URL", url.tree().path("code").asString())
+            val url = app.call("/api/settings/runner", "PUT", settings(1, solvers = SOLVERS.replace("http://trawl:8191", "ftp://trawl")))
+            assertEquals(400, url.statusCode())
+            assertEquals("INVALID_SOLVER_URL", url.tree().path("code").asString())
+            assertEquals(1, url.tree().path("item").asInt(), "the position of the refused solver")
+            val omitted = app.call("/api/settings/runner", "PUT", settings(1).replace(""""solvers":$SOLVERS,""", ""))
+            assertEquals(400, omitted.statusCode(), "an omitted list never erases the saved solvers")
             val policy = app.call("/api/settings/runner", "PUT", settings(1, policy = "SOMETIMES"))
             assertEquals(400, policy.statusCode())
             for (count in listOf(0, 11)) {
@@ -114,8 +118,11 @@ class RunnerApiTest {
                 assertEquals(768, path("recycleMegabytes").asInt())
                 assertEquals(1, path("workers").asInt())
                 assertEquals(3, path("solverIdleMinutes").asInt())
-                assertEquals("http://flaresolverr:8191/v1", path("flareSolverrUrl").asString())
-                assertEquals(90, path("flareSolverrTimeoutSeconds").asInt())
+                assertEquals(listOf("FlareSolverr", "trawl"), path("solvers").map { it.path("name").asString() })
+                assertEquals(listOf(true, false), path("solvers").map { it.path("enabled").asBoolean() })
+                assertEquals(listOf(90, 60), path("solvers").map { it.path("timeoutSeconds").asInt() })
+                assertTrue(path("solvers").all { it.path("id").asString().isNotBlank() })
+                assertTrue(path("browserUserAgent").asString().contains("Chrome/"))
                 assertFalse(path("imageOverflowEnabled").asBoolean())
                 assertEquals(256, path("imageOverflowQuotaMegabytes").asInt())
                 assertEquals(45, path("stalledClientSeconds").asInt())
@@ -127,7 +134,7 @@ class RunnerApiTest {
             Thread.sleep(2_100)
             assertEquals(Duration.ofMinutes(15), tunables.process().idlePeriod)
             assertEquals(768L * 1024 * 1024, tunables.process().recycleRssBytes)
-            assertEquals(Duration.ofSeconds(90), tunables.solver().flareSolverrTimeout)
+            assertEquals(listOf("http://flaresolverr:8191/v1", "http://trawl:8191"), tunables.solver().solvers.map { it.url })
             assertFalse(tunables.imageBuffers().overflowEnabled)
             assertEquals(Duration.ofSeconds(45), tunables.imageBuffers().stalledClientTimeout)
         }
@@ -201,5 +208,11 @@ class RunnerApiTest {
                 assertFalse(body.contains("\"command\""), body)
             }
         }
+    }
+
+    private companion object {
+        const val SOLVERS =
+            """[{"name":"FlareSolverr","url":"http://flaresolverr:8191/v1","timeoutSeconds":90},""" +
+                """{"name":" trawl ","url":"http://trawl:8191","enabled":false,"timeoutSeconds":60}]"""
     }
 }

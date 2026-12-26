@@ -19,6 +19,8 @@ import { UiBytes } from '../../../shared/presentation/ui-bytes.js';
 import { UiDate } from '../../../shared/presentation/ui-date.js';
 import { Confirmation } from '../../../shared/ui/confirmation.js';
 import { RunnerState, warnsAboutOnlineImages } from '../data-access/runner.js';
+import { refusedSolver, solverDrafts, solversToSave, type ChallengeSolverDraft } from '../data-access/challenge-solvers.js';
+import { ChallengeSolverList } from '../challenge-solver-list/challenge-solver-list.js';
 import { ChallengeSolverSettings } from '../challenge-solver-settings/challenge-solver-settings.js';
 
 type NumericField =
@@ -26,7 +28,6 @@ type NumericField =
   | 'recycleMegabytes'
   | 'workers'
   | 'solverIdleMinutes'
-  | 'flareSolverrTimeoutSeconds'
   | 'imageOverflowQuotaMegabytes'
   | 'stalledClientSeconds'
   | 'onlineImagesPerReading';
@@ -47,6 +48,7 @@ type NumericField =
     LucideRefreshCw,
     LucideTriangleAlert,
     FormsModule,
+    ChallengeSolverList,
     ChallengeSolverSettings,
     TranslatePipe,
     ButtonModule,
@@ -67,6 +69,9 @@ export class RunnerSettings {
   protected readonly limits = RUNNER_LIMITS;
   protected readonly policies = RUNNER_UPDATE_POLICIES;
   protected readonly draft = signal<RunnerSettingsDraft | null>(null);
+  /** The challenge solvers in the order shown, apart from the rest of the draft for their row keys. */
+  protected readonly solvers = signal<ChallengeSolverDraft[]>([]);
+  protected readonly refused = signal<{ index: number; error: string } | null>(null);
   protected readonly recycle = signal(false);
   protected readonly formError = signal('');
   protected readonly process = computed(() => this.state.status()?.process ?? null);
@@ -105,10 +110,6 @@ export class RunnerSettings {
     this.draft.update((current) => (current ? { ...current, updatePolicy: value } : current));
   }
 
-  protected flareSolverr(value: string) {
-    this.draft.update((current) => (current ? { ...current, flareSolverrUrl: value } : current));
-  }
-
   protected toggleRecycle(value: boolean) {
     this.recycle.set(value);
 
@@ -126,13 +127,15 @@ export class RunnerSettings {
     const value: RunnerSettingsDraft = {
       ...draft,
       recycleMegabytes: this.recycle() ? draft.recycleMegabytes : null,
-      flareSolverrUrl: draft.flareSolverrUrl?.trim() || null,
+      solvers: solversToSave(this.solvers()),
     };
     const invalid = this.invalid(value, saved);
+    const refused = refusedSolver(value.solvers);
 
     this.formError.set(invalid);
+    this.refused.set(refused);
 
-    return invalid ? null : { runner: value };
+    return invalid || refused ? null : { runner: value };
   }
 
   /** Restarts after a destructive confirmation that tells how many operations it interrupts. */
@@ -170,14 +173,15 @@ export class RunnerSettings {
       recycleMegabytes: saved.recycleMegabytes,
       workers: saved.workers,
       solverIdleMinutes: saved.solverIdleMinutes,
-      flareSolverrUrl: saved.flareSolverrUrl ?? '',
-      flareSolverrTimeoutSeconds: saved.flareSolverrTimeoutSeconds,
+      solvers: saved.solvers,
       imageOverflowEnabled: saved.imageOverflowEnabled,
       imageOverflowQuotaMegabytes: saved.imageOverflowQuotaMegabytes,
       stalledClientSeconds: saved.stalledClientSeconds,
       updatePolicy: saved.updatePolicy,
       onlineImagesPerReading: saved.onlineImagesPerReading,
     });
+    this.solvers.set(solverDrafts(saved.solvers));
+    this.refused.set(null);
     this.recycle.set(saved.recycleMegabytes !== null);
     this.formError.set('');
   }
@@ -204,14 +208,6 @@ export class RunnerSettings {
 
     if (!within(value.solverIdleMinutes, RUNNER_LIMITS.solverIdleMinutes)) {
       return 'runner.errors.INVALID_SOLVER_IDLE';
-    }
-
-    if (value.flareSolverrUrl !== null && !/^https?:\/\/[^\s/@]+/i.test(value.flareSolverrUrl)) {
-      return 'runner.errors.INVALID_FLARESOLVERR_URL';
-    }
-
-    if (!within(value.flareSolverrTimeoutSeconds, RUNNER_LIMITS.flareSolverrTimeoutSeconds)) {
-      return 'runner.errors.INVALID_FLARESOLVERR_TIMEOUT';
     }
 
     if (!within(value.imageOverflowQuotaMegabytes, RUNNER_LIMITS.imageOverflowQuotaMegabytes)) {

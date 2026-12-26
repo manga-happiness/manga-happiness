@@ -133,6 +133,7 @@ export class SourceOperationService {
       binding,
       releaseRevision: binding.leases.acquire(),
       controller: new AbortController(),
+      identity: session.configuredGeneration,
       snapshot: {
         operationId: command.operationId,
         sourceId: command.sourceId,
@@ -216,7 +217,7 @@ export class SourceOperationService {
       );
 
       binding.references.apply(result.references);
-      const identityChanged = record.snapshot.generation !== undefined && binding.context.session.generation !== record.snapshot.generation;
+      const identityChanged = record.snapshot.generation !== undefined && binding.context.session.configuredGeneration !== record.identity;
 
       if (record.controller.signal.aborted || identityChanged) {
         if (result.image) {

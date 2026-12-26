@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream';
-import { CONTRACT_LEVELS, validateMessage } from '@manga-happiness/runtime-protocol';
+import { CONTRACT_LEVELS, validateMessage, welcomeLevel } from '@manga-happiness/runtime-protocol';
 import type {
   ContractLevel,
   OperationCommand,
@@ -83,7 +83,7 @@ export class StdioHost {
     let message: RunnerDownMessage;
 
     try {
-      message = validateMessage<RunnerDownMessage>(this.level ?? CONTRACT_LEVELS[0], 'runner', 'down', frame);
+      message = validateMessage<RunnerDownMessage>(this.level ?? welcomeLevel(frame), 'runner', 'down', frame);
     } catch {
       this.options.runner.log('Backend message outside the agreed contract was refused');
 
@@ -162,6 +162,7 @@ export class StdioHost {
       workers: message.settings.workers,
       level: message.level,
       ...(message.settings.userAgent ? { userAgent: message.settings.userAgent } : {}),
+      ...(message.settings.pageDeliverySources ? { pageDeliverySources: message.settings.pageDeliverySources } : {}),
       relay: this.relay,
       events: { publish: (event) => this.send(event) },
       images: { stream: (operationId, interactive, next, signal) => this.stream(operationId, interactive, next, signal) },

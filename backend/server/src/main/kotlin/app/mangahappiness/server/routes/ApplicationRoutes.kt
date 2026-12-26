@@ -37,6 +37,7 @@ import app.mangahappiness.server.routes.sources.challengeSolverRoutes
 import app.mangahappiness.server.routes.sources.repositoryRefreshRoutes
 import app.mangahappiness.server.routes.sources.runtimeCompatibilityRoutes
 import app.mangahappiness.server.routes.sources.sourceManagementRoutes
+import app.mangahappiness.server.routes.sources.sourcePageDeliveryRoutes
 import app.mangahappiness.server.routes.storage.storageRoutes
 import app.mangahappiness.server.routes.trackers.trackerClientRoutes
 import app.mangahappiness.server.routes.trackers.trackerLinkRoutes
@@ -82,6 +83,7 @@ fun Route.applicationRoutes() {
     settingsPageRoutes()
     preferencePageRoutes()
     proxyRoutes()
+    sourcePageDeliveryRoutes()
     realTimeConversionRoutes()
     backupRoutes()
     restoreRoutes()

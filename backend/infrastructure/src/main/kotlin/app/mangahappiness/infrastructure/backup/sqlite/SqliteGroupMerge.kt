@@ -182,7 +182,8 @@ internal class SqliteGroupMerge(
                 ""
             } else {
                 val updates = names.filter { it !in key }.joinToString { "${q(it)} = excluded.${q(it)}" }
-                " ON CONFLICT (${key.joinToString { q(it) }}) DO UPDATE SET $updates"
+                // A table that is only its key has nothing to update in a row that stays.
+                " ON CONFLICT (${key.joinToString { q(it) }}) DO " + if (updates.isEmpty()) "NOTHING" else "UPDATE SET $updates"
             }
         execute("INSERT INTO main.${q(table)} ($target) SELECT $select FROM backup.${q(table)} b WHERE $where$upsert")
     }
@@ -269,7 +270,7 @@ internal class SqliteGroupMerge(
         private const val MAX_DEPTH = 4
 
         /** The keyed tables with a unique `position` column. */
-        private val ORDERED_LISTS = listOf("outbound_proxies", "real_time_conversion_rules")
+        private val ORDERED_LISTS = listOf("outbound_proxies", "challenge_solvers", "real_time_conversion_rules")
 
         /** Replaces [groups] of the copy at [target] with their rows in the copy at [backup], as a restore does. */
         fun merge(

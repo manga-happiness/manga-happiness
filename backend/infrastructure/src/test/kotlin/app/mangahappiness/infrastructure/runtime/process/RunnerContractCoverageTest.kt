@@ -17,7 +17,7 @@ class RunnerContractCoverageTest {
 
     @Test
     fun `the contract declares every supported level`() {
-        assertEquals(listOf("1.0", "1.1", "1.2", "1.3"), contract.levels)
+        assertEquals(listOf("1.0", "1.1", "1.2", "1.3", "1.4"), contract.levels)
     }
 
     @Test
@@ -49,8 +49,8 @@ class RunnerContractCoverageTest {
     fun `the client handles every message type the contract lets the runner send, and nothing else`() {
         for (level in contract.levels) {
             val declared = contract.types(level, ProcessRole.RUNNER, ProcessDirection.UP)
-            val unhandled = declared - RunnerConnection.HANDLED_TYPES
-            val undeclared = RunnerConnection.HANDLED_TYPES - declared
+            val unhandled = declared - RunnerConnection.handledTypes(level)
+            val undeclared = RunnerConnection.handledTypes(level) - declared
             assertTrue(unhandled.isEmpty(), "Level $level declares incoming message types the client ignores: $unhandled")
             assertTrue(undeclared.isEmpty(), "The client accepts incoming message types level $level does not declare: $undeclared")
         }

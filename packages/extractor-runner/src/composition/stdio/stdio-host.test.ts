@@ -166,7 +166,12 @@ describe('stdio composition', () => {
   it('handshakes, reports readiness and beats, then ends with stdin', async () => {
     const runner = await host();
 
-    expect(runner.headers[0]).toMatchObject({ t: 'hello', role: 'runner', contract: ['1.0', '1.1', '1.2', '1.3'], manifestVersions: [1] });
+    expect(runner.headers[0]).toMatchObject({
+      t: 'hello',
+      role: 'runner',
+      contract: ['1.0', '1.1', '1.2', '1.3', '1.4'],
+      manifestVersions: [1],
+    });
     runner.welcome();
     await expect.poll(() => runner.find((header) => header.t === 'ready')).toBeDefined();
     await expect.poll(() => runner.headers.filter((header) => header.t === 'heartbeat').length).toBeGreaterThan(2);

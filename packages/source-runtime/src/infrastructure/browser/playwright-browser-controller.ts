@@ -19,6 +19,7 @@ import type { RuntimeBrowser } from '../../application/ports/runtime-browser.js'
 import type { RuntimeSession } from '../../domain/models/session/runtime-session.js';
 import { assertPrivateCdpEndpoint } from './cdp-endpoints.js';
 import type { BrowserOpening } from '../../application/models/browser-opening.js';
+import { sharedWithBrowser } from '../../domain/services/solver-cookies.js';
 import { acceptedLanguages, acceptLanguage } from '../../domain/services/browser-languages.js';
 import type { BrowserController } from '../../application/ports/browser-controller.js';
 import type { BrowserIdentityBinding } from '../../application/ports/browser-identity-binding.js';
@@ -362,7 +363,7 @@ export class PlaywrightBrowserController implements BrowserController, BrowserId
     const identity = session.identity;
     const proxy = proxyOptions(identity);
     const settings = {
-      userAgent: identity.userAgent,
+      userAgent: session.baseUserAgent,
       serviceWorkers: 'block' as const,
       ...(proxy ? { proxy } : {}),
     };
@@ -439,7 +440,7 @@ export class PlaywrightBrowserController implements BrowserController, BrowserId
 
       await context.addCookies(
         serialized.flatMap((cookie) => {
-          if (!cookie.domain || !cookie.key || cookie.value === undefined) {
+          if (!cookie.domain || !cookie.key || cookie.value === undefined || !sharedWithBrowser(session, cookie.key)) {
             return [];
           }
 

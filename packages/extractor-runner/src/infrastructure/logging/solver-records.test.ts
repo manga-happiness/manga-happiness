@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { validate } from '@manga-happiness/runtime-protocol';
+import type { SolverReport } from '@manga-happiness/source-runtime';
+import { processLogLine } from './process-log-lines.js';
+import { solverRecord } from './solver-records.js';
+
+describe('solver records', () => {
+  it.each([
+    ['resolved', 'info'],
+    ['refused', 'warn'],
+    ['failed', 'warn'],
+    ['delivered', 'info'],
+    ['undelivered', 'warn'],
+  ] as const)('names the source, the solver, the time and the outcome (%s)', (outcome, level) => {
+    const report: SolverReport = {
+      sourceId: 'test.source',
+      solver: { id: 'private-id', name: 'My solver' },
+      outcome,
+      durationMs: 1250,
+    };
+    const line = validate<{ l: string; m: string; ctx: object; tags: object }>(
+      'ProcessLogLine',
+      JSON.parse(processLogLine(solverRecord(report))),
+    );
+
+    expect(line).toMatchObject({ l: level, ctx: { source: 'test.source' }, tags: { solver: 'My solver', outcome } });
+    expect(line.m).toMatch(/^Challenge solver My solver .+ in 1250 ms$/);
+    expect(JSON.stringify(line)).not.toContain('private-id');
+  });
+});

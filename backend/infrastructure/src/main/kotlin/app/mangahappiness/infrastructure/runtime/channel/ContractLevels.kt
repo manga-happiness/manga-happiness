@@ -16,6 +16,12 @@ object ContractLevels {
     /** The language a solver's browser opens in (`language` of `open-browser`). */
     const val LEVEL_1_3 = "1.3"
 
+    /**
+     * Several challenge solvers (`exclude` of `need-solver`, `solver` of its answers, `endpoint` of `solve`) and pages
+     * delivered by one of them (`need-page`, `page-ready`, `deliver-page`, `pageDeliverySources`).
+     */
+    const val LEVEL_1_4 = "1.4"
+
     /** Methods a level added after `1.0`, by the level that added them. */
     private val METHOD_LEVELS = mapOf("getChapterThumbnail" to LEVEL_1_2)
 

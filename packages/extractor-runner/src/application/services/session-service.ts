@@ -18,6 +18,8 @@ export class SessionService {
     private readonly onIntervention: (snapshot: InterventionSnapshot) => void,
     private readonly now: () => number,
     private readonly retention: number,
+    /** Whether the agreed level tells where the User-Agent and the pages of a session come from (since 1.4). */
+    private readonly solverDetails: boolean,
   ) {}
 
   track(binding: SourceBinding): void {
@@ -66,6 +68,7 @@ export class SessionService {
     for (const [id, binding] of this.bindings) {
       const current = binding.context.session.publicSnapshot();
       const prior = this.sessions.get(id);
+      const pageDelivery = binding.context.controls.pageDelivery?.();
       const value: SessionSnapshot = {
         id,
         sourceId: current.scope.sourceId,
@@ -74,6 +77,7 @@ export class SessionService {
         revision: prior?.revision ?? 0,
         status: current.status,
         ownUserAgent: current.ownUserAgent,
+        ...(this.solverDetails ? { userAgentOrigin: current.userAgentOrigin, ...(pageDelivery ? { pageDelivery } : {}) } : {}),
       };
       const cookieChanged = this.cookieRevisions.get(id) !== current.revision;
 
@@ -82,6 +86,9 @@ export class SessionService {
         prior.generation !== value.generation ||
         prior.status !== value.status ||
         prior.ownUserAgent !== value.ownUserAgent ||
+        prior.userAgentOrigin !== value.userAgentOrigin ||
+        prior.pageDelivery?.solver.id !== value.pageDelivery?.solver.id ||
+        prior.pageDelivery?.until !== value.pageDelivery?.until ||
         cookieChanged
       ) {
         value.revision = (prior?.revision ?? 0) + 1;

@@ -5,6 +5,7 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.BackupSettingsTa
 import app.mangahappiness.infrastructure.storage.exposed.tables.BusinessWriterTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.CatalogCacheSettingsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ChallengeSolverSettingsTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.ChallengeSolversTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterCheckItemsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterCheckRunsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ChapterCheckSettingsTable
@@ -70,6 +71,7 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.SourceInstallati
 import app.mangahappiness.infrastructure.storage.exposed.tables.SourceJobCleanupTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.SourceOffersTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.SourceOperationsTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.SourcePageDeliveryTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.SourcePreferencesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.SourceProxyModesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.SourceRepositoriesTable
@@ -114,6 +116,7 @@ internal object BusinessTables {
             OutboundProxiesTable,
             OutboundProxyCategoriesTable,
             SourceProxyModesTable,
+            SourcePageDeliveryTable,
             ProxySettingsTable,
             SourceOperationsTable,
             SourceAdmissionBarriersTable,
@@ -122,6 +125,7 @@ internal object BusinessTables {
             ServerLibraryAliasesTable,
             BusinessWriterTable,
             ChallengeSolverSettingsTable,
+            ChallengeSolversTable,
             ServerLibraryCoversTable,
             ServerLibraryChapterThumbnailsTable,
             UsersTable,

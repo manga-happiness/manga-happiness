@@ -11,6 +11,7 @@ import type { StandaloneContext } from './standalone-context.js';
 import { PlaywrightBrowserController } from '../infrastructure/browser/playwright-browser-controller.js';
 import { createStandaloneContext, networkKeyForProxy } from './standalone.js';
 import { FlareSolverrClient } from '../infrastructure/solver/flare-solverr-client.js';
+import { SolverChain } from '../infrastructure/solver/solver-chain.js';
 import { AtomicFileSessionStore } from '../infrastructure/sessions/atomic-file-session-store.js';
 import type { EphemeralStandaloneContext } from './ephemeral-standalone-context.js';
 
@@ -45,6 +46,8 @@ export function parseStandaloneConfig(value: unknown): StandaloneConfig {
     'pollIntervalMs',
     'browser',
     'flareSolverr',
+    'solvers',
+    'pageDelivery',
   ]);
 
   for (const key of Object.keys(value)) {
@@ -100,6 +103,24 @@ export function parseStandaloneConfig(value: unknown): StandaloneConfig {
   }
 
   if (
+    config.solvers !== undefined &&
+    (!Array.isArray(config.solvers) ||
+      config.solvers.some(
+        (solver) => typeof solver?.endpoint !== 'string' || (solver.name !== undefined && typeof solver.name !== 'string'),
+      ))
+  ) {
+    throw new SourceError('INVALID_RESPONSE', 'solvers must be a list of endpoints, in the order to try them');
+  }
+
+  if (config.solvers && config.flareSolverr) {
+    throw new SourceError('INVALID_RESPONSE', 'Use either flareSolverr or solvers, not both');
+  }
+
+  if (config.pageDelivery !== undefined && typeof config.pageDelivery !== 'boolean') {
+    throw new SourceError('INVALID_RESPONSE', 'pageDelivery must be boolean');
+  }
+
+  if (
     config.initialCookies !== undefined &&
     (!Array.isArray(config.initialCookies) ||
       config.initialCookies.some((cookie) => typeof cookie?.url !== 'string' || typeof cookie?.cookie !== 'string'))
@@ -141,11 +162,14 @@ export async function createStandaloneContextFromFile(
     ...(config.browser?.executablePath ? { executablePath: resolve(base, config.browser.executablePath) } : {}),
   });
   const networkKey = config.networkKey ?? networkKeyForProxy(config.identity?.proxy);
-  const solver = config.flareSolverr
-    ? new FlareSolverrClient({
-        ...config.flareSolverr,
-        networkKey: config.flareSolverr.networkKey ?? networkKey,
-      })
+  const solvers = config.solvers ?? (config.flareSolverr ? [{ name: 'FlareSolverr', ...config.flareSolverr }] : []);
+  const solver = solvers.length
+    ? new SolverChain(
+        solvers.map(({ name, ...options }, index) => ({
+          solver: { id: `solver-${index + 1}`, name: name ?? new URL(options.endpoint).host },
+          client: new FlareSolverrClient({ ...options, networkKey: options.networkKey ?? networkKey }),
+        })),
+      )
     : undefined;
   const context = await createStandaloneContext({
     sourceId: config.sourceId,
@@ -159,6 +183,7 @@ export async function createStandaloneContextFromFile(
     browser,
     ...(runtimeOptions.browserAdmission ? { browserAdmission: runtimeOptions.browserAdmission } : {}),
     ...(solver ? { solver } : {}),
+    ...(config.pageDelivery ? { pageDelivery: () => true } : {}),
     ...(runtimeOptions.solverQueue ? { solverQueue: runtimeOptions.solverQueue } : {}),
     ...(runtimeOptions.waitOf ? { waitOf: runtimeOptions.waitOf } : {}),
     ...(config.requestsPerSecond !== undefined ? { requestsPerSecond: config.requestsPerSecond } : {}),

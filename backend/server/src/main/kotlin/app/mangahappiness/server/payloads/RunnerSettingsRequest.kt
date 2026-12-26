@@ -12,8 +12,7 @@ data class RunnerSettingsRequest(
     val recycleMegabytes: Int? = null,
     val workers: Int? = null,
     val solverIdleMinutes: Int? = null,
-    val flareSolverrUrl: String? = null,
-    val flareSolverrTimeoutSeconds: Int? = null,
+    val solvers: List<ChallengeSolverBody>? = null,
     val imageOverflowEnabled: Boolean? = null,
     val imageOverflowQuotaMegabytes: Int? = null,
     val stalledClientSeconds: Int? = null,
@@ -26,9 +25,8 @@ data class RunnerSettingsRequest(
             recycleMegabytes = recycleMegabytes,
             workers = workers ?: throw RunnerRuleViolation(RunnerRuleViolation.INVALID_WORKERS),
             solverIdleMinutes = solverIdleMinutes ?: throw RunnerRuleViolation(RunnerRuleViolation.INVALID_SOLVER_IDLE),
-            flareSolverrUrl = flareSolverrUrl?.trim()?.ifEmpty { null },
-            flareSolverrTimeoutSeconds =
-                flareSolverrTimeoutSeconds ?: throw RunnerRuleViolation(RunnerRuleViolation.INVALID_FLARESOLVERR_TIMEOUT),
+            // An omitted list is a malformed request: it must never erase the saved solvers.
+            solvers = (solvers ?: throw InvalidRequest()).mapIndexed { position, solver -> solver.solver(position) },
             imageOverflowEnabled = imageOverflowEnabled ?: throw InvalidRequest(),
             imageOverflowQuotaMegabytes =
                 imageOverflowQuotaMegabytes ?: throw RunnerRuleViolation(RunnerRuleViolation.INVALID_OVERFLOW_QUOTA),

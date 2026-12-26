@@ -380,8 +380,10 @@ class LibraryUpdateErrorTest {
         run("run")
         fail(a, "TIMEOUT")
         wait(a, "solved")
-        wait(b, "solved")
+        wait(b, "delivered")
         repositories.saveIntervention(intervention("solved", "RESOLVED", "RESOLVED"))
+        // The site still refuses the server, but a solver delivers its pages: the work can be checked again.
+        repositories.saveIntervention(intervention("delivered", "RESOLVED", "PAGES_DELIVERED"))
         service.reconcile()
         assertEquals(setOf(a), pending().keys)
         assertEquals("TIMEOUT", pending().getValue(a).first)

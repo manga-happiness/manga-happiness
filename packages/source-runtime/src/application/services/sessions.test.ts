@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DefaultHttpTransport } from '@manga-happiness/extractor-sdk';
-import { AtomicFileSessionStore, InMemorySessionStore, SessionManager } from '../../index.js';
+import { AtomicFileSessionStore, InMemorySessionStore, SessionManager, sharedWithBrowser } from '../../index.js';
+import { isClearanceCookie } from '../../domain/services/solver-cookies.js';
 
 const scope = { sourceId: 'test.source', accountId: 'default', networkKey: 'direct' };
 
@@ -148,9 +149,10 @@ describe('single TypeScript session authority', () => {
     expect(restored.cookieHeader('https://unrelated.test/area')).toBe('');
     expect(restored.status).toBe('UNVALIDATED');
     // Only whether the User-Agent is the session's own goes public, never the User-Agent itself.
-    const { ownUserAgent, ...visible } = restored.publicSnapshot();
+    const { ownUserAgent, userAgentOrigin, ...visible } = restored.publicSnapshot();
 
     expect(ownUserAgent).toBe(true);
+    expect(userAgentOrigin).toBe('OWN');
     expect(JSON.stringify(visible)).not.toMatch(/private|token|userAgent|cookies/i);
   });
 
@@ -172,6 +174,70 @@ describe('single TypeScript session authority', () => {
     expect(updated.identity.userAgent).toBe('Mozilla/5.0 Chrome/151.0.0.0');
     expect(updated.generation).toBe(kept.generation + 1);
     expect(updated.cookieHeader('https://source.test/')).toBe('');
+  });
+
+  it("keeps a solver's User-Agent with its cookies across restarts, until the network route changes", async () => {
+    const store = new InMemorySessionStore();
+    const open = (managedUserAgent: string, networkKey = 'direct') =>
+      new SessionManager(store).open({ sourceId: 'solved', accountId: 'default', networkKey }, { managedNetwork: {}, managedUserAgent });
+    const session = await open('Chrome/159');
+
+    await session.mergeCookies('https://source.test/', ['theme=dark; Path=/'], session.generation);
+    await session.adoptSolution('Firefox/159', [
+      { url: 'https://source.test/', cookie: 'cf_clearance=solved; Path=/; Secure' },
+      { url: 'https://source.test/', cookie: 'theme=dark; Path=/' },
+    ]);
+    expect(session.userAgentOrigin).toBe('SOLVER');
+    // A browser of the session never claims to be the solver's.
+    expect(session.baseUserAgent).toBe('Chrome/159');
+    expect(sharedWithBrowser(session, 'cf_clearance')).toBe(false);
+    expect(sharedWithBrowser(session, 'theme')).toBe(true);
+
+    // The image may bring another Chromium: the solution stays, and so does the User-Agent to return to.
+    const restarted = await open('Chrome/160');
+
+    expect(restarted.identity.userAgent).toBe('Firefox/159');
+    expect(restarted.cookieHeader('https://source.test/')).toContain('cf_clearance=solved');
+    expect(restarted.baseUserAgent).toBe('Chrome/160');
+    expect(restarted.userAgentOrigin).toBe('SOLVER');
+
+    const moved = await open('Chrome/160', 'proxy:other');
+
+    expect(moved.identity.userAgent).toBe('Chrome/160');
+    expect(moved.userAgentOrigin).toBe('SHARED');
+    expect(moved.cookieHeader('https://source.test/')).toBe('');
+  });
+
+  it("leaves a solver's solution without the cookies that only worked with it", async () => {
+    const session = await new SessionManager(new InMemorySessionStore()).open(
+      { sourceId: 'solved', accountId: 'default', networkKey: 'direct' },
+      { managedNetwork: {}, managedUserAgent: 'Chrome/159' },
+    );
+
+    expect(await session.leaveSolution(isClearanceCookie)).toBe(false);
+    await session.adoptSolution('Firefox/159', [
+      { url: 'https://source.test/', cookie: 'cf_clearance=solved; Path=/' },
+      { url: 'https://source.test/', cookie: '__cf_bm=bound; Path=/' },
+      { url: 'https://source.test/', cookie: 'theme=dark; Path=/' },
+    ]);
+    const generation = session.generation;
+
+    expect(await session.leaveSolution(isClearanceCookie)).toBe(true);
+    expect(session.identity.userAgent).toBe('Chrome/159');
+    expect(session.userAgentOrigin).toBe('SHARED');
+    expect(session.generation).toBe(generation + 1);
+    expect(session.cookieHeader('https://source.test/')).toBe('theme=dark');
+
+    // A solver that shares the browser's User-Agent leaves nothing to return from.
+    await session.adoptSolution('Chrome/159', [{ url: 'https://source.test/', cookie: 'cf_clearance=again; Path=/' }]);
+    expect(session.userAgentOrigin).toBe('SHARED');
+    expect(session.cookieHeader('https://source.test/')).toContain('theme=dark');
+
+    // Neither does an identity an administrator sets.
+    await session.adoptSolution('Firefox/159', []);
+    await session.installConfiguration({ userAgent: 'Own/1', policy: 'fixed' }, [], { preserveCookies: false, advanceGeneration: true });
+    expect(session.userAgentOrigin).toBe('OWN');
+    expect(session.baseUserAgent).toBe('Own/1');
   });
 
   it('keeps the IP family its challenge cookies need across a restart, until the network route changes', async () => {

@@ -605,6 +605,8 @@ internal class QueuePersistenceAdapter(
 
     override fun sessions(): List<SourceSession> = publicState.sessions()
 
+    override fun endSessions(running: Set<String>) = publicState.endSessions(running)
+
     override fun saveIntervention(intervention: Intervention) = publicState.saveIntervention(intervention)
 
     override fun interventions(includeDismissed: Boolean): List<Intervention> = publicState.interventions(includeDismissed)

@@ -5,6 +5,7 @@ import app.mangahappiness.application.RunnerReleases
 import app.mangahappiness.application.models.RunnerProcessStatus
 import app.mangahappiness.application.services.RunnerAdministrationService
 import app.mangahappiness.application.stores.RunnerSettingsStore
+import app.mangahappiness.domain.models.runner.ChallengeSolver
 import app.mangahappiness.domain.models.runner.RunnerSettings
 import app.mangahappiness.domain.models.runner.RunnerUpdatePolicy
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -12,7 +13,9 @@ import org.junit.jupiter.api.Test
 import java.util.concurrent.atomic.AtomicLong
 
 class RunnerTunablesTest {
-    private var saved = RunnerSettings(flareSolverrUrl = "http://old:8191")
+    private val old = listOf(ChallengeSolver("a", "Old", "http://old:8191"))
+    private val new = listOf(ChallengeSolver("b", "New", "http://new:8191"))
+    private var saved = RunnerSettings(solvers = old)
     private var reads = 0
     private val store =
         object : RunnerSettingsStore {
@@ -31,35 +34,32 @@ class RunnerTunablesTest {
     @Test
     fun `cached settings serve readers until their time to live ends`() {
         tunables.settings()
-        saved = saved.copy(flareSolverrUrl = "http://new:8191")
-        assertEquals("http://old:8191", tunables.solver().flareSolverrUrl)
+        saved = saved.copy(solvers = new)
+        assertEquals(old, tunables.solver().solvers)
         clock.addAndGet(2_000)
-        assertEquals("http://new:8191", tunables.solver().flareSolverrUrl)
+        assertEquals(new, tunables.solver().solvers)
         assertEquals(2, reads)
     }
 
     @Test
-    fun `a committed save is seen by the FlareSolverr change it triggers`() {
-        val asked = mutableListOf<String?>()
+    fun `a committed save is seen by the next attempt`() {
         val service =
             RunnerAdministrationService(
                 store,
                 Unused,
                 Idle,
                 availableProcessors = { 4 },
-                flareSolverrChanged = { asked += tunables.solver().flareSolverrUrl },
                 saved = tunables::invalidate,
             )
         // The solver has just read the settings, so they are cached.
-        assertEquals("http://old:8191", tunables.solver().flareSolverrUrl)
+        assertEquals(old, tunables.solver().solvers)
 
         // Like the business transaction, one after-commit action per key: a second one replaces the first.
         val actions = linkedMapOf<Any, () -> Unit>()
-        service.save(saved.copy(flareSolverrUrl = "http://new:8191", updatePolicy = RunnerUpdatePolicy.OFF)) { actions[service] = it }
+        service.save(saved.copy(solvers = new, updatePolicy = RunnerUpdatePolicy.OFF)) { actions[service] = it }
         actions.values.forEach { it() }
 
-        assertEquals(listOf<String?>("http://new:8191"), asked)
-        assertEquals("http://new:8191", tunables.solver().flareSolverrUrl)
+        assertEquals(new, tunables.solver().solvers)
     }
 
     @Test
@@ -73,7 +73,7 @@ class RunnerTunablesTest {
                     if (invalidateDuringRead) {
                         // A save commits and invalidates while this read still holds the previous values.
                         invalidateDuringRead = false
-                        saved = saved.copy(flareSolverrUrl = "http://new:8191")
+                        saved = saved.copy(solvers = new)
                         racing.invalidate()
                     }
                     return value
@@ -82,8 +82,8 @@ class RunnerTunablesTest {
                 override fun saveRunnerSettings(settings: RunnerSettings) = Unit
             }
         racing = RunnerTunables(store, clock = clock::get)
-        assertEquals("http://old:8191", racing.solver().flareSolverrUrl)
-        assertEquals("http://new:8191", racing.solver().flareSolverrUrl)
+        assertEquals(old, racing.solver().solvers)
+        assertEquals(new, racing.solver().solvers)
     }
 
     private object Idle : RunnerAdministration {

@@ -135,6 +135,12 @@ interface QueueStore {
 
     fun sessions(): List<SourceSession>
 
+    /**
+     * The runner no longer holds the sessions outside [running]: nothing delivers their pages, and the next process
+     * numbers their snapshots from 1 again.
+     */
+    fun endSessions(running: Set<String>)
+
     fun saveIntervention(intervention: Intervention)
 
     fun interventions(includeDismissed: Boolean = true): List<Intervention>

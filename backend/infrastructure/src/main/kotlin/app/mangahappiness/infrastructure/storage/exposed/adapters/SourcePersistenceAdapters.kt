@@ -29,6 +29,7 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.SourceInstallati
 import app.mangahappiness.infrastructure.storage.exposed.tables.SourceJobCleanupTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.SourceOffersTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.SourceOperationsTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.SourcePageDeliveryTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.SourcePreferencesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.SourceProxyModesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.SourceRepositoriesTable
@@ -579,6 +580,7 @@ internal class SourceInstallationPersistenceAdapter(
             }
         if (removed == 1) {
             SourceProxyModesTable.deleteWhere { SourceProxyModesTable.sourceId eq sourceId }
+            SourcePageDeliveryTable.deleteWhere { SourcePageDeliveryTable.sourceId eq sourceId }
         }
         return removed
     }

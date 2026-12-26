@@ -8,6 +8,8 @@ export interface OperationRecord {
   binding: SourceBinding;
   controller: AbortController;
   snapshot: OperationSnapshot;
+  /** The session identity it started with; solutions of its own challenges do not change it. */
+  identity: number;
   timer: ReturnType<typeof setTimeout>;
   retainedUntil: number;
   releaseRevision: () => void;

@@ -366,7 +366,7 @@ private data class InitialCookieBody(
 
 @Serializable
 private data class SourceIdentityBody(
-    /** A User-Agent of the source's own; blank or absent shares FlareSolverr's again. */
+    /** A User-Agent of the source's own; blank or absent shares the challenge browser's again. */
     val userAgent: String? = null,
     val cookies: List<InitialCookieBody> = emptyList(),
 ) {

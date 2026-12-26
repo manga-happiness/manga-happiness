@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
-import { CONTRACT_LEVELS, EVALUATE_FAILURES, validateMessage } from '@manga-happiness/runtime-protocol';
+import { CONTRACT_LEVELS, EVALUATE_FAILURES, validateMessage, welcomeLevel } from '@manga-happiness/runtime-protocol';
 import { SourceError } from '@manga-happiness/extractor-sdk';
 import type {
   BrowserCall,
@@ -41,9 +41,9 @@ interface OpenBrowser {
 const DECISION_TIMEOUT_MS = 5000;
 
 /**
- * The solver process: FlareSolverr, Chromium, the virtual display and human recovery. It never
- * loads source code; the backend relays the runner's page calls to it, and cookies come in and go
- * out only as one-use delivery files of the runtime volume.
+ * The solver process: the client of the challenge solvers, Chromium, the virtual display and human recovery. It
+ * never loads source code; the backend relays the runner's page calls to it, and cookies and delivered pages come in
+ * and go out only as one-use delivery files of the runtime volume.
  */
 export class SolverHost {
   private readonly decoder = new FrameDecoder();
@@ -93,7 +93,7 @@ export class SolverHost {
       let message: SolverDownMessage;
 
       try {
-        message = validateMessage<SolverDownMessage>(this.level ?? CONTRACT_LEVELS[0], 'solver', 'down', frame);
+        message = validateMessage<SolverDownMessage>(this.level ?? welcomeLevel(frame), 'solver', 'down', frame);
       } catch {
         this.options.log('Backend message outside the agreed contract was refused');
 
@@ -108,7 +108,11 @@ export class SolverHost {
 
       if (message.t === 'welcome') {
         this.level = message.level;
-        this.settings = message.settings;
+
+        if (message.settings) {
+          this.settings = message.settings;
+        }
+
         this.heartbeat = setInterval(
           () => this.send({ t: 'heartbeat', at: Date.now(), rss: process.memoryUsage.rss(), operations: this.browsers.size }),
           1000,
@@ -144,13 +148,14 @@ export class SolverHost {
         return this.close(message.browser, message.collectCookies);
       case 'user-agent':
         return this.userAgent();
+      case 'deliver-page':
+        return this.deliverPage(message);
     }
   }
 
   /**
-   * The User-Agent the runner, FlareSolverr and the challenge browser share: FlareSolverr's own (it ignores any
-   * other, and its cookies only work with it), or this process's Chromium when FlareSolverr is not configured or
-   * does not answer.
+   * Asked only by a backend from before level 1.4, whose sources all share one User-Agent: FlareSolverr's own, or this
+   * process's Chromium when FlareSolverr is not configured or does not answer.
    */
   private async userAgent(): Promise<{ userAgent: string; origin: 'flaresolverr' | 'browser' }> {
     if (this.settings?.flareSolverrUrl) {
@@ -189,17 +194,31 @@ export class SolverHost {
     return session;
   }
 
-  private async solve(message: Extract<SolverRequestMessage, { of: 'solve' }>) {
-    if (!this.settings?.flareSolverrUrl) {
-      throw new RunnerError('CHALLENGE_SOLVER_UNAVAILABLE', 503, 'No FlareSolverr address is configured');
+  /** The solver a request names (since level 1.4), or the one of the handshake. */
+  private client(session: RuntimeSession, message: { endpoint?: string; timeoutMs: number }): FlareSolverrClient {
+    const endpoint = message.endpoint ?? this.settings?.flareSolverrUrl;
+
+    if (!endpoint) {
+      throw new RunnerError('CHALLENGE_SOLVER_UNAVAILABLE', 503, 'No challenge solver is configured');
     }
 
-    const session = await this.session(message.sourceId, message.identity, message.seed);
-    const solver = new FlareSolverrClient({
-      endpoint: this.settings.flareSolverrUrl,
+    return new FlareSolverrClient({
+      endpoint,
       networkKey: session.scope.networkKey,
-      timeoutMs: Math.min(this.settings.flareSolverrTimeoutMs, message.timeoutMs),
+      timeoutMs: Math.min(this.settings?.flareSolverrTimeoutMs ?? message.timeoutMs, message.timeoutMs),
     });
+  }
+
+  private async deliverPage(message: Extract<SolverRequestMessage, { of: 'deliver-page' }>) {
+    const session = await this.session(message.sourceId, message.identity, message.seed);
+    const page = await this.client(session, message).page(session, message);
+
+    return { page: await this.deliveries.writePage(page), delivery: await this.deliveries.write(page.cookies) };
+  }
+
+  private async solve(message: Extract<SolverRequestMessage, { of: 'solve' }>) {
+    const session = await this.session(message.sourceId, message.identity, message.seed);
+    const solver = this.client(session, message);
     const result = await solver.solve(session, { interventionId: 'solver', url: message.url, timeoutMs: message.timeoutMs });
 
     return {

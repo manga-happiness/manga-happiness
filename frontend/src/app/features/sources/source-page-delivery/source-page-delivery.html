@@ -1,0 +1,22 @@
+@if (error()) {
+  <p class="notice error" role="alert">{{ error() | translate }}</p>
+}
+@if (saved(); as saved) {
+  <label class="toggle-row"
+    ><span
+      ><strong>{{ 'sources.pageDelivery.label' | translate }}</strong
+      ><small>{{ 'sources.pageDelivery.help' | translate }}</small></span
+    ><input #toggle type="checkbox" class="switch" [checked]="saved.allowed" [disabled]="!admin() || busy()" (change)="allow(toggle)"
+  /></label>
+  @if (saved.allowed && session()?.ownUserAgent) {
+    <p class="notice" role="status" data-page-delivery="own-user-agent">{{ 'sources.pageDelivery.ownUserAgent' | translate }}</p>
+  }
+  @if (saved.allowed && saved.supported === false) {
+    <p class="notice warning" role="status" data-page-delivery="older-runner">{{ 'sources.pageDelivery.olderRunner' | translate }}</p>
+  }
+}
+@if (delivering(); as delivery) {
+  <p class="notice" role="status" data-page-delivery="delivering">
+    {{ 'sources.pageDelivery.delivering' | translate: { solver: delivery.solver, until: (delivery.until | uiDate: 'time') } }}
+  </p>
+}

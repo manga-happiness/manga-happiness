@@ -10,10 +10,12 @@ import app.mangahappiness.application.models.RunnerProcessStatus
 import app.mangahappiness.application.models.RuntimeCompatibility
 import app.mangahappiness.application.models.RuntimeCompatibilityState
 import app.mangahappiness.domain.models.proxies.NetworkRoute
+import app.mangahappiness.infrastructure.runtime.channel.ContractLevels
 import app.mangahappiness.infrastructure.runtime.channel.ProcessChannelEndReason
 import app.mangahappiness.infrastructure.runtime.channel.ProcessContract
 import app.mangahappiness.infrastructure.runtime.channel.ProcessFrames
 import app.mangahappiness.infrastructure.runtime.client.RunnerOperations
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -63,10 +65,12 @@ class RunnerSupervisor(
     private val host: Map<String, String> = System.getenv(),
     private val sourceRoutes: () -> Map<String, OutboundNetworkRoute> = { emptyMap() },
     /**
-     * The User-Agent sessions share with FlareSolverr and the challenge browser; while null the runner refuses source
-     * operations. [userAgentChanged] sends a new one to the running generation.
+     * The User-Agent sessions share with the challenge browser, the Chromium of the image; while null the runner refuses
+     * source operations.
      */
-    private val userAgent: () -> String? = { null },
+    private val userAgent: String? = null,
+    /** Sources whose pages a solver may deliver; [pageDeliveryChanged] sends a new set to the running generation. */
+    private val pageDeliverySources: () -> Set<String> = { emptySet() },
 ) : RunnerLeases,
     RunnerAdministration,
     AutoCloseable {
@@ -89,7 +93,7 @@ class RunnerSupervisor(
     private var activeSdkVersion: String? = null
     private var idleSince = 0L
     private var workersSent = 0
-    private var userAgentSent: String? = null
+    private var pageDeliverySent: Set<String> = emptySet()
     private var closed = false
     private var watchdog = 0L
     private val starts = HashMap<Long, RunnerStart>()
@@ -343,8 +347,15 @@ class RunnerSupervisor(
             activeOperations = running?.let { operations.active(it.generation) } ?: 0,
             lastEnd = lastEnd,
             failure = failure,
+            severalSolvers = running?.let(::severalSolvers),
         )
     }
+
+    /** Whether the running generation tries several solvers and delivers their pages; null while there is none. */
+    fun severalSolvers(): Boolean? = current()?.let(::severalSolvers)
+
+    private fun severalSolvers(connection: RunnerConnection): Boolean =
+        ContractLevels.atLeast(connection.agreedLevel, ContractLevels.LEVEL_1_4)
 
     override fun close() {
         lock.withLock {
@@ -359,7 +370,7 @@ class RunnerSupervisor(
 
     private fun launchGeneration() {
         val config = settings()
-        val agent = userAgent()
+        val delivering = pageDeliverySources()
         val generation = lock.withLock { ++generations }
         val start =
             try {
@@ -390,7 +401,7 @@ class RunnerSupervisor(
                     contract,
                     operations,
                     solver,
-                    welcome = { level -> welcome(level, generation, config, agent) },
+                    welcome = { level -> welcome(level, generation, config, delivering) },
                     clock = clock,
                     ended = ::ended,
                 )
@@ -431,7 +442,7 @@ class RunnerSupervisor(
             activeSdkVersion = connection.sdkVersion
             idleSince = clock()
             workersSent = config.effectiveWorkers(availableProcessors())
-            userAgentSent = agent
+            pageDeliverySent = delivering
             changed.signalAll()
         }
         runCatching { launch.started(start) }
@@ -487,22 +498,32 @@ class RunnerSupervisor(
         level: String,
         generation: Long,
         config: RunnerProcessSettings,
-        agent: String?,
+        delivering: Set<String>,
     ) = buildJsonObject {
         put("t", "welcome")
         put("level", level)
         put("generation", generation)
         put("packagesRoot", packagesRoot.toAbsolutePath().normalize().toString())
-        putJsonObject("settings") {
-            put("workers", config.effectiveWorkers(availableProcessors()))
-            put("heartbeatMs", config.heartbeat.toMillis())
-            put("maxChunkBytes", ProcessFrames.CHUNK_MAX_BYTES)
-            agent?.let { put("userAgent", it) }
+        put("settings", runnerSettings(level, config, config.effectiveWorkers(availableProcessors()), delivering))
+    }
+
+    private fun runnerSettings(
+        level: String,
+        config: RunnerProcessSettings,
+        workers: Int,
+        delivering: Set<String>,
+    ) = buildJsonObject {
+        put("workers", workers)
+        put("heartbeatMs", config.heartbeat.toMillis())
+        put("maxChunkBytes", ProcessFrames.CHUNK_MAX_BYTES)
+        userAgent?.let { put("userAgent", it) }
+        if (ContractLevels.atLeast(level, ContractLevels.LEVEL_1_4)) {
+            putJsonArray("pageDeliverySources") { delivering.sorted().forEach { add(JsonPrimitive(it)) } }
         }
     }
 
-    /** Sends a new shared User-Agent to the running generation; the next one gets it in its welcome. */
-    fun userAgentChanged() {
+    /** Sends the sources that accept pages of a solver to the running generation; the next one gets them in its welcome. */
+    fun pageDeliveryChanged() {
         val connection = current() ?: return
         syncSettings(connection, settings())
     }
@@ -561,31 +582,24 @@ class RunnerSupervisor(
         config: RunnerProcessSettings,
     ) {
         val wanted = config.effectiveWorkers(availableProcessors())
-        val agent = userAgent()
-        val unchanged = lock.withLock { wanted == workersSent && (agent == null || agent == userAgentSent) }
+        val delivering = pageDeliverySources()
+        val unchanged = lock.withLock { wanted == workersSent && delivering == pageDeliverySent }
         if (unchanged) return
         lock.withLock {
             workersSent = wanted
-            if (agent != null) userAgentSent = agent
+            pageDeliverySent = delivering
         }
         background.execute {
             runCatching {
                 connection.request(
                     "configure",
-                    buildJsonObject {
-                        putJsonObject("settings") {
-                            put("workers", wanted)
-                            put("heartbeatMs", config.heartbeat.toMillis())
-                            put("maxChunkBytes", ProcessFrames.CHUNK_MAX_BYTES)
-                            agent?.let { put("userAgent", it) }
-                        }
-                    },
+                    buildJsonObject { put("settings", runnerSettings(connection.agreedLevel, config, wanted, delivering)) },
                     Duration.ofSeconds(30),
                 )
             }.onFailure {
                 lock.withLock {
+                    // Sent again at the next check.
                     if (workersSent == wanted) workersSent = 0
-                    if (agent != null && userAgentSent == agent) userAgentSent = null
                 }
             }
         }

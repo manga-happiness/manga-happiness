@@ -560,6 +560,7 @@ class SourceService(
 
     fun refreshState(): RuntimeState =
         runtime.state().also { state ->
+            queue.endSessions(state.sessions.map { it.id }.toSet())
             state.sessions.forEach(queue::saveSession)
             state.interventions.forEach(queue::saveIntervention)
             val current = state.interventions.map { it.id }.toSet()

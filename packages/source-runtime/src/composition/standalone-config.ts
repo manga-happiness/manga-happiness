@@ -22,5 +22,10 @@ export interface StandaloneConfig {
     cdpEndpoint?: string;
     headless?: boolean;
   };
+  /** One FlareSolverr, or any solver of its protocol: the short form of `solvers` with a single entry. */
   flareSolverr?: { endpoint: string; networkKey?: string; timeoutMs?: number };
+  /** The solvers of the FlareSolverr protocol to try, in order. */
+  solvers?: { endpoint: string; name?: string; networkKey?: string; timeoutMs?: number }[];
+  /** Lets the first solver that opens a site deliver its pages while the site refuses this machine. Off by default. */
+  pageDelivery?: boolean;
 }
