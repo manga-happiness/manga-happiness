@@ -88,19 +88,61 @@ location = /manga {
 
 `$connection_upgrade` comes from `map $http_upgrade $connection_upgrade { default upgrade; '' close; }` in the `http` block. If every page answers 404, the proxy is removing the prefix. When you add or change the prefix, update the redirect URIs of your MyAnimeList and AniList clients; **Server settings > Integrations** shows the addresses to register. Health checks use `<prefix>/api/health`.
 
-## FlareSolverr and verifications
+## Challenge solvers and verifications
 
 The runner and its browser run inside the application container and are started when needed; **Server settings > Runner** adjusts idle times, workers, memory recycling and runner updates. Source requests leave with the TLS and HTTP/2 handshake of the browser their User-Agent names, so sites that only refuse clients that are not browsers answer without a verification.
 
-When a site still asks for a verification, curators and administrators solve it in a remote browser from **Verifications**. Every verification that ends says why: resolved, expired, no longer needed, cancelled, browser lost, the browser could not open the site, the runner stopped, or the site blocks the server. That last one means the browser sees the site without a challenge while the server's requests are still refused, so solving it would not help; the source then opens no verification for 20 minutes, and its operations fail at once with that explanation unless the site answers again.
+When a site still asks for a verification, curators and administrators solve it in a remote browser from **Verifications**. Every verification that ends says why: resolved, expired, no longer needed, cancelled, browser lost, the browser could not open the site, the runner stopped, the site blocks the server, or pages are coming from the solver (see below). When the site blocks the server, the browser sees the site without a challenge while the server's requests are still refused, so solving a verification would not help; the source then opens no verification for 20 minutes, and its operations fail at once with that explanation unless the site answers again.
 
-FlareSolverr is optional. It tries to solve a verification automatically before a person is asked, which helps with sites that challenge every visitor and with verifications that come back often. Without it, every verification goes straight to a person. To use it with the example Compose file, set `COMPOSE_PROFILES=flaresolverr` in `.env`, run `docker compose up -d`, and set `http://flaresolverr:8191` as the FlareSolverr address in **Server settings > Runner**. Leave the address empty to stop using it.
+Solvers are optional. They try to solve a verification automatically before a person is asked, which helps with sites that challenge every visitor and with verifications that come back often. Without one, every verification goes straight to a person. The example Compose file includes FlareSolverr: set `COMPOSE_PROFILES=flaresolverr` in `.env`, run `docker compose up -d`, and add a solver with the address `http://flaresolverr:8191` in **Server settings > Runner**.
 
-A verification cookie only works with the User-Agent that obtained it, and FlareSolverr always uses its own. So source requests, FlareSolverr and the verification browser all use FlareSolverr's User-Agent, which the server asks FlareSolverr for when it starts and when you change the address; without FlareSolverr they use the User-Agent of the image's Chromium, the verification browser. **Server settings > Runner** shows the one in use and where it comes from. An administrator can give one source a User-Agent of its own in **Sources**: that source then uses it for its requests and its verification browser and skips FlareSolverr, so every verification it needs is solved by hand.
+### More than one solver
+
+**Server settings > Runner** keeps a list of up to 8 solvers, tried in the order shown. The next one is tried when a solver fails, takes longer than its time limit or is offline, and also when it reports success but the site still refuses the server's requests. A person is asked only after the last one. While someone waits on screen, for example for a search, the time left is shared among the solvers still to try; downloads and chapter checks give each solver its full time limit. **Logs** shows which solver each attempt used and how it ended.
+
+Any service that speaks FlareSolverr's `/v1` API works. Solvers built on different browsers complement each other: where a Chromium fails, a Firefox may pass. For example, to add [trawl](https://github.com/germondai/trawl) after FlareSolverr, add this service to your Compose file, start it and add a solver with the address `http://trawl:8191`:
+
+```yaml
+trawl:
+  image: ghcr.io/germondai/trawl:2.0.1
+  restart: unless-stopped
+  environment:
+    # Its default cache needs a Redis server.
+    SESSION_CACHE_DRIVER: memory
+    # Always use the browser: a plain request brings no verification cookie.
+    SCRAPE_MIN_TIER: '3'
+    # One browser, so its User-Agent stays the same.
+    BROWSER_POOL_SIZE: '1'
+    # Only if it stops at start with "Browser GeoIP lookup failed": your public IP address.
+    # BROWSER_GEOIP_IP: 203.0.113.10
+  networks: [private]
+  shm_size: 1gb
+```
+
+Trawl's image takes about 3.5 GB. When it starts, it asks a public service for your server's IP address, to give its browser the matching time zone. Networks that block those services, as some DNS filters do, need `BROWSER_GEOIP_IP`.
+
+Trawl is a separate project under the AGPL-3.0 license; Manga Happiness only talks to it over the network. Keep every solver on a private network, because none of them asks for a password.
+
+### Which User-Agent a source uses
+
+A verification cookie only works with the User-Agent that obtained it, and every solver uses its own. So a source that a solver solved uses that solver's User-Agent from then on, and every other source uses the one of the image's Chromium, the verification browser. The verification browser never uses a solver's: when a person takes over, the source returns to the Chromium's User-Agent. **Sources** shows which one a source uses. An administrator can also give one source a User-Agent of its own there: that source then uses it for its requests and its verification browser and skips the solvers, so every verification it needs is solved by hand.
+
+### Pages through a solver
+
+Some sites open in a solver's browser but refuse the server's requests whatever cookie they carry. For those, an administrator can turn on **Receive pages through the solver when the site refuses the server** in the settings of the source. It is off by default and is the last resort before a person: after every solver was tried, the first one that opened the site requests the source's pages for the server, for up to 20 minutes, and then the solvers are tried again. The server still makes each request itself first, so a site that stops refusing it is used directly at once.
+
+Before turning it on, consider that:
+
+- Each page opens a browser, so searches, chapter lists and checks of that source take several seconds each.
+- Images never come through a solver. When the images are on the site that refuses the server, chapters still cannot be read or downloaded.
+- The source receives the page as the browser shows it, which some sources may not understand.
+- FlareSolverr does not tell a page from an error page, so a search may show no results where the site reported an error. Trawl reports the real status, but refuses pages with almost no text.
+
+### Languages and addresses
 
 Sites can compare languages too. Source requests, the verification browser and automatic browser tasks ask for the language of the source, then English. FlareSolverr has one language for every site and takes no other per request: its `LANG` variable, which the example Compose file fills from `FLARESOLVERR_LANG` in `.env` (`en-US,en` by default). Set it to the language most of your sources use, for example `FLARESOLVERR_LANG=pt-BR,pt,en-US,en`. If you run FlareSolverr from a Compose file of your own, set `LANG` there: without it, its image asks sites for a language named `C.UTF-8`, which no browser does.
 
-The cookie also only works from the public address that obtained it, so FlareSolverr must reach the internet through the same connection as the server. When one of them uses IPv4 and the other IPv6, the server finds out which one the site accepts and keeps it for that source. A FlareSolverr on another network, or behind a VPN the server does not use, cannot help.
+A verification cookie also only works from the public address that obtained it, so every solver must reach the internet through the same connection as the server. When one of them uses IPv4 and the other IPv6, the server finds out which one the site accepts and keeps it for that source. A solver on another network, or behind a VPN the server does not use, cannot help.
 
 ## Outbound proxies
 

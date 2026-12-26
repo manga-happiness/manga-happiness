@@ -25,7 +25,7 @@ interventions and source management stay curator or above. Each user keeps the
 interface language and default reader preferences on the "Preferências" screen and
 per-work customizations from the reader; "Configurações do servidor" stays admin; it holds every runtime setting,
 including the "Runner" page (idle period, memory recycling, workers, solver slots
-and idle period, FlareSolverr address and timeout, image overflow, quota, stalled
+and idle period, the ordered list of challenge solvers, image overflow, quota, stalled
 client time and runner update policy). Environment variables are limited to
 `MANGA_SECRETS_KEY`, the JVM options, the development-only
 `MANGA_RUNNER_COMMAND` and `MANGA_VIPS_COMMAND`, which never appear in the API or
@@ -100,7 +100,7 @@ add APK execution, Suwayomi, or automatic source updates.
 
 - TypeScript owns manga and image HTTP, image acquisition, User-Agent, CookieJar,
   session generations/revisions, rate limits, challenge classification,
-  FlareSolverr, Chromium/Playwright, and human recovery. Standalone tools and the
+  the challenge solver client, Chromium/Playwright, and human recovery. Standalone tools and the
   runner compose the same implementation. Standalone tools keep local package
   preparation and remote distribution in `packages/source-distribution`, which the
   runner never declares. The runner imports installed revisions read-only from
@@ -163,13 +163,13 @@ add APK execution, Suwayomi, or automatic source updates.
   first, but `background` keeps one request in flight (alternating on a single
   slot) and gets a start turn after at most three `interactive` ones; the class of
   each request comes from its operation, never from the source.
-- Playwright, Chromium, Xvfb, x11vnc, the FlareSolverr client and human recovery
+- Playwright, Chromium, Xvfb, x11vnc, the challenge solver client and human recovery
   run only in the separate `solver` process, started on demand per granted slot
   and stopped after its idle period; `extractor-runner` never imports Playwright.
   A source's `BrowserRequest.collect` and `validate` stay in the runner, driving a
-  `BrowserPage` proxy that Kotlin relays to the solver. Cookies obtained by the
-  solver reach the runner only through a one-use delivery file in the runtime
-  volume; the runner is the only CookieJar writer and cookie values never pass
+  `BrowserPage` proxy that Kotlin relays to the solver. Cookies and pages obtained by the
+  solver reach the runner only through one-use delivery files in the runtime
+  volume; the runner is the only CookieJar writer and neither cookie values nor pages pass
   through the JVM. x11vnc listens on a unix socket restricted to the application
   group, started only during an intervention, and Kotlin bridges the noVNC
   WebSocket to it directly with the intervention, session and generation checks.
@@ -198,7 +198,7 @@ add APK execution, Suwayomi, or automatic source updates.
   Kotlin resolves outbound HTTP proxy policy per category and installed source.
   `configure-network` is the runner's sole source of outbound routing. It must
   reject source operations until it has that source's route. The process
-  channels, solver-to-FlareSolverr connection and VNC socket use direct
+  channels, the solver process's calls to challenge solvers and the VNC socket use direct
   internal connections. Kotlin constructs those outbound clients in
   `infrastructure/http/OutboundClient.kt`. Its only additional HTTP caller is
   `HttpOutboundProxyProbe.kt`, which uses the same client builder for a HEAD
@@ -214,8 +214,8 @@ add APK execution, Suwayomi, or automatic source updates.
   bundled parsers; SDK, runtime and testkit contract archives are versioned
   together. Kotlin keeps the one challenge solver queue: each slot is a solver
   process, granted to a runner `need-solver` request (standalone tools keep a
-  private in-process queue with one slot). Every automatic recovery attempt takes
-  a slot, every runner command declares its wait as `interactive` or `background`,
+  private in-process queue with one slot). Every automatic recovery attempt, one per
+  challenge solver tried, and every page a solver delivers takes a slot, every runner command declares its wait as `interactive` or `background`,
   interactive waits go first and consume their operation deadline, background
   waits have no queue deadline, a running resolution is never interrupted, a limit
   change applies without restart, and Kotlin cancels the runner operation when it
@@ -232,25 +232,39 @@ add APK execution, Suwayomi, or automatic source updates.
   publishes a verification; operations that require a person fail with `BROWSER_UNAVAILABLE`.
   If the source challenges the automatic replay and there is no manual display,
   the operation reports `CHALLENGE_REPLAY_BLOCKED`.
-- Source requests, FlareSolverr and the challenge browser share one User-Agent:
-  FlareSolverr's own, from its `GET /` (it ignores any other and its cookies only
-  work with it), or without a reachable FlareSolverr the challenge browser's
-  Chromium. Only a solver process asks (`user-agent`); Kotlin keeps the last one
-  in its own `data/` folder (the runtime volume belongs to the runner), never
-  business SQLite or backups, falls back to the
-  image's Chromium, and sends it in `RunnerSettings`, without which the runner
-  refuses source operations. A FlareSolverr solution with another User-Agent
-  updates it. Sessions follow it (`allow-joint-update`) unless an administrator
-  gives a source a User-Agent of its own (`fixed`), which its requests and
-  challenge browser use and which skips FlareSolverr. No `MangaHappiness`
-  User-Agent exists.
+- Challenge solvers are any services of the FlareSolverr `/v1` protocol, in one ordered list of up to 8
+  (`challenge_solvers`) that only Kotlin owns: `need-solver` names the ones the verification already tried
+  (`exclude`), Kotlin picks the first enabled one left when the slot is granted and names it in the answer, never
+  its address. `StandaloneRecovery` goes on to the next when one fails and when the site still challenges the real
+  operation with its solution, whether or not it met a challenge; each is tried once per verification, always in
+  the administrator's order. An interactive wait gives each attempt an equal share of the time left among the
+  solvers still to try. The refused `cf_clearance` is never sent to a solver. Each attempt is logged with the
+  solver's name and its outcome, never with an address, cookie or page.
+- The shared User-Agent is always the challenge browser's, the Chromium of the image, sent in `RunnerSettings`,
+  without which the runner refuses source operations; no solver is asked for its own. The User-Agent of a solution
+  belongs to the session it solved, persisted with its cookies until the network route changes, and never reaches
+  another source or a browser: before one opens for a person or a source's criterion, and after every solver was
+  refused, the session returns to the shared one, dropping only Cloudflare's cookies; an automatic task opens with
+  the shared one and without those cookies, leaving the session as it is. Work of the source goes on through the
+  generation a solution starts or ends: only `configuredGeneration` ends an operation, and a request that left with
+  the replaced identity is repeated. An administrator may give a source a
+  User-Agent of its own (`fixed`), which its requests and challenge browser use and which skips the solvers. No
+  `MangaHappiness` User-Agent exists.
+- Pages a solver delivers are the only source traffic outside `ChromeWire`, for the sources an administrator allows
+  (`source_page_delivery`, off by default), after every solver was refused and before a person. It belongs to the
+  automatic phase. `PageDeliveryTransport` always sends the request itself first and asks the first solver that
+  opened the site only when the site challenges it, for 20 minutes of the same generation and origin. Only a `GET`
+  or a form `POST` without headers the solver would drop is delivered, never an image; the session is never declared
+  ready, Cloudflare's cookies never move in either direction, and a page that fails, is the challenge itself or
+  exceeds 8 MiB is a failure, never an empty result. The verification ends `RESOLVED` with `PAGES_DELIVERED`.
 - The runtime owns the language of a source everywhere it reaches a site: `ChromeWire` replaces the
   source's `Accept-Language`, and verification browsers and automatic tasks open in the same languages
   (`browser-languages.ts` of `source-runtime`, sent to the solver as `language` since level 1.3), with the
   value a Chrome in that language sends. Sites compare them, and some send other languages to another
   address. A source of no single language keeps the `Accept-Language` it sets, or asks for English.
-  FlareSolverr has one language for every site, its container's `LANG`, never settable per request.
-- Challenge cookies only work from the address that obtained them, and FlareSolverr or the
+  A challenge solver has one language for every site (FlareSolverr's is its container's `LANG`), never settable per
+  request.
+- Challenge cookies only work from the address that obtained them, and a solver or the
   challenge browser may leave by another IP family than the runner. While a site still
   challenges the replay, `StandaloneRecovery` repeats it from each IP family of the host
   (`AddressFamilyTrial`) before it blames the site or asks for a person. The family that gets
@@ -325,7 +339,7 @@ add APK execution, Suwayomi, or automatic source updates.
   `rtk proxy npm run runner-contract:check` must pass. Declare every message type
   either side writes in `schemas.ts`; the backend coverage test fails for a type
   the contract lacks, and a level only grows by additions. The current
-  supported levels are `1.0`, `1.1`, `1.2` and `1.3`. A field or browser action a level adds to an
+  supported levels are `1.0`, `1.1`, `1.2`, `1.3` and `1.4`. A receiver validates a `welcome` by the level it names. A field or browser action a level adds to an
   existing message gets a level-suffixed schema (`Chapter12`) that only that level's catalogue
   names, so earlier schemas keep their bytes except for the levels a `welcome` may name; whoever
   writes at an earlier level drops those fields (stored chapter references included) and never
@@ -778,18 +792,18 @@ Accounts, keys and outbound traffic:
   `error` for 4xx and 5xx. The per-process trace budget is independent of the budget
   for other stderr records. A separate warning logs the evidence a challenge
   recovery starts from, with the source, operation and HTTP status when present.
-- Keep FlareSolverr private to Docker. The runner and solver expose no network
+- Keep challenge solvers private to Docker. The runner and solver expose no network
   endpoint; the VNC socket of an intervention is reachable only by the backend.
-- FlareSolverr is optional: an empty address skips the solver queue and goes straight to
-  manual recovery where available. The example `compose.yaml` starts it only with the `flaresolverr` profile and
+- Challenge solvers are optional: without an enabled one, recovery skips the solver queue and goes straight to
+  a person where available. The example `compose.yaml` starts FlareSolverr only with the `flaresolverr` profile and
   no service depends on it, and the documentation never makes it a setup step.
 - Every verification ends with an `endReason` the runner publishes with its terminal
   state (`RESOLVED`, `EXPIRED`, `NO_LONGER_NEEDED`, `CANCELLED`, `BROWSER_LOST`,
-  `BROWSER_FAILED`, `SERVER_BLOCKED`, `RUNNER_STOPPED`; the backend names the end of a
+  `BROWSER_FAILED`, `SERVER_BLOCKED`, `PAGES_DELIVERED`, `RUNNER_STOPPED`; the backend names the end of a
   generation), and an internal failure never reads as a cancellation, neither in the verification
   nor in the error code of the download that waited for it. A `CHALLENGE`
-  verification ends with `SERVER_BLOCKED` when FlareSolverr met no challenge and its
-  cookies stay challenged, or when three validations in a row stay challenged while the
+  verification ends with `SERVER_BLOCKED` when no solver that opened the site met a challenge and
+  their solutions stay challenged, or when three validations in a row stay challenged while the
   browser shows neither the Cloudflare interstitial nor a Turnstile widget. The session
   then pauses its verifications for 20 minutes of the same generation: a `CHALLENGE`
   fails at once with the retryable `SERVER_BLOCKED` and `pausedUntil`, requests still go

@@ -19,7 +19,7 @@ Manga Happiness is a self-hosted server to find, read and download manga from th
 - Import existing CBZ, ZIP and image folders, and libraries from Mihon backups.
 - Read with other apps through the [reading API](docs/reading-api.md) and the [OPDS catalog](docs/opds.md).
 - Back up and restore the server from the interface. See [backup and restore](docs/backup-and-restore.md).
-- Reach sources with the network handshake of a real browser, and solve the site verifications that remain by hand in a remote browser, or first with the optional FlareSolverr.
+- Reach sources with the network handshake of a real browser, and solve the site verifications that remain by hand in a remote browser, or first with optional solvers such as FlareSolverr.
 - English and Português (Brasil) interface.
 
 ## How to use
@@ -54,7 +54,7 @@ Open <http://localhost:8080> or the port set in `MANGA_HTTP_PORT`.
 2. In **Sources**, add a source repository and install the sources you want. See [sources](docs/sources.md).
 3. Search, open a work, add it to the server library and read or download its chapters.
 
-FlareSolverr is optional. Without it, site verifications go straight to **Verifications**, where a curator solves them in a remote browser. To try FlareSolverr first, see [FlareSolverr and verifications](docs/configuration.md#flaresolverr-and-verifications).
+Challenge solvers such as FlareSolverr are optional. Without one, site verifications go straight to **Verifications**, where a curator solves them in a remote browser. To try solvers first, see [Challenge solvers and verifications](docs/configuration.md#challenge-solvers-and-verifications).
 
 ## Updating
 
@@ -67,7 +67,7 @@ The `business` and `runtime` volumes and the downloads folder keep your data. Ta
 
 ## Documentation and contributing
 
-- [Configuration](docs/configuration.md): variables, volumes, file ownership, reverse proxies, verifications and the optional FlareSolverr, proxies and memory.
+- [Configuration](docs/configuration.md): variables, volumes, file ownership, reverse proxies, verifications and the optional challenge solvers, proxies and memory.
 - [Backup and restore](docs/backup-and-restore.md), [sources](docs/sources.md), [reading API](docs/reading-api.md) and [OPDS](docs/opds.md).
 - [Contributing guide](CONTRIBUTING.md) for development, checks and pull requests.
 - [Changelog](CHANGELOG.md) and [security policy](SECURITY.md).

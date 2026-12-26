@@ -40,8 +40,8 @@ services:
       - /tmp:mode=1777,size=512m,exec
 
   # Optional: tries to solve Cloudflare-style checks before asking a person. Off unless the
-  # `flaresolverr` profile is on (COMPOSE_PROFILES=flaresolverr in .env); then set
-  # http://flaresolverr:8191 in Server settings > Runner. See docs/configuration.md.
+  # `flaresolverr` profile is on (COMPOSE_PROFILES=flaresolverr in .env); then add
+  # http://flaresolverr:8191 as a solver in Server settings > Runner. See docs/configuration.md.
   flaresolverr:
     image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
     profiles: [flaresolverr]

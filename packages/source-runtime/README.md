@@ -156,13 +156,25 @@ results and the context's private acquisition reference store are cleared too.
 Private source references are volatile metadata, not a second CookieJar or a
 download queue. Lost/expired state requires explicit source re-resolution.
 
-## FlareSolverr and transfer limits
+## Challenge solvers and transfer limits
 
-`flareSolverr` is optional. Configure `endpoint`, optional `timeoutMs`, and the
-same intended `networkKey`. A recognized Cloudflare challenge gets one solver
-attempt per intervention, including failures/timeouts. Ordinary 403s do not start
-solving. Source-specific reader verification goes straight to its browser criterion.
-Unavailable/disabled/incompatible solvers fall back to human recovery.
+`solvers` is an optional list of services that speak the FlareSolverr protocol, in
+the order to try them. Each entry has an `endpoint` and an optional `name`,
+`timeoutMs` and `networkKey`; `flareSolverr` is the short form of a list with one
+entry, and the two cannot be used together. A recognized Cloudflare challenge gets
+one attempt per intervention and solver, including failures/timeouts. The next
+solver is tried when one fails and when the real operation stays challenged with its
+solution. Ordinary 403s do not start solving. Source-specific reader verification
+goes straight to its browser criterion. Human recovery follows the last solver.
+
+A session keeps the User-Agent of the solution it uses with its cookies. Browsers
+never present it: before one opens, the session returns to the User-Agent it had,
+without the Cloudflare cookies and with every other one.
+
+`pageDelivery: true` lets the first solver that opened a site request its pages while
+the site refuses this machine with every solution, for 20 minutes at a time. Requests
+still leave directly first. Only a `GET` or a form `POST` the solver can make as the
+source did is delivered, never an image, and a page that does not arrive is a failure.
 
 Every automatic attempt first takes a slot in a `SolverQueue`. The runner shares
 one queue across all sources of the process (limit 1 until the backend applies the
