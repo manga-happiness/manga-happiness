@@ -222,7 +222,8 @@ const ready = (after = 0) =>
     90000,
   );
 const search = (sourceId, query) => post(`/catalog/${sourceId}/search`, { query, page: 1, filters: {}, forceRefresh: true });
-const jobs = async () => (await get('/downloads')).jobs;
+/** Every download: the history lists the queue first and then the finished ones, which leave `/downloads`. */
+const jobs = async () => (await get('/downloads/history')).jobs;
 /**
  * Admits a chapter download. The catalog entries live one minute here, so a search and the work
  * details are refreshed whenever the admission answers that they expired.
