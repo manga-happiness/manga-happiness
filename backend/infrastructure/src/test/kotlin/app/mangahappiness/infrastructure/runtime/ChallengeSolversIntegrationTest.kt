@@ -254,6 +254,17 @@ class ChallengeSolversIntegrationTest {
 
         fun session(): JsonObject = checkNotNull(client.running()).sessions().single()
 
+        /** The session once [ready] holds for it, waiting for the runner's session events; fails after 30 seconds. */
+        fun awaitSession(ready: (JsonObject) -> Boolean): JsonObject {
+            val deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos()
+            while (true) {
+                val current = session()
+                if (ready(current)) return current
+                assertTrue(System.nanoTime() < deadline, "the session never became ready: $current")
+                Thread.sleep(50)
+            }
+        }
+
         fun interventions(): List<JsonObject> = checkNotNull(client.running()).interventions()
     }
 
@@ -281,9 +292,10 @@ class ChallengeSolversIntegrationTest {
                 .contains("cf_clearance"),
             "a refused clearance reached the next solver",
         )
-        // The source follows the solver that got it through, with its User-Agent and its cookies.
-        assertEquals("SOLVER", backend.session().text("userAgentOrigin"))
-        assertEquals("ACTIVE", backend.session().text("status"))
+        // The source follows the solver that got it through, with its User-Agent and its cookies. The
+        // session reaches the backend in its own runner event, which may arrive after the result.
+        val session = backend.awaitSession { it.text("status") == "ACTIVE" }
+        assertEquals("SOLVER", session.text("userAgentOrigin"))
         assertEnded(backend, "RESOLVED")
         assertEquals(FIREFOX, site.requests.last().userAgent)
         assertNothingLeaked(backend)
