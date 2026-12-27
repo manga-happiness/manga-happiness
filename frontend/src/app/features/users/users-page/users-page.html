@@ -97,6 +97,11 @@
           @if (protectedAdmin) {
             <span class="user-tag muted-tag">{{ 'users.lastAdministrator' | translate }}</span>
           }
+          @if (user.secondFactor) {
+            <span class="user-tag muted-tag inline-flex items-center gap-1">
+              <svg lucideShieldCheck class="size-3 shrink-0" aria-hidden="true"></svg>{{ 'users.secondFactor.active' | translate }}
+            </span>
+          }
           <small class="muted">{{ 'users.createdAt' | translate: { date: (user.createdAt | uiDate) } }}</small>
         </div>
         <div class="field user-role-field">
@@ -128,6 +133,17 @@
           >
             {{ 'users.resetPassword' | translate }}
           </button>
+          @if (user.secondFactor && !self) {
+            <button
+              type="button"
+              class="text-button danger"
+              [disabled]="!!directory.busy()"
+              [attr.aria-label]="'users.secondFactor.disableNamed' | translate: { username: user.username }"
+              (click)="directory.disableSecondFactor(user)"
+            >
+              {{ 'users.secondFactor.disable' | translate }}
+            </button>
+          }
           @if (!protectedAdmin) {
             <button type="button" class="text-button" [disabled]="!!directory.busy()" (click)="directory.setDisabled(user, !user.disabled)">
               {{ (user.disabled ? 'users.enable' : 'users.disable') | translate }}

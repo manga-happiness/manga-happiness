@@ -34,3 +34,34 @@ export function validPassword(value: string) {
 export function roleIncludes(role: Role | null | undefined, required: Role) {
   return !!role && ROLES.indexOf(role) >= ROLES.indexOf(required);
 }
+
+/** The answer to a correct password of an account with a second factor: the code step comes next. */
+export interface SecondFactorStep {
+  step: 'second-factor';
+}
+
+/** A sign-in answers the signed-in user, or asks for the code step. */
+export type SignInResult = CurrentUser | SecondFactorStep;
+
+export function needsSecondFactor(result: SignInResult): result is SecondFactorStep {
+  return 'step' in result && result.step === 'second-factor';
+}
+
+/** A completed code step; after a recovery code, how many unused ones the account still has. */
+export interface SecondFactorSignIn {
+  user: CurrentUser;
+  recoveryCodesLeft?: number | null;
+}
+
+/** Proof of the second factor: a code of the authenticator app or a recovery code. */
+export type SecondFactorProof = { code: string } | { recoveryCode: string };
+
+/** Recovery codes left at or below which the interface suggests generating new ones. */
+export const FEW_RECOVERY_CODES = 3;
+
+/** The 6 digits of an authenticator app, ignoring spaces; null when it is not a code. */
+export function appCode(value: string): string | null {
+  const digits = value.replace(/\s+/g, '');
+
+  return /^\d{6}$/.test(digits) ? digits : null;
+}

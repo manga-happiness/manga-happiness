@@ -208,6 +208,11 @@ const codes: Record<string, string> = {
   API_KEY_INVALID_SCOPE: 'apiKeys.errors.API_KEY_INVALID_SCOPE',
   API_KEY_INVALID_NAME: 'apiKeys.errors.API_KEY_INVALID_NAME',
   CURRENT_PASSWORD_INVALID: 'accountErrors.CURRENT_PASSWORD_INVALID',
+  INVALID_SECOND_FACTOR: 'accountErrors.INVALID_SECOND_FACTOR',
+  SECOND_FACTOR_ACTIVE: 'accountErrors.SECOND_FACTOR_ACTIVE',
+  SECOND_FACTOR_NOT_ACTIVE: 'accountErrors.SECOND_FACTOR_NOT_ACTIVE',
+  SECOND_FACTOR_SETUP_EXPIRED: 'accountErrors.SECOND_FACTOR_SETUP_EXPIRED',
+  SESSION_NOT_FOUND: 'accountErrors.SESSION_NOT_FOUND',
   LAST_ADMINISTRATOR: 'accountErrors.LAST_ADMINISTRATOR',
   INVALID_USERNAME: 'accountErrors.INVALID_USERNAME',
   INVALID_PASSWORD: 'accountErrors.INVALID_PASSWORD',
@@ -285,3 +290,39 @@ export function errorMessage(error: unknown): string {
 }
 
 export const notFound = (error: unknown) => error instanceof HttpErrorResponse && error.status === 404;
+
+/** The public code of a failed request, if it answered one. */
+export function errorCode(error: unknown): string | undefined {
+  const body: unknown = error instanceof HttpErrorResponse ? error.error : undefined;
+
+  return body && typeof body === 'object' && 'code' in body && typeof body.code === 'string' ? body.code : undefined;
+}
+
+/** A translated message: its key and interpolation parameters. */
+export interface TranslatedMessage {
+  key: string;
+  params?: Record<string, unknown>;
+}
+
+/** Translated message of a failed request; throttling (`TOO_MANY_ATTEMPTS`) carries the remaining wait. */
+export function failureMessage(error: unknown): TranslatedMessage {
+  if (error instanceof HttpErrorResponse) {
+    const body: unknown = error.error;
+
+    if (
+      body &&
+      typeof body === 'object' &&
+      'code' in body &&
+      body.code === 'TOO_MANY_ATTEMPTS' &&
+      'retryAfterSeconds' in body &&
+      typeof body.retryAfterSeconds === 'number'
+    ) {
+      return {
+        key: 'accountErrors.TOO_MANY_ATTEMPTS',
+        params: { seconds: body.retryAfterSeconds },
+      };
+    }
+  }
+
+  return { key: errorMessage(error) };
+}

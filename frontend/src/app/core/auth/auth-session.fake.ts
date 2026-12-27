@@ -33,14 +33,22 @@ export function fakeAuthSession(role: Role | null = 'admin') {
       }
     },
     notice: signal<string | null>(null),
+    noticeParams: signal<Record<string, unknown> | undefined>(undefined),
     ready: async () => (user() ? 'authenticated' : 'anonymous'),
-    showNotice: (key: string) => fake.notice.set(key),
-    clearNotice: () => fake.notice.set(null),
+    showNotice: (key: string, params?: Record<string, unknown>) => {
+      fake.notice.set(key);
+      fake.noticeParams.set(params);
+    },
+    clearNotice: () => {
+      fake.notice.set(null);
+      fake.noticeParams.set(undefined);
+    },
     remembered: [] as string[],
     remember: (url: string) => fake.remembered.push(url),
     takeReturnUrl: () => '/my-library',
     refresh: async () => {},
     expire: () => fake.endSession(),
+    signedOut: () => fake.endSession(),
     setRole: (next: Role) => fake.setUser({ id: 'user-1', username: 'ana', role: next }),
     setUser: (next: CurrentUser) => {
       user.set(next);

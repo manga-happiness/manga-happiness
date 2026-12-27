@@ -1,0 +1,93 @@
+<section class="panel account-section" aria-labelledby="active-sessions-title">
+  <div class="section-heading">
+    <div>
+      <h2 id="active-sessions-title">{{ 'account.sessions.title' | translate }}</h2>
+      <p class="section-description">{{ 'account.sessions.description' | translate }}</p>
+    </div>
+    @if (sessions.loaded()) {
+      <p-button
+        severity="danger"
+        [outlined]="true"
+        [label]="'account.sessions.endOthers' | translate"
+        [loading]="sessions.busy() === 'others'"
+        [disabled]="!!sessions.busy() || sessions.others() === 0"
+        (onClick)="sessions.endOthers()"
+      >
+        <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+      </p-button>
+    }
+  </div>
+  @if (sessions.loadError()) {
+    <div class="notice error" role="alert">
+      {{ sessions.loadError() | translate }}
+      <button type="button" class="text-button" (click)="sessions.load()">{{ 'account.retry' | translate }}</button>
+    </div>
+  }
+  @if (sessions.error()) {
+    <div class="notice error" role="alert">{{ sessions.error() | translate }}</div>
+  }
+  @if (sessions.status()) {
+    <p class="notice success" role="status">{{ sessions.status() | translate }}</p>
+  }
+  @if (!sessions.loaded() && !sessions.loadError()) {
+    <p class="muted" role="status">{{ 'account.loading' | translate }}</p>
+  }
+  @if (sessions.loaded()) {
+    <ul class="session-list" aria-labelledby="active-sessions-title">
+      @for (session of sessions.sessions(); track session.id) {
+        @let summary = device(session.userAgent);
+        <li class="session-row">
+          <svg lucideMonitorSmartphone class="session-icon size-5 shrink-0" aria-hidden="true"></svg>
+          <div class="session-details">
+            <p class="session-device">
+              <strong>
+                @if (summary.browser && summary.system) {
+                  {{ 'account.sessions.device' | translate: summary }}
+                } @else if (summary.browser || summary.system) {
+                  {{ summary.browser ?? summary.system }}
+                } @else {
+                  {{ 'account.sessions.unknownDevice' | translate }}
+                }
+              </strong>
+              @if (session.current) {
+                <span class="session-tag">{{ 'account.sessions.current' | translate }}</span>
+              }
+            </p>
+            <dl class="session-facts">
+              <div>
+                <dt>{{ 'account.sessions.address' | translate }}</dt>
+                <dd>{{ session.clientAddress ?? ('account.sessions.unknown' | translate) }}</dd>
+              </div>
+              <div>
+                <dt>{{ 'account.sessions.started' | translate }}</dt>
+                <dd>{{ session.createdAt | uiDate: 'dateTime' }}</dd>
+              </div>
+              <div>
+                <dt>{{ 'account.sessions.lastUsed' | translate }}</dt>
+                <dd>{{ session.lastUsedAt | uiDate: 'dateTime' }}</dd>
+              </div>
+            </dl>
+            @if (session.userAgent) {
+              <small class="user-agent">{{ session.userAgent }}</small>
+            }
+          </div>
+          <button
+            type="button"
+            class="text-button danger session-end"
+            [disabled]="!!sessions.busy()"
+            [attr.aria-label]="
+              (session.current ? 'account.sessions.endCurrentNamed' : 'account.sessions.endNamed')
+                | translate: { date: (session.createdAt | uiDate: 'dateTime') }
+            "
+            (click)="sessions.end(session)"
+          >
+            {{ 'account.sessions.end' | translate }}
+          </button>
+        </li>
+      }
+    </ul>
+    @if (sessions.others() === 0) {
+      <p class="muted mt-3">{{ 'account.sessions.noOthers' | translate }}</p>
+    }
+  }
+</section>

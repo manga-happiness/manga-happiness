@@ -34,6 +34,7 @@ export class AuthSession {
   private readonly userState = signal<CurrentUser | null>(null);
   private readonly statusState = signal<AuthStatus>('unknown');
   private readonly noticeState = signal<string | null>(null);
+  private readonly noticeParamsState = signal<Record<string, unknown> | undefined>(undefined);
   private readonly endListeners = new Set<() => void>();
   private readonly authorizationListeners = new Set<() => void>();
   private readonly announcementListeners = new Set<() => void>();
@@ -50,6 +51,8 @@ export class AuthSession {
   readonly authenticated = computed(() => this.statusState() === 'authenticated');
   /** Translation key of a message for the next screen (for example a route the role cannot open). */
   readonly notice = this.noticeState.asReadonly();
+  /** Interpolation parameters of the notice. */
+  readonly noticeParams = this.noticeParamsState.asReadonly();
 
   hasRole(required: Role) {
     return this.authenticated() && roleIncludes(this.role(), required);
@@ -182,10 +185,22 @@ export class AuthSession {
       () => false,
     );
 
+    this.leave(confirmed);
+  }
+
+  /**
+   * The server already ended this session (the user ended it from the account screen): the same as
+   * logging out, without asking the server again.
+   */
+  signedOut() {
+    this.leave(true);
+  }
+
+  private leave(announced: boolean) {
     this.latestCheck = Promise.resolve('anonymous');
     this.end('anonymous');
 
-    if (confirmed) {
+    if (announced) {
       this.announce();
     }
 
@@ -272,12 +287,14 @@ export class AuthSession {
     }
   }
 
-  showNotice(key: string) {
+  showNotice(key: string, params?: Record<string, unknown>) {
     this.noticeState.set(key);
+    this.noticeParamsState.set(params);
   }
 
   clearNotice() {
     this.noticeState.set(null);
+    this.noticeParamsState.set(undefined);
   }
 
   private accept(user: CurrentUser, renewed = false) {
@@ -302,7 +319,7 @@ export class AuthSession {
 
     this.userState.set(null);
     this.statusState.set(status);
-    this.noticeState.set(null);
+    this.clearNotice();
 
     if (ended) {
       for (const listener of [...this.endListeners]) {

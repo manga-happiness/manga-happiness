@@ -1,0 +1,269 @@
+<section class="panel account-section" aria-labelledby="second-factor-title">
+  <h2 id="second-factor-title" tabindex="-1">{{ 'account.secondFactor.title' | translate }}</h2>
+  <p class="section-description">{{ 'account.secondFactor.description' | translate }}</p>
+  @if (factor.loadError()) {
+    <div class="notice error" role="alert">
+      {{ factor.loadError() | translate }}
+      <button type="button" class="text-button" (click)="factor.load()">{{ 'account.retry' | translate }}</button>
+    </div>
+  }
+  @if (factor.error(); as error) {
+    <div class="notice error" role="alert">{{ error.key | translate: error.params }}</div>
+  }
+  @if (factor.notice()) {
+    <p class="notice success" role="status">{{ factor.notice() | translate }}</p>
+  }
+  @if (factor.status(); as status) {
+    @switch (factor.flow()) {
+      @case ('idle') {
+        <p class="status-line">
+          @if (status.active) {
+            <svg lucideShieldCheck class="size-4 shrink-0" aria-hidden="true"></svg>
+            {{ 'account.secondFactor.statusOn' | translate }}
+          } @else {
+            <svg lucideShieldOff class="size-4 shrink-0" aria-hidden="true"></svg>
+            {{ 'account.secondFactor.statusOff' | translate }}
+          }
+        </p>
+        @if (status.active) {
+          <p class="muted">{{ 'account.secondFactor.codesLeft' | translate: { count: status.recoveryCodesLeft } }}</p>
+          @if (factor.fewCodesLeft()) {
+            <div class="notice warning-notice" role="status">
+              <svg lucideTriangleAlert class="size-4 shrink-0" aria-hidden="true"></svg>
+              <span>{{ 'account.secondFactor.fewCodesLeft' | translate }}</span>
+            </div>
+          }
+          <div class="flex flex-wrap gap-3">
+            <p-button
+              severity="secondary"
+              [outlined]="true"
+              [label]="'account.secondFactor.regenerate' | translate"
+              (onClick)="open('regenerate')"
+            />
+            <p-button
+              severity="danger"
+              [outlined]="true"
+              [label]="'account.secondFactor.disable' | translate"
+              (onClick)="open('disable')"
+            />
+          </div>
+        } @else {
+          <p-button [label]="'account.secondFactor.enable' | translate" (onClick)="open('setup-password')" />
+        }
+      }
+      @case ('setup-password') {
+        <form class="max-w-md" novalidate (ngSubmit)="startSetup()">
+          <p class="flow-help">{{ 'account.secondFactor.setup.passwordHelp' | translate }}</p>
+          <app-password-field
+            inputId="second-factor-setup-password"
+            [label]="'account.password.current'"
+            [disabled]="factor.busy()"
+            [error]="factor.fieldErrors().password ?? ''"
+            [(value)]="password"
+          />
+          <div class="flex flex-wrap gap-3">
+            <p-button
+              type="submit"
+              [label]="'account.secondFactor.setup.continue' | translate"
+              [loading]="factor.busy()"
+              [disabled]="factor.busy()"
+            >
+              <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+            </p-button>
+            <p-button severity="secondary" [outlined]="true" [label]="'common.cancel' | translate" (onClick)="cancel()" />
+          </div>
+        </form>
+      }
+      @case ('setup-code') {
+        @if (factor.setup(); as setup) {
+          <ol class="setup-steps">
+            <li>
+              <p>{{ 'account.secondFactor.setup.scan' | translate }}</p>
+              <img class="qr-code" width="216" height="216" [src]="setup.qrCode" [alt]="'account.secondFactor.setup.qrAlt' | translate" />
+            </li>
+            <li>
+              <p>{{ 'account.secondFactor.setup.manual' | translate }}</p>
+              <code class="secret">{{ grouped(setup.secret) }}</code>
+              <p class="mt-2">
+                <a class="inline-link" [href]="setup.uri">{{ 'account.secondFactor.setup.openApp' | translate }}</a>
+              </p>
+            </li>
+            <li>
+              <form class="max-w-md" novalidate (ngSubmit)="confirm()">
+                <div class="field">
+                  <label for="second-factor-setup-code">{{ 'secondFactor.code' | translate }}</label>
+                  <input
+                    id="second-factor-setup-code"
+                    name="code"
+                    class="font-mono"
+                    inputmode="numeric"
+                    autocomplete="one-time-code"
+                    maxlength="8"
+                    aria-describedby="second-factor-setup-expiry"
+                    [attr.aria-invalid]="factor.fieldErrors().code ? true : null"
+                    [disabled]="factor.busy()"
+                    [ngModel]="code()"
+                    (ngModelChange)="code.set($event)"
+                  />
+                  <small id="second-factor-setup-expiry">{{
+                    'account.secondFactor.setup.expires' | translate: { time: (setup.expiresAt | uiDate: 'time') }
+                  }}</small>
+                  <small class="field-error" [attr.role]="factor.fieldErrors().code ? 'alert' : null">{{
+                    factor.fieldErrors().code ?? '' | translate
+                  }}</small>
+                </div>
+                <p class="flow-help">{{ 'account.secondFactor.setup.othersEnd' | translate }}</p>
+                <div class="flex flex-wrap gap-3">
+                  <p-button
+                    type="submit"
+                    [label]="'account.secondFactor.setup.confirm' | translate"
+                    [loading]="factor.busy()"
+                    [disabled]="factor.busy()"
+                  >
+                    <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+                  </p-button>
+                  <p-button severity="secondary" [outlined]="true" [label]="'common.cancel' | translate" (onClick)="cancel()" />
+                </div>
+              </form>
+            </li>
+          </ol>
+        }
+      }
+      @case ('codes') {
+        @if (factor.codes(); as codes) {
+          <div id="second-factor-codes" class="recovery-codes-panel" tabindex="-1" role="group" aria-labelledby="recovery-codes-title">
+            <h3 id="recovery-codes-title">{{ 'account.secondFactor.codes.title' | translate }}</h3>
+            <div class="notice warning-notice">
+              <svg lucideTriangleAlert class="size-4 shrink-0" aria-hidden="true"></svg>
+              <span>{{ 'account.secondFactor.codes.warning' | translate }}</span>
+            </div>
+            <ul class="recovery-codes">
+              @for (code of codes; track code) {
+                <li>{{ code }}</li>
+              }
+            </ul>
+            <div class="flex flex-wrap items-center gap-3">
+              <button type="button" class="button subtle" (click)="copy(codes)">
+                @if (copied()) {
+                  <svg lucideCheck class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'account.secondFactor.codes.copied' | translate }}
+                } @else {
+                  <svg lucideCopy class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'account.secondFactor.codes.copy' | translate }}
+                }
+              </button>
+              <a class="button subtle" [href]="codesFile()" [attr.download]="codesFileName()">
+                <svg lucideDownload class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'account.secondFactor.codes.download' | translate }}
+              </a>
+              <p-button [label]="'account.secondFactor.codes.done' | translate" (onClick)="finish()" />
+            </div>
+          </div>
+        }
+      }
+      @case ('regenerate') {
+        <form class="max-w-md" novalidate (ngSubmit)="regenerate()">
+          <p class="flow-help">{{ 'account.secondFactor.regenerateHelp' | translate }}</p>
+          <app-password-field
+            inputId="second-factor-regenerate-password"
+            [label]="'account.password.current'"
+            [disabled]="factor.busy()"
+            [error]="factor.fieldErrors().password ?? ''"
+            [(value)]="password"
+          />
+          <div class="field">
+            <label for="second-factor-regenerate-code">{{ 'secondFactor.code' | translate }}</label>
+            <input
+              id="second-factor-regenerate-code"
+              name="code"
+              class="font-mono"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              maxlength="8"
+              [attr.aria-invalid]="factor.fieldErrors().code ? true : null"
+              [disabled]="factor.busy()"
+              [ngModel]="code()"
+              (ngModelChange)="code.set($event)"
+            />
+            <small class="field-error" [attr.role]="factor.fieldErrors().code ? 'alert' : null">{{
+              factor.fieldErrors().code ?? '' | translate
+            }}</small>
+          </div>
+          <div class="flex flex-wrap gap-3">
+            <p-button
+              type="submit"
+              [label]="'account.secondFactor.regenerateSubmit' | translate"
+              [loading]="factor.busy()"
+              [disabled]="factor.busy()"
+            >
+              <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+            </p-button>
+            <p-button severity="secondary" [outlined]="true" [label]="'common.cancel' | translate" (onClick)="cancel()" />
+          </div>
+        </form>
+      }
+      @case ('disable') {
+        <form class="max-w-md" novalidate (ngSubmit)="disable()">
+          <p class="flow-help">{{ 'account.secondFactor.disableHelp' | translate }}</p>
+          <app-password-field
+            inputId="second-factor-disable-password"
+            [label]="'account.password.current'"
+            [disabled]="factor.busy()"
+            [error]="factor.fieldErrors().password ?? ''"
+            [(value)]="password"
+          />
+          <div class="field">
+            <label for="second-factor-disable-code">{{
+              (recovery() ? 'secondFactor.recoveryCode' : 'secondFactor.code') | translate
+            }}</label>
+            @if (recovery()) {
+              <input
+                id="second-factor-disable-code"
+                name="recoveryCode"
+                class="font-mono"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                maxlength="32"
+                [attr.aria-invalid]="factor.fieldErrors().code ? true : null"
+                [disabled]="factor.busy()"
+                [ngModel]="code()"
+                (ngModelChange)="code.set($event)"
+              />
+            } @else {
+              <input
+                id="second-factor-disable-code"
+                name="code"
+                class="font-mono"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="8"
+                [attr.aria-invalid]="factor.fieldErrors().code ? true : null"
+                [disabled]="factor.busy()"
+                [ngModel]="code()"
+                (ngModelChange)="code.set($event)"
+              />
+            }
+            <small class="field-error" [attr.role]="factor.fieldErrors().code ? 'alert' : null">{{
+              factor.fieldErrors().code ?? '' | translate
+            }}</small>
+          </div>
+          <button type="button" class="text-button mb-4" [disabled]="factor.busy()" (click)="toggleRecovery()">
+            {{ (recovery() ? 'secondFactor.useApp' : 'secondFactor.useRecovery') | translate }}
+          </button>
+          <div class="flex flex-wrap gap-3">
+            <p-button
+              type="submit"
+              severity="danger"
+              [label]="'account.secondFactor.disableSubmit' | translate"
+              [loading]="factor.busy()"
+              [disabled]="factor.busy()"
+            >
+              <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
+            </p-button>
+            <p-button severity="secondary" [outlined]="true" [label]="'common.cancel' | translate" (onClick)="cancel()" />
+          </div>
+        </form>
+      }
+    }
+  } @else if (!factor.loadError()) {
+    <p class="muted" role="status">{{ 'account.loading' | translate }}</p>
+  }
+</section>

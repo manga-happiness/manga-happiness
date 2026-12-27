@@ -194,3 +194,17 @@ export function stepsOf(session: RestoreSession | null): WizardStep[] {
     }
   });
 }
+
+/**
+ * Translation of a pending restore item: a fixed kind (`trackers`, `webhooks`...), or the second
+ * factor of one account (`second-factor:<username>`), turned off because its secret did not stay.
+ */
+export function pendingItemMessage(item: string): { key: string; params?: Record<string, unknown> } {
+  const secondFactor = 'second-factor:';
+
+  if (item.startsWith(secondFactor)) {
+    return { key: 'restore.pending.second-factor', params: { username: item.slice(secondFactor.length) } };
+  }
+
+  return { key: `restore.pending.${item}` };
+}

@@ -1,6 +1,6 @@
 import { HttpClient, HttpContext, HttpContextToken } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import type { CurrentUser, SetupStatus } from './auth.models.js';
+import type { CurrentUser, SecondFactorProof, SecondFactorSignIn, SetupStatus, SignInResult } from './auth.models.js';
 import { request } from './http-request.js';
 
 export const AUTH_STATUS_CHECK = new HttpContextToken(() => false);
@@ -21,8 +21,14 @@ export class AuthApi {
     return request(this.http.post<CurrentUser>('api/setup', { username, password }));
   }
 
+  /** Signs in, or asks for the code step of an account with a second factor (no session exists yet). */
   login(username: string, password: string) {
-    return request(this.http.post<CurrentUser>('api/auth/login', { username, password }));
+    return request(this.http.post<SignInResult>('api/auth/login', { username, password }));
+  }
+
+  /** Completes the code step started by a correct password, with a code of the app or a recovery code. */
+  completeSecondFactor(proof: SecondFactorProof) {
+    return request(this.http.post<SecondFactorSignIn>('api/auth/login/second-factor', proof));
   }
 
   logout() {

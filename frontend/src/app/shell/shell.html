@@ -301,7 +301,7 @@
     }
     @if (auth.notice(); as notice) {
       <div role="status" class="notice" [class.hidden]="readerRoute()">
-        <span>{{ notice | translate }}</span>
+        <span>{{ notice | translate: auth.noticeParams() }}</span>
         <button type="button" class="text-button ml-2" (click)="auth.clearNotice()">
           {{ 'auth.dismiss' | translate }}
         </button>

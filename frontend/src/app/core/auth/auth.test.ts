@@ -179,6 +179,30 @@ describe('AuthSession', () => {
     expect(ended).toHaveBeenCalledOnce();
   });
 
+  it('signs out without a logout request when the current session was ended from the account screen', async () => {
+    const logout = vi.fn(async () => null);
+    const f = setup({ logout }, '/account');
+    const ended = vi.fn();
+    const announced = vi.fn();
+
+    f.auth.onSessionEnd(ended);
+    f.auth.onSessionAnnouncement(announced);
+    f.auth.signedIn(user('reader'));
+    announced.mockClear();
+    f.auth.showNotice('auth.secondFactor.fewCodesLeft', { count: 2 });
+    expect(f.auth.noticeParams()).toEqual({ count: 2 });
+
+    f.auth.signedOut();
+    expect(logout).not.toHaveBeenCalled();
+    expect(ended).toHaveBeenCalledOnce();
+    expect(announced).toHaveBeenCalledOnce();
+    expect(f.auth.status()).toBe('anonymous');
+    expect(f.auth.notice()).toBeNull();
+    expect(f.auth.noticeParams()).toBeUndefined();
+    expect(f.router.navigateByUrl).toHaveBeenLastCalledWith('/login', { replaceUrl: true });
+    expect(await f.auth.ready()).toBe('anonymous');
+  });
+
   it('ends the session for every owner on logout and on expiry, remembering the screen', async () => {
     const logout = vi.fn(async () => null);
     const me = vi.fn(async () => user('admin'));

@@ -3,7 +3,7 @@ import { UsersApi } from '../../../core/api/users-api.js';
 import type { Role } from '../../../core/api/auth.models.js';
 import { validPassword, validUsername } from '../../../core/api/auth.models.js';
 import type { ManagedUser } from '../../../core/api/users.models.js';
-import { errorMessage } from '../../../core/api/api-errors.js';
+import { errorCode, errorMessage } from '../../../core/api/api-errors.js';
 import { AuthSession } from '../../../core/auth/auth-session.js';
 import { Confirmation } from '../../../shared/ui/confirmation.js';
 
@@ -16,8 +16,9 @@ export interface CreationErrors {
 
 /**
  * Administrator user management for the users page. Every change is confirmed by the server
- * (which keeps an enabled administrator); disabling and removing ask for confirmation first. A
- * change to the signed-in user's own account reads their role again.
+ * (which keeps an enabled administrator); disabling, removing and turning off another account's
+ * second factor ask for confirmation first. A change to the signed-in user's own account reads
+ * their role again.
  */
 @Injectable()
 export class UserDirectory {
@@ -150,6 +151,48 @@ export class UserDirectory {
     }
 
     return this.change(user.id, 'users.passwordReset', () => this.api.resetPassword(user.id, password));
+  }
+
+  /**
+   * Turns off another account's second factor (a lost phone): it signs in with the password only,
+   * its sessions end and its known devices are forgotten. The own account uses the account screen.
+   */
+  async disableSecondFactor(user: ManagedUser) {
+    if (!user.secondFactor || user.id === this.auth.currentUser()?.id) {
+      return false;
+    }
+
+    const accepted = await this.confirmation.ask(
+      {
+        header: 'users.secondFactorConfirm.header',
+        message: 'users.secondFactorConfirm.message',
+        params: { username: user.username },
+        accept: 'users.secondFactorConfirm.accept',
+        reject: 'common.cancel',
+        destructive: true,
+      },
+      this.destroyRef,
+    );
+
+    if (!accepted) {
+      return false;
+    }
+
+    const turnedOff = () => this.usersState.update((users) => users.map((u) => (u.id === user.id ? { ...u, secondFactor: false } : u)));
+
+    return this.change(user.id, 'users.secondFactorDisabled', async () => {
+      try {
+        await this.api.disableSecondFactor(user.id);
+      } catch (error) {
+        if (errorCode(error) === 'SECOND_FACTOR_NOT_ACTIVE') {
+          turnedOff();
+        }
+
+        throw error;
+      }
+
+      turnedOff();
+    });
   }
 
   async remove(user: ManagedUser) {

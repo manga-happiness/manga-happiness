@@ -82,6 +82,7 @@ Principal components. See the browser attributions below and the runner's
 | Tailwind CSS (build-time output)  | 4.3.5         | MIT; generated utilities ship in the Angular stylesheet      |
 | RxJS                              | 7.8.2         | Apache-2.0                                                   |
 | Panzoom (`@panzoom/panzoom`)      | 4.6.2         | MIT, Timmy Willison                                          |
+| uqr (QR codes, drawn in the page) | 0.1.3         | MIT, Project Nayuki and Anthony Fu                           |
 | noVNC                             | 1.7.0         | MPL-2.0 core; bundled portions have their own retained terms |
 | Playwright / Playwright Core      | 1.65.1        | Apache-2.0, Microsoft and Puppeteer notices retained         |
 | ws                                | 8.23.0        | MIT                                                          |
@@ -115,6 +116,8 @@ The MIT permission notice below applies to the following components:
 - `oblivious-set` 2.0.0: Copyright (c) 2020 Daniel Meyer.
 - Panzoom 4.6.2: Copyright 2016-2019 Timmy Willison.
 - Tailwind CSS 4.3.5: Copyright (c) Tailwind Labs, Inc.
+- `uqr` 0.1.3: Copyright (c) Project Nayuki; Copyright (c) 2023 Anthony Fu. The
+  upstream license is retained in `LICENSES/Uqr-MIT.txt`.
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy

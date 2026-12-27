@@ -23,6 +23,7 @@ import {
   ACCOUNT_GROUP_IDS,
   BACKUP_GROUP_IDS,
   reviewsDownloads,
+  pendingItemMessage,
   stepsOf,
   visibleStep,
   type RestoreOutput,
@@ -171,6 +172,7 @@ export class RestorePage {
 
   protected readonly session = this.wizard.session;
   protected readonly steps = computed(() => stepsOf(this.session()));
+  protected readonly pendingMessage = pendingItemMessage;
   /** The groups of the file, which the restore replaces, and the ones that stay as they are. */
   protected readonly groups = computed(() => this.session()?.header?.groups ?? []);
   protected readonly keptGroups = computed(() => BACKUP_GROUP_IDS.filter((group) => !this.groups().includes(group)));

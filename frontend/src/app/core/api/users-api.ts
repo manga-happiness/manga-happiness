@@ -29,6 +29,11 @@ export class UsersApi {
     return request(this.http.post<null>(`api/users/${segment(id)}/password`, { password }, { observe: 'body' }));
   }
 
+  /** Turns off another account's second factor; its sessions end and its known devices are forgotten. */
+  disableSecondFactor(id: string) {
+    return request(this.http.delete<null>(`api/users/${segment(id)}/second-factor`, { observe: 'body' }));
+  }
+
   remove(id: string) {
     return request(this.http.delete<null>(`api/users/${segment(id)}`, { observe: 'body' }));
   }

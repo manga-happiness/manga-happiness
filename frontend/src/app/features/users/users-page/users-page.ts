@@ -1,4 +1,4 @@
-import { LucideLoaderCircle } from '@lucide/angular';
+import { LucideLoaderCircle, LucideShieldCheck } from '@lucide/angular';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -11,10 +11,10 @@ import { UiDate } from '../../../shared/presentation/ui-date.js';
 import { PasswordField } from '../../../shared/ui/password-field/password-field.js';
 import { UserDirectory } from '../data-access/user-directory.js';
 
-/** Administrators list, create, change, disable, reset and remove users. */
+/** Administrators list, create, change, disable, reset and remove users, and turn off another account's second factor. */
 @Component({
   selector: 'app-users-page',
-  imports: [LucideLoaderCircle, FormsModule, TranslatePipe, ButtonModule, PasswordField, UiDate],
+  imports: [LucideLoaderCircle, LucideShieldCheck, FormsModule, TranslatePipe, ButtonModule, PasswordField, UiDate],
   providers: [UserDirectory],
   templateUrl: './users-page.html',
   styleUrl: './users-page.scss',

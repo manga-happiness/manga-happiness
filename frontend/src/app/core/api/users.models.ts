@@ -7,4 +7,6 @@ export interface ManagedUser {
   role: Role;
   disabled: boolean;
   createdAt: number;
+  /** Whether the account has the second factor active; never its secret or codes. */
+  secondFactor: boolean;
 }
