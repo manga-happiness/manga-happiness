@@ -2,9 +2,9 @@
 INSERT INTO users (id, public_id, username, password_hash, role, disabled, language, created_at, updated_at, password_changed_at) VALUES
     (1, '00000000-0000-4000-8000-000000000001', 'ana', '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaA', 'admin', 0, 'pt-br', 1, 1, 1),
     (2, '00000000-0000-4000-8000-000000000002', 'bia', '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaA', 'reader', 0, 'auto', 1, 1, 1);
-INSERT INTO user_sessions (id, token_hash, user_id, created_at, last_used_at, expires_at) VALUES
-    (1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 1, 1, 1, 9999999999999),
-    (2, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 2, 1, 1, 9999999999999);
+INSERT INTO user_sessions (id, public_id, token_hash, user_id, created_at, last_used_at, expires_at, absolute_expires_at) VALUES
+    (1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 1, 1, 1, 9999999999999, 9999999999999),
+    (2, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 2, 1, 1, 9999999999999, 9999999999999);
 
 INSERT INTO source_repositories (id, external_id, url, created_at, revision, query_revision, catalog_revision, name) VALUES
     (1, 'repo-1', 'https://repo.example/index.json', 1, 1, 1, 1, 'Exemplo');

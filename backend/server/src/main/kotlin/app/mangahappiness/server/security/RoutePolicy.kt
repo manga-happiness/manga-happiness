@@ -72,7 +72,20 @@ object RoutePolicy {
 
     init {
         rule(RouteAccess.PUBLIC, "GET", "/api/health", "/api/setup")
-        rule(RouteAccess.PUBLIC, "POST", "/api/setup", "/api/auth/login")
+        rule(RouteAccess.PUBLIC, "POST", "/api/setup", "/api/auth/login", "/api/auth/login/second-factor")
+        // Every account sees and ends its own sessions and manages its own second factor.
+        rule(RouteAccess.READER, "GET", "/api/me/sessions", "/api/me/second-factor")
+        rule(RouteAccess.READER, "DELETE", "/api/me/sessions/{id}")
+        rule(
+            RouteAccess.READER,
+            "POST",
+            "/api/me/sessions/end-others",
+            "/api/me/second-factor/setup",
+            "/api/me/second-factor/confirm",
+            "/api/me/second-factor/recovery-codes",
+            "/api/me/second-factor/disable",
+        )
+        rule(RouteAccess.ADMIN, "DELETE", "/api/users/{id}/second-factor")
         // The reading API contract and its Swagger UI page hold no library data.
         rule(RouteAccess.PUBLIC, "GET", "/api/reading/v1/openapi.json", "/api/reading/v1/docs", "/api/reading/v1/docs/{version}/{asset}")
 

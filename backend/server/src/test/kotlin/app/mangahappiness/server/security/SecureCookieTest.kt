@@ -42,6 +42,27 @@ class SecureCookieTest {
         }
     }
 
+    @Test
+    fun `the known-device cookie follows the deployment prefix`() {
+        TestServer.start(directory, properties = mapOf("manga.base-path" to "/exemplo")).use { server ->
+            val setup =
+                http.send(
+                    HttpRequest
+                        .newBuilder(URI("${server.base}/exemplo/api/setup"))
+                        .header("Content-Type", "application/json")
+                        .POST(
+                            HttpRequest.BodyPublishers.ofString(
+                                """{"username":"${TestSessions.ADMIN}","password":"${TestSessions.PASSWORD}"}""",
+                            ),
+                        ).build(),
+                    HttpResponse.BodyHandlers.ofString(),
+                )
+            val device = setup.headers().allValues("Set-Cookie").first { it.startsWith("${SessionCookies.DEVICE}=") }
+            assertTrue(device.contains("; Path=/exemplo/"), device)
+            assertTrue(device.contains("; HttpOnly") && device.contains("; SameSite=Strict"), device)
+        }
+    }
+
     private fun signIn(
         server: TestServer,
         forwardedProto: String?,

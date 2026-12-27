@@ -17,6 +17,10 @@ internal object UsersTable : Table("users") {
     val passwordChangedAt = long("password_changed_at")
     private val legacyHideNsfw = bool("hide_nsfw").databaseGenerated()
     val hideNsfwOpds = bool("hide_nsfw_opds")
+    val secondFactorSecret = text("second_factor_secret").nullable()
+    val secondFactorStartedAt = long("second_factor_started_at").nullable()
+    val secondFactorConfirmedAt = long("second_factor_confirmed_at").nullable()
+    val secondFactorLastStep = long("second_factor_last_step").nullable()
 
     override val primaryKey = PrimaryKey(id)
 

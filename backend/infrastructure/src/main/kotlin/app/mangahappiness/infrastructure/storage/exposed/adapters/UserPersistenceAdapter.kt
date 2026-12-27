@@ -18,6 +18,7 @@ import app.mangahappiness.domain.models.user.User
 import app.mangahappiness.domain.models.user.UserRole
 import app.mangahappiness.domain.models.user.Username
 import app.mangahappiness.infrastructure.storage.exposed.BusinessDatabase
+import app.mangahappiness.infrastructure.storage.exposed.tables.KnownDevicesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.ReadingApiKeysTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.UserSessionsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.UsersTable
@@ -29,6 +30,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.core.lowerCase
 import org.jetbrains.exposed.v1.core.neq
+import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -95,6 +97,7 @@ internal class UserPersistenceAdapter(
             }
             if (update.revokeSessions) deleteSessions(key, update.keepSession.orEmpty())
             if (update.removeReadingKeys) ReadingApiKeysTable.deleteWhere { ReadingApiKeysTable.userId eq key }
+            if (update.forgetDevices) KnownDevicesTable.deleteWhere { KnownDevicesTable.userId eq key }
             user
         }
 
@@ -113,17 +116,25 @@ internal class UserPersistenceAdapter(
 
     override fun open(
         tokenHash: String,
+        publicId: String,
         userId: String,
         now: Long,
         expiresAt: Long,
+        absoluteExpiresAt: Long,
+        userAgent: String?,
+        clientAddress: String?,
     ) = db.write {
         val user = byPublicId(userId) ?: throw AccountFailure(AccountFailure.USER_NOT_FOUND)
         UserSessionsTable.insert {
             it[UserSessionsTable.tokenHash] = tokenHash
+            it[UserSessionsTable.publicId] = publicId
             it[UserSessionsTable.userId] = user[UsersTable.id]
             it[createdAt] = now
             it[lastUsedAt] = now
             it[UserSessionsTable.expiresAt] = expiresAt
+            it[UserSessionsTable.absoluteExpiresAt] = absoluteExpiresAt
+            it[UserSessionsTable.userAgent] = userAgent
+            it[UserSessionsTable.clientAddress] = clientAddress
         }
         Unit
     }
@@ -134,23 +145,19 @@ internal class UserPersistenceAdapter(
                 UserSessionsTable.selectAll().where { UserSessionsTable.tokenHash eq tokenHash }.singleOrNull() ?: return@read null
             val user =
                 UsersTable.selectAll().where { UsersTable.id eq session[UserSessionsTable.userId] }.singleOrNull() ?: return@read null
-            UserSession(
-                session[UserSessionsTable.tokenHash],
-                model(user),
-                session[UserSessionsTable.createdAt],
-                session[UserSessionsTable.lastUsedAt],
-                session[UserSessionsTable.expiresAt],
-            )
+            session(session, model(user))
         }
 
     override fun touch(
         tokenHash: String,
         lastUsedAt: Long,
         expiresAt: Long,
+        clientAddress: String?,
     ) = db.write {
         UserSessionsTable.update({ UserSessionsTable.tokenHash eq tokenHash }) {
             it[UserSessionsTable.lastUsedAt] = lastUsedAt
             it[UserSessionsTable.expiresAt] = expiresAt
+            if (clientAddress != null) it[UserSessionsTable.clientAddress] = clientAddress
         }
         Unit
     }
@@ -161,9 +168,38 @@ internal class UserPersistenceAdapter(
             Unit
         }
 
+    override fun sessions(userId: String): List<UserSession> =
+        db.read {
+            val row = byPublicId(userId) ?: return@read emptyList()
+            val user = model(row)
+            UserSessionsTable
+                .selectAll()
+                .where { UserSessionsTable.userId eq row[UsersTable.id] }
+                .orderBy(UserSessionsTable.lastUsedAt to SortOrder.DESC, UserSessionsTable.id to SortOrder.DESC)
+                .map { session(it, user) }
+        }
+
+    override fun closeOwned(
+        userId: String,
+        publicId: String,
+    ): Boolean =
+        db.write {
+            val key = byPublicId(userId)?.get(UsersTable.id) ?: return@write false
+            UserSessionsTable.deleteWhere { (UserSessionsTable.userId eq key) and (UserSessionsTable.publicId eq publicId) } > 0
+        }
+
+    override fun closeOthers(
+        userId: String,
+        keep: String,
+    ) = db.write {
+        val key = byPublicId(userId)?.get(UsersTable.id) ?: return@write
+        deleteSessions(key, keep)
+        Unit
+    }
+
     override fun purgeExpired(now: Long) =
         db.write {
-            UserSessionsTable.deleteWhere { expiresAt lessEq now }
+            UserSessionsTable.deleteWhere { (expiresAt lessEq now) or (absoluteExpiresAt lessEq now) }
             Unit
         }
 
@@ -276,6 +312,21 @@ internal class UserPersistenceAdapter(
         val changed = UsersTable.update({ UsersTable.publicId eq userId }) { it[hideNsfwOpds] = hide }
         if (changed == 0) throw AccountFailure(AccountFailure.USER_NOT_FOUND)
     }
+
+    private fun session(
+        row: ResultRow,
+        user: User,
+    ) = UserSession(
+        row[UserSessionsTable.tokenHash],
+        row[UserSessionsTable.publicId],
+        user,
+        row[UserSessionsTable.createdAt],
+        row[UserSessionsTable.lastUsedAt],
+        row[UserSessionsTable.expiresAt],
+        row[UserSessionsTable.absoluteExpiresAt],
+        row[UserSessionsTable.userAgent],
+        row[UserSessionsTable.clientAddress],
+    )
 
     private fun byPublicId(id: String): ResultRow? = UsersTable.selectAll().where { UsersTable.publicId eq id }.singleOrNull()
 

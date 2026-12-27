@@ -112,7 +112,13 @@ class ApplicationComponents internal constructor(
         images.reach?.resolve(".real-time-conversions") ?: dataDirectory.toAbsolutePath().resolve("conversions")
 
     // Accounts and reading call into the library and tracker modules, built later, only when they run.
-    val accounts = AccountModule(registry, stores, userRemoved = { library.automaticRemoval.userRemoved() })
+    val accounts =
+        AccountModule(
+            registry,
+            stores,
+            userRemoved = { library.automaticRemoval.userRemoved() },
+            publicHost = runCatching { java.net.URI(publicUrl).host }.getOrNull().orEmpty(),
+        )
     val reading =
         ReadingModule(
             registry,

@@ -45,6 +45,9 @@ internal object BackupSecretColumns {
             ) {
                 "webhook-header:${it[0]}:${it[1]}"
             },
+            BackupSecretColumn("users", listOf("public_id"), "second_factor_secret", notNull = false, deleteWhenMissing = false) {
+                "user:${it.single()}:second-factor"
+            },
             BackupSecretColumn("backup_settings", listOf("id"), "password_secret", notNull = false, deleteWhenMissing = false) {
                 "backup:password"
             },

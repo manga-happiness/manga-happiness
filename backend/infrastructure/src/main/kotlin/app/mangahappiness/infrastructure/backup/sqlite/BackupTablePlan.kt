@@ -110,6 +110,10 @@ internal object BackupTablePlan {
             // Usuários, never their sessions or the key check of this server.
             "users" to keyed(BackupGroup.USERS, "public_id"),
             "user_sessions" to BackupTableTreatment.Excluded,
+            // Browsers known to an account describe this server's visitors, like sessions.
+            "known_devices" to BackupTableTreatment.Excluded,
+            // Hashes of the second-factor recovery codes travel with their accounts; the TOTP secret is a secret.
+            "user_recovery_codes" to grouped(BackupGroup.USERS),
             "secret_key_check" to BackupTableTreatment.Excluded,
             // Leitura.
             "chapter_progress" to grouped(BackupGroup.READING),

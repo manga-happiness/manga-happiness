@@ -782,7 +782,7 @@ class AccountApiTest {
             assertTrue(
                 users.tree().iterator().asSequence().all {
                     it.propertyNames().toSet() ==
-                        setOf("id", "username", "role", "disabled", "createdAt")
+                        setOf("id", "username", "role", "disabled", "createdAt", "secondFactor")
                 },
             )
             assertEquals(204, app.call("/api/users/$readerId", "DELETE", cookie = admin).statusCode())

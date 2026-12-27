@@ -25,6 +25,7 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.DownloadCandidat
 import app.mangahappiness.infrastructure.storage.exposed.tables.DownloadedChaptersTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.InterventionsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.JobsTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.KnownDevicesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.LibraryAutomationSettingsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.LibraryUpdateErrorsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.LogSettingsTable
@@ -84,6 +85,7 @@ import app.mangahappiness.infrastructure.storage.exposed.tables.UserDefaultCateg
 import app.mangahappiness.infrastructure.storage.exposed.tables.UserLibraryEntriesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.UserLibraryEntryCategoriesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.UserLibraryPreferencesTable
+import app.mangahappiness.infrastructure.storage.exposed.tables.UserRecoveryCodesTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.UserSessionsTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.UsersTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.WebhookDeliveriesTable
@@ -130,6 +132,8 @@ internal object BusinessTables {
             ServerLibraryChapterThumbnailsTable,
             UsersTable,
             UserSessionsTable,
+            KnownDevicesTable,
+            UserRecoveryCodesTable,
             ReaderPreferencesTable,
             ReaderWorkPreferencesTable,
             ChapterProgressTable,

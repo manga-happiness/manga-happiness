@@ -1,7 +1,7 @@
 CREATE TEMP TABLE business_schema_checks (valid INTEGER NOT NULL CHECK (valid = 1));
 
 INSERT INTO business_schema_checks
-SELECT count(*) = 93 AND count(*) FILTER (WHERE name IN (
+SELECT count(*) = 95 AND count(*) FILTER (WHERE name IN (
     'settings', 'source_preferences', 'mangas', 'chapters', 'jobs', 'pages',
     'attempts', 'runtime_sessions', 'interventions', 'queue_events',
     'users', 'user_sessions', 'catalog_cache_settings',
@@ -25,8 +25,9 @@ SELECT count(*) = 93 AND count(*) FILTER (WHERE name IN (
     'outbound_proxies', 'outbound_proxy_categories', 'source_proxy_modes', 'proxy_settings',
     'chapter_maintenance_runs', 'chapter_maintenance_run_categories', 'chapter_maintenance_items',
     'real_time_conversion_rules', 'real_time_conversion_rule_consumers', 'real_time_conversion_rule_sources',
-    'real_time_conversion_settings', 'opds_settings', 'challenge_solvers', 'source_page_delivery'
-)) = 93
+    'real_time_conversion_settings', 'opds_settings', 'challenge_solvers', 'source_page_delivery',
+    'known_devices', 'user_recovery_codes'
+)) = 95
 FROM sqlite_schema
 WHERE type = 'table' AND name NOT IN ('sqlite_sequence', 'flyway_schema_history');
 
@@ -80,7 +81,7 @@ WHERE "table" = 'users' AND "from" = 'user_id' AND on_delete = 'CASCADE'
 UNION ALL
 SELECT count(*) = 1 FROM pragma_index_list('users') WHERE name = 'users_username_key' AND "unique" = 1
 UNION ALL
-SELECT count(*) = 1 FROM pragma_index_list('user_sessions') WHERE "unique" = 1 AND origin = 'u'
+SELECT count(*) = 2 FROM pragma_index_list('user_sessions') WHERE "unique" = 1 AND origin = 'u'
 UNION ALL
 SELECT count(*) = 1 FROM pragma_foreign_key_list('reader_preferences')
 WHERE "table" = 'users' AND "from" = 'user_id' AND on_delete = 'CASCADE'
@@ -218,10 +219,10 @@ VALUES ('00000000-0000-0000-0000-000000000001', 'Ana', 'hash', 'admin', 1, 1, 1)
 INSERT INTO users (public_id, username, password_hash, role, created_at, updated_at, password_changed_at)
 VALUES ('00000000-0000-0000-0000-000000000002', 'bia', 'hash', 'reader', 1, 1, 1);
 UPDATE users SET language = 'pt-br' WHERE username = 'Ana';
-INSERT INTO user_sessions (token_hash, user_id, created_at, last_used_at, expires_at)
-SELECT printf('%064d', 1), id, 1, 1, 2 FROM users WHERE username = 'Ana';
-INSERT INTO user_sessions (token_hash, user_id, created_at, last_used_at, expires_at)
-SELECT printf('%064d', 2), id, 1, 1, 2 FROM users WHERE username = 'bia';
+INSERT INTO user_sessions (public_id, token_hash, user_id, created_at, last_used_at, expires_at, absolute_expires_at)
+SELECT printf('%032d', 1), printf('%064d', 1), id, 1, 1, 2, 2 FROM users WHERE username = 'Ana';
+INSERT INTO user_sessions (public_id, token_hash, user_id, created_at, last_used_at, expires_at, absolute_expires_at)
+SELECT printf('%032d', 2), printf('%064d', 2), id, 1, 1, 2, 2 FROM users WHERE username = 'bia';
 INSERT INTO reader_preferences (user_id, mode, direction, double_page, double_page_start, fit, updated_at)
 SELECT id, 'vertical', 'ltr', 1, 2, 'width', 1 FROM users WHERE username = 'Ana';
 INSERT INTO reader_work_preferences (user_id, source_id, manga_id, mode, direction, double_page, double_page_start, fit, updated_at)

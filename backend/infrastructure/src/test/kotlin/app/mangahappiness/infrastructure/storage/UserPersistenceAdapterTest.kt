@@ -76,8 +76,8 @@ class UserPersistenceAdapterTest {
         val users = fixture.bean<UserStore>()
         val sessions = fixture.bean<UserSessionStore>()
         val ana = user("ana", UserRole.CURATOR).also { users.create(it, "old") }
-        sessions.open("a".repeat(64), ana.id, 1, 100)
-        sessions.open("b".repeat(64), ana.id, 1, 100)
+        sessions.open("a".repeat(64), "a".repeat(32), ana.id, 1, 100, 1_000, null, null)
+        sessions.open("b".repeat(64), "b".repeat(32), ana.id, 1, 100, 1_000, null, null)
         assertEquals(UserRole.CURATOR, sessions.session("a".repeat(64))?.user?.role)
 
         users.update(ana.id) { target, _ -> UserUpdate(target.copy(role = UserRole.READER)) }
@@ -96,8 +96,9 @@ class UserPersistenceAdapterTest {
         assertNotNull(sessions.session("a".repeat(64)))
         assertNull(sessions.session("b".repeat(64)))
 
-        sessions.touch("a".repeat(64), 50, 500)
+        sessions.touch("a".repeat(64), 50, 500, "203.0.113.7")
         assertEquals(500, sessions.session("a".repeat(64))?.expiresAt)
+        assertEquals("203.0.113.7", sessions.session("a".repeat(64))?.clientAddress)
         sessions.purgeExpired(500)
         assertNull(sessions.session("a".repeat(64)))
         assertEquals(
@@ -115,8 +116,8 @@ class UserPersistenceAdapterTest {
         val sessions = fixture.bean<UserSessionStore>()
         val ana = user("ana", UserRole.ADMIN).also { users.create(it, "hash") }
         val bia = user("bia", UserRole.READER).also { users.create(it, "hash") }
-        sessions.open("a".repeat(64), ana.id, 1, 100)
-        sessions.open("b".repeat(64), bia.id, 1, 100)
+        sessions.open("a".repeat(64), "a".repeat(32), ana.id, 1, 100, 1_000, null, null)
+        sessions.open("b".repeat(64), "b".repeat(32), bia.id, 1, 100, 1_000, null, null)
         assertThrows<IllegalStateException> { users.remove(bia.id) { _, _ -> error("rejected") } }
         assertNotNull(users.user(bia.id))
         users.remove(bia.id) { _, all -> assertEquals(2, all.size) }

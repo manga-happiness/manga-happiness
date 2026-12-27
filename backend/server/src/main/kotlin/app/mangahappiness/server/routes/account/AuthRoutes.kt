@@ -1,7 +1,9 @@
 package app.mangahappiness.server.routes.account
 
+import app.mangahappiness.application.AccountFailure
 import app.mangahappiness.application.models.IssuedSession
-import app.mangahappiness.domain.models.user.User
+import app.mangahappiness.application.models.SessionClient
+import app.mangahappiness.application.models.SignInResult
 import app.mangahappiness.server.http.CacheControls
 import app.mangahappiness.server.http.blocking
 import app.mangahappiness.server.http.clientAddress
@@ -9,9 +11,9 @@ import app.mangahappiness.server.http.components
 import app.mangahappiness.server.http.receiveJson
 import app.mangahappiness.server.http.respondFresh
 import app.mangahappiness.server.http.respondNoContent
-import app.mangahappiness.server.http.session
 import app.mangahappiness.server.payloads.CurrentUserView
 import app.mangahappiness.server.security.SessionCookies
+import io.ktor.http.HttpHeaders
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.application
@@ -19,27 +21,62 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import kotlinx.serialization.Serializable
 
-/** First-run setup, sign-in and sign-out. The session token travels only in the cookie. */
+/**
+ * First-run setup, sign-in in one or two steps, and sign-out. The session token, the known-device
+ * token and the token of a pending code step travel only in their cookies.
+ */
 fun Route.authRoutes() {
     val components = application.components
     val cookies = SessionCookies(components.publicUrl, components.basePath.cookiePath)
 
-    suspend fun ApplicationCall.signedIn(session: IssuedSession) {
+    fun ApplicationCall.client() = SessionClient(clientAddress(), request.headers[HttpHeaders.UserAgent], cookies.deviceToken(this))
+
+    fun ApplicationCall.issue(session: IssuedSession) {
         cookies.issue(this, session.token, session.expiresAt)
-        respondFresh(CurrentUserView.of(session.user))
+        session.deviceToken?.let { cookies.issueDevice(this, it) }
     }
 
     get("/api/setup") { call.respondFresh(SetupStatus(call.blocking { components.accounts.setup.required() })) }
 
     post("/api/setup") {
         val credentials = call.receiveJson<CredentialsRequest>()
-        call.signedIn(call.blocking { components.accounts.setup.complete(credentials.username, credentials.password) })
+        val client = call.client()
+        val session = call.blocking { components.accounts.setup.complete(credentials.username, credentials.password, client) }
+        call.issue(session)
+        call.respondFresh(CurrentUserView.of(session.user))
     }
 
     post("/api/auth/login") {
         val credentials = call.receiveJson<CredentialsRequest>()
-        val address = call.clientAddress()
-        call.signedIn(call.blocking { components.accounts.authentication.login(credentials.username, credentials.password, address) })
+        val client = call.client()
+        when (val result = call.blocking { components.accounts.authentication.login(credentials.username, credentials.password, client) }) {
+            is SignInResult.SignedIn -> {
+                call.issue(result.session)
+                call.respondFresh(CurrentUserView.of(result.session.user))
+            }
+
+            is SignInResult.SecondFactorRequired -> {
+                cookies.issueChallenge(call, result.challengeToken, result.expiresAt)
+                call.respondFresh(SecondFactorStep("second-factor"))
+            }
+        }
+    }
+
+    post("/api/auth/login/second-factor") {
+        val proof = call.receiveJson<SecondFactorProof>()
+        val client = call.client()
+        val challenge = cookies.challengeToken(call)
+        val session =
+            try {
+                call.blocking { components.accounts.authentication.completeSecondFactor(challenge, proof.code, proof.recoveryCode, client) }
+            } catch (failure: AccountFailure) {
+                // A step that ended (expired or too many codes) asks for the password again.
+                if (failure.code == AccountFailure.INVALID_CREDENTIALS) cookies.clearChallenge(call)
+                throw failure
+            }
+        cookies.clearChallenge(call)
+        call.issue(session)
+        call.respondFresh(SecondFactorSignIn(CurrentUserView.of(session.user), session.recoveryCodesLeft))
     }
 
     post("/api/auth/logout") {
@@ -61,4 +98,24 @@ private class CredentialsRequest(
 @Serializable
 private data class SetupStatus(
     val required: Boolean,
+)
+
+/** The answer to a correct password of an account with a second factor: the code step comes next. */
+@Serializable
+private data class SecondFactorStep(
+    val step: String,
+)
+
+@Serializable
+private class SecondFactorProof(
+    val code: String? = null,
+    val recoveryCode: String? = null,
+) {
+    override fun toString(): String = "SecondFactorProof(redacted)"
+}
+
+@Serializable
+private data class SecondFactorSignIn(
+    val user: CurrentUserView,
+    val recoveryCodesLeft: Int? = null,
 )

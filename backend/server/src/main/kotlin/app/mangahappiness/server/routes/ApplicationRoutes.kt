@@ -3,6 +3,7 @@ package app.mangahappiness.server.routes
 import app.mangahappiness.server.events.desktopRoutes
 import app.mangahappiness.server.events.eventRoutes
 import app.mangahappiness.server.routes.account.accountRoutes
+import app.mangahappiness.server.routes.account.accountSecurityRoutes
 import app.mangahappiness.server.routes.account.authRoutes
 import app.mangahappiness.server.routes.account.readingApiKeyRoutes
 import app.mangahappiness.server.routes.account.userRoutes
@@ -52,6 +53,7 @@ fun Route.applicationRoutes() {
     healthRoutes()
     authRoutes()
     accountRoutes()
+    accountSecurityRoutes()
     userRoutes()
     readerPreferenceRoutes()
     readingApiKeyRoutes()

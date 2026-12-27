@@ -300,6 +300,11 @@ internal class SqliteRestoreDatabase(
         if (missing(columns.getValue("webhook_headers.value_secret"))) pending += "webhooks"
         val backup = SqliteBackupDatabase.rows(connection, "backup_settings", listOf("use_password")).firstOrNull()
         if (backup != null && backup[0] == "1" && "backup:password" !in labels) pending += "backup-password"
+        // An active second factor whose secret the file lacks is turned off unless the current one is kept.
+        SqliteBackupDatabase
+            .rows(connection, "users", listOf("username", "public_id", "second_factor_confirmed_at"))
+            .filter { it[2] != null && "user:${it[1]}:second-factor" !in labels }
+            .forEach { pending += "second-factor:${it[0]}" }
         return pending
     }
 
@@ -969,6 +974,14 @@ internal class SqliteRestoreDatabase(
         connection.createStatement().use {
             it.executeUpdate(
                 "UPDATE backup_settings SET enabled = 0, disabled_reason = 'PASSWORD_MISSING' WHERE use_password = 1 AND password_secret IS NULL AND enabled = 1",
+            )
+            // A second factor without its secret is off, with its recovery codes; a setup never confirmed is dropped.
+            it.executeUpdate(
+                "UPDATE users SET second_factor_secret = NULL, second_factor_started_at = NULL, second_factor_confirmed_at = NULL, " +
+                    "second_factor_last_step = NULL WHERE second_factor_secret IS NULL OR second_factor_confirmed_at IS NULL",
+            )
+            it.executeUpdate(
+                "DELETE FROM user_recovery_codes WHERE user_id IN (SELECT id FROM users WHERE second_factor_confirmed_at IS NULL)",
             )
         }
     }

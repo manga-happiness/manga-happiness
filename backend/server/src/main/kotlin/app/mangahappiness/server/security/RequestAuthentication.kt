@@ -9,6 +9,7 @@ import app.mangahappiness.server.http.ReadingClientKey
 import app.mangahappiness.server.http.SessionKey
 import app.mangahappiness.server.http.applicationSegments
 import app.mangahappiness.server.http.blocking
+import app.mangahappiness.server.http.clientAddress
 import app.mangahappiness.server.http.components
 import app.mangahappiness.server.http.rawHeader
 import app.mangahappiness.server.http.readingClient
@@ -108,7 +109,8 @@ object RequestAuthentication {
                     return@onCall
                 }
                 val token = cookies.token(call)
-                val session = call.blocking { components.accounts.authentication.resolve(token) }
+                val address = call.clientAddress()
+                val session = call.blocking { components.accounts.authentication.resolve(token, address) }
                 if (session == null) {
                     if (token != null) cookies.clear(call)
                     return@onCall reject(call, HttpStatusCode.Unauthorized, AccountFailure.UNAUTHENTICATED)

@@ -21,11 +21,16 @@ import kotlinx.serialization.Serializable
 fun Route.userRoutes() {
     val users = application.components.accounts.userManagement
 
-    get("/api/users") { call.respondFresh(call.blocking { users.list() }.map(UserView::of)) }
+    val secondFactor = application.components.accounts.secondFactor
+
+    get("/api/users") {
+        val (list, active) = call.blocking { users.list() to secondFactor.activeUsers() }
+        call.respondFresh(list.map { UserView.of(it, it.id in active) })
+    }
 
     post("/api/users") {
         val request = call.receiveJson<UserCreationRequest>()
-        call.respondFresh(UserView.of(call.blocking { users.create(request.username, request.password, request.role) }))
+        call.respondFresh(UserView.of(call.blocking { users.create(request.username, request.password, request.role) }, false))
     }
 
     // Changes either the role or the enabled state, one atomic change checked against the last administrator.
@@ -34,7 +39,7 @@ fun Route.userRoutes() {
         val request = call.receiveJson<UserChangeRequest>()
         require((request.role == null) != (request.disabled == null))
         val user = call.blocking { request.role?.let { users.changeRole(id, it) } ?: users.setDisabled(id, checkNotNull(request.disabled)) }
-        call.respondFresh(UserView.of(user))
+        call.respondFresh(UserView.of(user, call.blocking { secondFactor.active(user.id) }))
     }
 
     post("/api/users/{id}/password") {
@@ -42,6 +47,13 @@ fun Route.userRoutes() {
         val request = call.receiveJson<PasswordResetRequest>()
         val actor = call.session()
         call.blocking { users.resetPassword(id, request.password, actor.user.id, actor.tokenHash) }
+        call.respondNoContent(CacheControls.NO_STORE)
+    }
+
+    // Turns off another account's second factor (a lost phone); its sessions end and its devices are forgotten.
+    delete("/api/users/{id}/second-factor") {
+        val id = call.pathParameter("id")
+        call.blocking { secondFactor.disableForUser(id) }
         call.respondNoContent(CacheControls.NO_STORE)
     }
 
@@ -81,8 +93,12 @@ private data class UserView(
     val role: String,
     val disabled: Boolean,
     val createdAt: Long,
+    val secondFactor: Boolean,
 ) {
     companion object {
-        fun of(user: User) = UserView(user.id, user.username.value, user.role.wire, user.disabled, user.createdAt)
+        fun of(
+            user: User,
+            secondFactor: Boolean,
+        ) = UserView(user.id, user.username.value, user.role.wire, user.disabled, user.createdAt, secondFactor)
     }
 }

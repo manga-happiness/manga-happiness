@@ -43,6 +43,7 @@ class AccountService(
                 passwordHash = hash,
                 revokeSessions = true,
                 keepSession = currentSession,
+                forgetDevices = true,
             )
         }
     }

@@ -3,6 +3,7 @@ package app.mangahappiness.server.events
 import app.mangahappiness.application.BrowserAccessFailure
 import app.mangahappiness.application.BrowserPeer
 import app.mangahappiness.application.BrowserPipe
+import app.mangahappiness.application.models.SessionClient
 import app.mangahappiness.application.stores.ChapterCheckStore
 import app.mangahappiness.domain.models.library.DiscoveryOrigin
 import app.mangahappiness.server.http.components
@@ -110,7 +111,10 @@ class DesktopAndEventsTest {
             val readerUser =
                 server.components.accounts.userManagement
                     .create("leitor", "leitor-password", "reader")
-            val reader = "${SessionCookies.NAME}=${server.components.accounts.authentication.open(readerUser).token}"
+            val reader = "${SessionCookies.NAME}=${server.components.accounts.authentication.open(
+                readerUser,
+                SessionClient("127.0.0.1"),
+            ).token}"
             val http = newHttpClient()
             val desktop = URI(server.base.replace("http", "ws") + "/api/interventions/unknown/desktop?ticket=$ticket")
             for ((cookie, status) in listOf(null to 401, reader to 403)) {

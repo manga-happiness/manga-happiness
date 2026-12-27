@@ -11,6 +11,7 @@ import app.mangahappiness.infrastructure.security.SecretCipher
 import app.mangahappiness.infrastructure.storage.FileChapterThumbnailStore
 import app.mangahappiness.infrastructure.storage.FileLibraryCoverStore
 import app.mangahappiness.infrastructure.storage.LocalChapterImportFiles
+import app.mangahappiness.infrastructure.storage.exposed.adapters.AccountSecurityPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.BackupSettingsPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.CatalogPersistenceAdapter
 import app.mangahappiness.infrastructure.storage.exposed.adapters.CategoryPersistenceAdapter
@@ -163,6 +164,7 @@ class BusinessPersistence(
                     ChapterImportSettingsPersistenceAdapter(db),
                     RepositoryRefreshPersistenceAdapter(db),
                     UserPersistenceAdapter(db),
+                    AccountSecurityPersistenceAdapter(db, cipher),
                     PublicStatePersistence(db, events, domainEvents).let { publicState ->
                         listOf(
                             publicState,

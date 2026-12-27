@@ -81,6 +81,7 @@ class UserManagementService(
                 passwordHash = hash,
                 revokeSessions = true,
                 keepSession = actorSession.takeIf { actorId == id },
+                forgetDevices = true,
             )
         }
     }

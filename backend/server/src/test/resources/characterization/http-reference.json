@@ -272,6 +272,22 @@
     }
   },
   {
+    "call": "anonymous DELETE /api/me/sessions/{id} unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "anonymous DELETE /api/me/tracker-links unknown",
     "status": 401,
     "headers": {
@@ -401,6 +417,22 @@
   },
   {
     "call": "anonymous DELETE /api/users/{id} unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous DELETE /api/users/{id}/second-factor unknown",
     "status": 401,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -1361,6 +1393,38 @@
   },
   {
     "call": "anonymous GET /api/me/reading-progress/library unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous GET /api/me/second-factor unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous GET /api/me/sessions unknown",
     "status": 401,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -3174,6 +3238,86 @@
   },
   {
     "call": "anonymous POST /api/me/reading-progress/statuses unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous POST /api/me/second-factor/confirm unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous POST /api/me/second-factor/disable unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous POST /api/me/second-factor/recovery-codes unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous POST /api/me/second-factor/setup unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "anonymous POST /api/me/sessions/end-others unknown",
     "status": 401,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -5526,6 +5670,22 @@
   },
   {
     "call": "reader DELETE /api/users/{id} unknown",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json;charset=ISO-8859-1",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "FORBIDDEN",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "reader DELETE /api/users/{id}/second-factor unknown",
     "status": 403,
     "headers": {
       "content-type": "application/json;charset=ISO-8859-1",
@@ -8757,6 +8917,7 @@
     },
     "body": {
       "backups": [],
+      "coversBytes": 69,
       "groups": [
         {
           "id": "settings",
@@ -8839,8 +9000,7 @@
         "nextRunAt": null,
         "retention": 5,
         "usePassword": false
-      },
-      "coversBytes": 69
+      }
     }
   },
   {
@@ -9118,18 +9278,18 @@
     },
     "body": [
       {
+        "alternativeTitles": [],
         "libraryId": "<library-id>",
         "nsfw": false,
         "sourceId": "test.kotlin",
-        "title": "Empty",
-        "alternativeTitles": []
+        "title": "Empty"
       },
       {
+        "alternativeTitles": [],
         "libraryId": "<library-id>",
         "nsfw": false,
         "sourceId": "test.kotlin",
-        "title": "Work",
-        "alternativeTitles": []
+        "title": "Work"
       }
     ]
   },
@@ -9373,6 +9533,7 @@
     },
     "body": {
       "addedAt": "<epoch-millis>",
+      "alternativeTitles": [],
       "chapters": [
         {
           "availableAtSource": true,
@@ -9431,8 +9592,6 @@
         "title": "Work",
         "url": null
       },
-      "obtainedAt": 10,
-      "alternativeTitles": [],
       "metadata": {
         "coverChosen": false,
         "coverStored": true,
@@ -9441,7 +9600,8 @@
         "sourceDescription": "About Work",
         "sourceTitle": "Work",
         "titleChosen": false
-      }
+      },
+      "obtainedAt": 10
     }
   },
   {
@@ -9705,6 +9865,36 @@
         "unread": 0
       }
     }
+  },
+  {
+    "call": "admin GET /api/me/second-factor seeded",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "active": false,
+      "recoveryCodesLeft": 0
+    }
+  },
+  {
+    "call": "admin GET /api/me/sessions seeded",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": [
+      {
+        "clientAddress": "127.0.0.1",
+        "createdAt": "<epoch-millis>",
+        "current": true,
+        "id": "<uuid>",
+        "lastUsedAt": "<epoch-millis>",
+        "userAgent": "Java-http-client/25.0.2"
+      }
+    ]
   },
   {
     "call": "admin GET /api/me/tracker-links seeded",
@@ -10038,6 +10228,7 @@
       "cache-control": "no-store"
     },
     "body": {
+      "alternativeTitles": [],
       "chaptersUrl": "manga/<library-id>/chapters",
       "coverUrl": "manga/<library-id>/cover?v=8950de0f039e",
       "description": "About Work",
@@ -10045,8 +10236,7 @@
       "id": "<library-id>",
       "nsfw": false,
       "status": "ongoing",
-      "title": "Work",
-      "alternativeTitles": []
+      "title": "Work"
     }
   },
   {
@@ -10118,6 +10308,7 @@
           },
           "Manga": {
             "value": {
+              "alternativeTitles": ["Another name"],
               "chaptersUrl": "manga/lib-<uuid>/chapters",
               "coverUrl": "manga/lib-<uuid>/cover?v=3a7bd3e2360a",
               "description": "A synopsis.",
@@ -10125,8 +10316,7 @@
               "id": "lib-<uuid>",
               "nsfw": false,
               "status": "ongoing",
-              "title": "Example work",
-              "alternativeTitles": ["Another name"]
+              "title": "Example work"
             }
           },
           "MangaPage": {
@@ -10380,6 +10570,13 @@
           },
           "Manga": {
             "properties": {
+              "alternativeTitles": {
+                "description": "The other names of the work, in the order the library shows them; empty when it has none. Servers before this field leave it out.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "chaptersUrl": {
                 "$ref": "#/components/schemas/Link"
               },
@@ -10424,13 +10621,6 @@
               },
               "title": {
                 "type": "string"
-              },
-              "alternativeTitles": {
-                "description": "The other names of the work, in the order the library shows them; empty when it has none. Servers before this field leave it out.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
               }
             },
             "required": ["id", "title", "description", "genres", "status", "coverUrl", "chaptersUrl", "nsfw"],
@@ -11315,6 +11505,7 @@
         "disabled": false,
         "id": "<uuid>",
         "role": "admin",
+        "secondFactor": false,
         "username": "admin"
       },
       {
@@ -11322,6 +11513,7 @@
         "disabled": false,
         "id": "<uuid>",
         "role": "reader",
+        "secondFactor": false,
         "username": "leitor"
       }
     ]
@@ -12144,6 +12336,22 @@
     "body": null
   },
   {
+    "call": "admin DELETE /api/me/sessions/{id} unknown",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "SESSION_NOT_FOUND",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "admin DELETE /api/me/tracker-links unknown",
     "status": 400,
     "headers": {
@@ -12271,6 +12479,22 @@
     }
   },
   {
+    "call": "admin DELETE /api/users/{id}/second-factor unknown",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "USER_NOT_FOUND",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
     "call": "admin HEAD /api/opds/v1.2/chapters/{chapterId}/file unknown",
     "status": 401,
     "headers": {
@@ -12328,6 +12552,23 @@
     },
     "body": {
       "code": "INVALID_REQUEST",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "admin POST /api/auth/login/second-factor unknown",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+      "set-cookie": "manga_login=<value>; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Strict"
+    },
+    "body": {
+      "code": "INVALID_CREDENTIALS",
       "httpStatus": null,
       "message": null,
       "operationId": null,
@@ -12995,6 +13236,78 @@
       "pausedUntil": null,
       "retryAfterSeconds": null
     }
+  },
+  {
+    "call": "admin POST /api/me/second-factor/confirm unknown",
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "INVALID_REQUEST",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "admin POST /api/me/second-factor/disable unknown",
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "INVALID_REQUEST",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "admin POST /api/me/second-factor/recovery-codes unknown",
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "INVALID_REQUEST",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "admin POST /api/me/second-factor/setup unknown",
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "code": "INVALID_REQUEST",
+      "httpStatus": null,
+      "message": null,
+      "operationId": null,
+      "pausedUntil": null,
+      "retryAfterSeconds": null
+    }
+  },
+  {
+    "call": "admin POST /api/me/sessions/end-others unknown",
+    "status": 204,
+    "headers": {
+      "cache-control": "no-store"
+    },
+    "body": null
   },
   {
     "call": "admin POST /api/me/tracker-links/sync unknown",

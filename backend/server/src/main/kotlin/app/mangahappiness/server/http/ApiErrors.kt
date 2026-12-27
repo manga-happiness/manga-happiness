@@ -150,10 +150,18 @@ object ApiErrors {
             val status =
                 when (error.code) {
                     AccountFailure.INVALID_CREDENTIALS, AccountFailure.UNAUTHENTICATED -> HttpStatusCode.Unauthorized
+
                     AccountFailure.FORBIDDEN -> HttpStatusCode.Forbidden
+
                     AccountFailure.TOO_MANY_ATTEMPTS -> HttpStatusCode.TooManyRequests
-                    AccountFailure.USER_NOT_FOUND, AccountFailure.API_KEY_NOT_FOUND -> HttpStatusCode.NotFound
-                    AccountFailure.CURRENT_PASSWORD_INVALID -> HttpStatusCode.UnprocessableEntity
+
+                    AccountFailure.USER_NOT_FOUND,
+                    AccountFailure.API_KEY_NOT_FOUND,
+                    AccountFailure.SESSION_NOT_FOUND,
+                    -> HttpStatusCode.NotFound
+
+                    AccountFailure.CURRENT_PASSWORD_INVALID, AccountFailure.INVALID_SECOND_FACTOR -> HttpStatusCode.UnprocessableEntity
+
                     else -> HttpStatusCode.Conflict
                 }
             error.retryAfterSeconds?.let { call.response.headers.append(HttpHeaders.RetryAfter, it.toString()) }

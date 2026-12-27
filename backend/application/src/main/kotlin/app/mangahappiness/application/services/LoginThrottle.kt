@@ -1,65 +1,105 @@
 package app.mangahappiness.application.services
 
 import app.mangahappiness.application.AccountFailure
-import java.util.concurrent.ConcurrentHashMap
 
 /**
- * In-memory sign-in throttling keyed by lower-cased username and by client address. After
- * [FREE_FAILURES] consecutive failures each further failure blocks the key for an exponentially
- * growing delay capped at [MAX_DELAY_MS]; attempts while blocked fail with `TOO_MANY_ATTEMPTS`
- * without being evaluated. A successful sign-in resets both keys. A restart clears every key,
- * which an attacker cannot trigger remotely.
+ * In-memory counts of failed sign-ins. Each attempt names its keys: the account, or instead the
+ * known device it comes from, the client address, and the separate counts of second-factor codes
+ * ([accountKey], [deviceKey], [clientKey], [secondFactorAccountKey], [secondFactorDeviceKey]).
+ *
+ * A key allows its free attempts; after them each failure blocks it for a delay that doubles from
+ * [BASE_DELAY_MS] up to [MAX_DELAY_MS]. [begin] reserves the attempt on every key at once, counting
+ * the attempts still in flight, so a burst never evaluates more than the free attempts, and past them
+ * only one attempt at a time. Attempts refused this way fail with `TOO_MANY_ATTEMPTS` and the
+ * remaining wait without being evaluated. A success clears the keys it used. A restart clears every
+ * key, which an attacker cannot trigger remotely.
  */
 class LoginThrottle(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    private class Entry(
-        val failures: Int,
-        val blockedUntil: Long,
-        val lastFailure: Long,
-    )
-
-    private val entries = ConcurrentHashMap<String, Entry>()
-
-    /** Fails with `TOO_MANY_ATTEMPTS` and the remaining wait while either key is blocked. */
-    fun check(
-        username: String,
-        client: String,
+    /** One count: [free] failures before a delay; the name is never logged. */
+    class Key(
+        val name: String,
+        val free: Int,
     ) {
-        val now = clock()
-        val wait = keys(username, client).maxOf { key -> entries[key]?.let { it.blockedUntil - now } ?: 0 }
-        if (wait > 0) throw AccountFailure(AccountFailure.TOO_MANY_ATTEMPTS, retryAfterSeconds = (wait + 999) / 1000)
+        override fun toString(): String = "Key(redacted)"
     }
 
-    fun failed(
-        username: String,
-        client: String,
+    /** A reserved attempt; exactly one of [succeeded] or [failed] ends it, [abandoned] when neither applies. */
+    inner class Attempt internal constructor(
+        private val keys: List<Key>,
     ) {
-        val now = clock()
-        keys(username, client).forEach { key ->
-            entries.compute(key) { _, previous ->
-                val consecutive = previous?.takeIf { now - it.lastFailure < FORGET_AFTER_MS }?.failures ?: 0
-                val failures = consecutive + 1
-                Entry(failures, now + delay(failures), now)
+        private var open = true
+
+        fun succeeded() = finish { keys.forEach { entries.remove(it.name) } }
+
+        fun failed() =
+            finish {
+                val now = clock()
+                keys.forEach { key ->
+                    val entry = entries.getOrPut(key.name) { Entry() }
+                    if (now - entry.lastFailure >= FORGET_AFTER_MS) entry.failures = 0
+                    entry.failures += 1
+                    entry.lastFailure = now
+                    entry.blockedUntil = now + delay(entry.failures, key.free)
+                }
+                if (entries.size >
+                    MAX_KEYS
+                ) {
+                    entries.entries.removeIf { now - it.value.lastFailure >= FORGET_AFTER_MS && it.value.inFlight == 0 }
+                }
             }
+
+        /** Ends the attempt without counting it, for a failure that says nothing about the credentials. */
+        fun abandoned() = finish {}
+
+        private fun finish(action: () -> Unit) =
+            synchronized(entries) {
+                if (!open) return@synchronized
+                open = false
+                keys.forEach { key -> entries[key.name]?.let { it.inFlight -= 1 } }
+                action()
+                keys.forEach { key -> entries[key.name]?.takeIf { it.failures == 0 && it.inFlight <= 0 }?.let { entries.remove(key.name) } }
+            }
+    }
+
+    private class Entry {
+        var failures = 0
+        var inFlight = 0
+        var blockedUntil = 0L
+        var lastFailure = 0L
+    }
+
+    private val entries = HashMap<String, Entry>()
+
+    /**
+     * Reserves an attempt on every one of [keys], or fails with `TOO_MANY_ATTEMPTS` when any of them
+     * is blocked or has its free attempts already in flight.
+     */
+    fun begin(keys: List<Key>): Attempt =
+        synchronized(entries) {
+            val now = clock()
+            var wait = 0L
+            var busy = false
+            for (key in keys) {
+                val entry = entries[key.name] ?: continue
+                if (now - entry.lastFailure >= FORGET_AFTER_MS && entry.inFlight == 0) {
+                    entries.remove(key.name)
+                    continue
+                }
+                wait = maxOf(wait, entry.blockedUntil - now)
+                if (entry.failures + entry.inFlight >= key.free && entry.inFlight > 0) busy = true
+            }
+            if (wait > 0 || busy) {
+                throw AccountFailure(AccountFailure.TOO_MANY_ATTEMPTS, retryAfterSeconds = maxOf(1, (wait + 999) / 1000))
+            }
+            keys.forEach { key -> entries.getOrPut(key.name) { Entry() }.inFlight += 1 }
+            Attempt(keys)
         }
-        if (entries.size > MAX_KEYS) entries.entries.removeIf { now - it.value.lastFailure >= FORGET_AFTER_MS }
-    }
-
-    fun succeeded(
-        username: String,
-        client: String,
-    ) {
-        keys(username, client).forEach(entries::remove)
-    }
-
-    private fun keys(
-        username: String,
-        client: String,
-    ) = listOf("user:$username", "client:$client")
 
     companion object {
         const val FREE_FAILURES = 5
+        const val CLIENT_FREE_FAILURES = 20
         const val BASE_DELAY_MS = 1_000L
         const val MAX_DELAY_MS = 5 * 60 * 1_000L
 
@@ -67,7 +107,26 @@ class LoginThrottle(
         const val FORGET_AFTER_MS = 3 * MAX_DELAY_MS
         private const val MAX_KEYS = 10_000
 
-        fun delay(failures: Int): Long =
-            if (failures < FREE_FAILURES) 0 else minOf(MAX_DELAY_MS, BASE_DELAY_MS shl minOf(failures - FREE_FAILURES, 20))
+        fun accountKey(username: String) = Key("user:$username", FREE_FAILURES)
+
+        fun deviceKey(
+            deviceHash: String,
+            userId: String,
+        ) = Key("device:$deviceHash:$userId", FREE_FAILURES)
+
+        fun clientKey(address: String) = Key("client:$address", CLIENT_FREE_FAILURES)
+
+        fun secondFactorAccountKey(userId: String) = Key("second:user:$userId", FREE_FAILURES)
+
+        fun secondFactorDeviceKey(
+            deviceHash: String,
+            userId: String,
+        ) = Key("second:device:$deviceHash:$userId", FREE_FAILURES)
+
+        /** The block after [failures] consecutive failures of a key with [free] free ones. */
+        fun delay(
+            failures: Int,
+            free: Int = FREE_FAILURES,
+        ): Long = if (failures < free) 0 else minOf(MAX_DELAY_MS, BASE_DELAY_MS shl minOf(failures - free, 20))
     }
 }

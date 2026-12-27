@@ -3,6 +3,7 @@ package app.mangahappiness.application.services
 import app.mangahappiness.application.AccountFailure
 import app.mangahappiness.application.PasswordHasher
 import app.mangahappiness.application.models.IssuedSession
+import app.mangahappiness.application.models.SessionClient
 import app.mangahappiness.application.stores.UserStore
 import app.mangahappiness.domain.models.user.PasswordPolicy
 import app.mangahappiness.domain.models.user.User
@@ -32,6 +33,7 @@ class SetupService(
     fun complete(
         username: String,
         password: String,
+        client: SessionClient = SessionClient(""),
     ): IssuedSession {
         if (!required()) throw AccountFailure(AccountFailure.SETUP_ALREADY_COMPLETED)
         val name = Username.parse(username)
@@ -42,6 +44,6 @@ class SetupService(
         val created = users.createFirst(administrator, hash)
         completed = true
         if (!created) throw AccountFailure(AccountFailure.SETUP_ALREADY_COMPLETED)
-        return authentication.open(administrator)
+        return authentication.open(administrator, client)
     }
 }
