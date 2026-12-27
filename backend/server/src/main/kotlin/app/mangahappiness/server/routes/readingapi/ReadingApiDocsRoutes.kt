@@ -1,8 +1,11 @@
 package app.mangahappiness.server.routes.readingapi
 
 import app.mangahappiness.server.http.ApiJson
+import app.mangahappiness.server.http.CONTENT_SECURITY_POLICY
 import app.mangahappiness.server.http.CacheControls
 import app.mangahappiness.server.http.JSON
+import app.mangahappiness.server.http.inlineScriptHashes
+import app.mangahappiness.server.http.pagePolicy
 import app.mangahappiness.server.http.pathParameter
 import app.mangahappiness.server.http.rawHeader
 import app.mangahappiness.server.http.respondEmpty
@@ -44,7 +47,11 @@ fun Route.readingApiDocsRoutes() {
             ApiJson.encodeToString(JsonElement.serializer(), served).encodeToByteArray()
         }
     val version = swaggerUiVersion()
-    val page: ByteArray = docsResource(DOCS_PAGE).decodeToString().replace("{{swaggerUiVersion}}", version).encodeToByteArray()
+    val html = docsResource(DOCS_PAGE).decodeToString().replace("{{swaggerUiVersion}}", version)
+    val page: ByteArray = html.encodeToByteArray()
+    // The application page policy, also allowing the page's own inline script by the hash of its served text.
+    val docsPolicy =
+        pagePolicy(inlineScriptHashes(html).also { check(it.isNotEmpty()) { "The reading API docs page has no inline script" } })
 
     route("/api/reading/v1") {
         get("/openapi.json") {
@@ -54,6 +61,7 @@ fun Route.readingApiDocsRoutes() {
         }
         get("/docs") {
             call.response.headers.append(HttpHeaders.CacheControl, CacheControls.NO_CACHE)
+            call.response.headers.append(CONTENT_SECURITY_POLICY, docsPolicy)
             call.rawHeader(HttpHeaders.ContentType, "text/html;charset=UTF-8")
             call.respondBytes(page)
         }
