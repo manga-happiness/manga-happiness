@@ -19,3 +19,7 @@ regexes = ['''^8n9A7ABDwDgEcryO5hsO1bLL9tiXVu7/2GznNeYDqUk=$''']
 [[allowlists]]
 description = "Automatic backup password of BackupApiTest"
 regexes = ['''^segredo-do-agendamento-123$''']
+
+[[allowlists]]
+description = "RFC 6238 test secret (\"12345678901234567890\" in base32) of SecondFactorRulesTest"
+regexes = ['''^GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ$''']
