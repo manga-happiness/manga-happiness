@@ -1959,10 +1959,13 @@ try {
   assert.equal(await englishPage.getByLabel('Interface language').inputValue(), 'auto');
   assert.deepEqual(await page.evaluate(() => Object.keys(localStorage)), []);
   assert.deepEqual(await page.evaluate(() => Object.keys(sessionStorage)), []);
-  // The only cookie is the HttpOnly session; the language never travels in cookies.
+  // The only cookies are the HttpOnly session and known device; the language never travels in cookies.
   assert.deepEqual(
-    (await context.cookies()).map((cookie) => [cookie.name, cookie.httpOnly]),
-    [['manga_session', true]],
+    (await context.cookies()).map((cookie) => [cookie.name, cookie.httpOnly]).sort(([a], [b]) => a.localeCompare(b)),
+    [
+      ['manga_device', true],
+      ['manga_session', true],
+    ],
   );
   await englishContext.close();
 
