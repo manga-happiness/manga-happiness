@@ -341,6 +341,7 @@
   "connection.connected": "Conectado",
   "connection.reconnecting": "Reconectando",
   "errors.INVALID_REQUEST": "Confira os campos informados.",
+  "errors.PAYLOAD_TOO_LARGE": "A requisição é grande demais para ser enviada.",
   "errors.INVALID_PREFERENCE": "A fonte recusou essa preferência.",
   "errors.STALE_JOB": "O download mudou. Atualize a lista e tente novamente.",
   "errors.INVALID_STATE": "Essa ação não está disponível no estado atual.",

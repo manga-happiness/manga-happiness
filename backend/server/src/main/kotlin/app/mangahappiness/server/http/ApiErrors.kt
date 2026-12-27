@@ -212,6 +212,9 @@ object ApiErrors {
             respond(call, HttpStatusCode.UnprocessableEntity, ApiError(error.code), CacheControls.NO_STORE)
         }
         exception<InvalidRequest> { call, _ -> respond(call, HttpStatusCode.BadRequest, invalid(), CacheControls.NO_STORE) }
+        exception<PayloadTooLarge> { call, _ ->
+            respond(call, HttpStatusCode.PayloadTooLarge, ApiError("PAYLOAD_TOO_LARGE"), CacheControls.NO_STORE)
+        }
         exception<IllegalArgumentException> { call, _ -> respond(call, HttpStatusCode.BadRequest, invalid(), CacheControls.NO_STORE) }
         exception<BadRequestException> { call, _ -> respond(call, HttpStatusCode.BadRequest, invalid(), CacheControls.NO_STORE) }
         exception<UnsupportedMediaType> { call, _ -> framework(call, HttpStatusCode.UnsupportedMediaType) }

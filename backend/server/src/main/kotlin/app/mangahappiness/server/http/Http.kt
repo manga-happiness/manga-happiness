@@ -5,18 +5,23 @@ import app.mangahappiness.application.models.AuthenticatedSession
 import app.mangahappiness.application.models.ReadingClient
 import app.mangahappiness.server.composition.ApplicationComponents
 import app.mangahappiness.server.security.RequestAuthentication
+import io.ktor.http.BadContentTypeFormatException
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.plugins.BadRequestException
+import io.ktor.server.request.contentCharset
 import io.ktor.server.request.contentType
-import io.ktor.server.request.receiveText
+import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.util.AttributeKey
 import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.core.readText
+import io.ktor.utils.io.readBuffer
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.EncodeDefault
@@ -70,6 +75,15 @@ class InvalidRequest : RuntimeException("INVALID_REQUEST")
 
 /** A request body that is not JSON: answered `415` with the framework error body. */
 class UnsupportedMediaType : RuntimeException("UNSUPPORTED_MEDIA_TYPE")
+
+/** A JSON body larger than [JSON_BODY_LIMIT]: answered `413 PAYLOAD_TOO_LARGE`. */
+class PayloadTooLarge : RuntimeException("PAYLOAD_TOO_LARGE")
+
+/**
+ * The most bytes a JSON body may have, public routes included. File uploads (chapter imports,
+ * restores, covers, Mihon backups) read their bodies as streams and keep their own limits.
+ */
+const val JSON_BODY_LIMIT: Long = 1024 * 1024
 
 internal val ComponentsKey = AttributeKey<ApplicationComponents>("app.mangahappiness.components")
 internal val SessionKey = AttributeKey<AuthenticatedSession>("app.mangahappiness.session")
@@ -134,13 +148,14 @@ suspend fun ApplicationCall.respondNoContent(cacheControl: String? = null) {
 }
 
 /**
- * Reads the JSON body as [serializer]. A body sent without a JSON media type is `415`; an empty,
- * malformed or mistyped body, and a value its model rejects, are `400 INVALID_REQUEST`.
+ * Reads the JSON body as [serializer]. A body sent without a JSON media type is `415`; one larger
+ * than [JSON_BODY_LIMIT] is `413 PAYLOAD_TOO_LARGE`; an empty, malformed or mistyped body, and a
+ * value its model rejects, are `400 INVALID_REQUEST`.
  */
 suspend fun <T> ApplicationCall.receiveJson(serializer: KSerializer<T>): T {
     val type = runCatching { request.contentType() }.getOrNull()
     if (type == null || type == ContentType.Any || !isJson(type)) throw UnsupportedMediaType()
-    val text = receiveText()
+    val text = receiveBoundedText()
     return try {
         ApiJson.decodeFromString(serializer, text)
     } catch (_: SerializationException) {
@@ -154,10 +169,10 @@ suspend inline fun <reified T> ApplicationCall.receiveJson(): T = receiveJson(se
 
 /**
  * An optional JSON body: absent or blank is null; otherwise it must be JSON and decode as
- * [serializer], like a required body.
+ * [serializer], like a required body, within the same [JSON_BODY_LIMIT].
  */
 suspend fun <T> ApplicationCall.receiveOptionalJson(serializer: KSerializer<T>): T? {
-    val text = receiveText()
+    val text = receiveBoundedText()
     if (text.isBlank()) return null
     val type = runCatching { request.contentType() }.getOrNull()
     if (type == null || type == ContentType.Any || type.contentType != "application" ||
@@ -172,6 +187,25 @@ suspend fun <T> ApplicationCall.receiveOptionalJson(serializer: KSerializer<T>):
     } catch (_: IllegalArgumentException) {
         throw InvalidRequest()
     }
+}
+
+/**
+ * The body as text, decoded like `receiveText` (the declared charset, else UTF-8), reading at most
+ * [JSON_BODY_LIMIT] bytes: a larger declared `Content-Length` is refused before anything is read,
+ * and a body without one stops being read once it passes the limit.
+ */
+private suspend fun ApplicationCall.receiveBoundedText(): String {
+    val declared = request.headers[HttpHeaders.ContentLength]?.trim()?.toLongOrNull()
+    if (declared != null && declared > JSON_BODY_LIMIT) throw PayloadTooLarge()
+    val charset =
+        try {
+            request.contentCharset() ?: Charsets.UTF_8
+        } catch (cause: BadContentTypeFormatException) {
+            throw BadRequestException("Illegal Content-Type format", cause)
+        }
+    val body = receiveChannel().readBuffer(JSON_BODY_LIMIT + 1)
+    if (body.size > JSON_BODY_LIMIT) throw PayloadTooLarge()
+    return body.readText(charset)
 }
 
 private fun isJson(type: ContentType): Boolean =

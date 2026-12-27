@@ -341,6 +341,7 @@
   "connection.connected": "Connected",
   "connection.reconnecting": "Reconnecting",
   "errors.INVALID_REQUEST": "Check the fields you entered.",
+  "errors.PAYLOAD_TOO_LARGE": "The request is too large to send.",
   "errors.INVALID_PREFERENCE": "The source rejected this preference.",
   "errors.STALE_JOB": "The download changed. Refresh the list and try again.",
   "errors.INVALID_STATE": "This action is not available in the current state.",
