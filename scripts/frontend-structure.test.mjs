@@ -216,6 +216,39 @@ test('the production cache contract requires hashing and reserves the root and m
   assert.match(checkStaticDelivery(workspace, directory).join('\n'), /reserved output/);
 });
 
+test('the production build never inlines critical CSS, whose inline loader the content security policy blocks', async () => {
+  const directory = resolve(repository, 'frontend');
+  const workspace = JSON.parse(await readFile(join(directory, 'angular.json'), 'utf8'));
+  const build = workspace.projects.management.architect.build;
+  const production = build.configurations.production;
+
+  assert.deepEqual(checkStaticDelivery(workspace, directory), []);
+
+  for (const optimization of [
+    undefined,
+    true,
+    {},
+    { scripts: true },
+    { styles: true },
+    { styles: {} },
+    { styles: { minify: true } },
+    { styles: { inlineCritical: true } },
+  ]) {
+    production.optimization = optimization;
+    assert.match(checkStaticDelivery(workspace, directory).join('\n'), /inlineCritical/, JSON.stringify(optimization));
+  }
+
+  for (const optimization of [false, { styles: false }, { styles: { inlineCritical: false } }]) {
+    production.optimization = optimization;
+    assert.deepEqual(checkStaticDelivery(workspace, directory), [], JSON.stringify(optimization));
+  }
+
+  // Without a production value, the build options decide.
+  delete production.optimization;
+  build.options.optimization = { styles: { inlineCritical: false } };
+  assert.deepEqual(checkStaticDelivery(workspace, directory), []);
+});
+
 test('ESLint rejects inline component resources and untranslated external templates', async () => {
   const eslint = new ESLint({ cwd: repository });
   const lint = async (path, text) =>

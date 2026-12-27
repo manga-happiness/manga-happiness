@@ -209,6 +209,17 @@ export function checkStaticDelivery(workspace, directory) {
     problems.push('frontend/angular.json: production must set outputHashing to "all"');
   }
 
+  // Critical CSS inlining loads the stylesheet through inline code in index.html (a script that
+  // swaps `media`, or an `onload` handler), which the server's content security policy
+  // (`script-src 'self'`) blocks. Optimization is on unless disabled.
+  const optimization = production?.optimization ?? build?.options?.optimization ?? true;
+  const styles = typeof optimization === 'object' && optimization !== null ? (optimization.styles ?? true) : optimization;
+  const inlineCritical = typeof styles === 'object' && styles !== null ? (styles.inlineCritical ?? true) : styles;
+
+  if (inlineCritical !== false) {
+    problems.push('frontend/angular.json: production must set optimization.styles.inlineCritical to false');
+  }
+
   for (const asset of production?.assets ?? build?.options?.assets ?? []) {
     let output = asset.output ?? '';
 
