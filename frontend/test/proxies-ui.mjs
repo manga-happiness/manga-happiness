@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { watchContentSecurity } from './content-security.mjs';
 import { launchBackend } from './runner-fixture.mjs';
 
 const project = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
@@ -48,6 +49,7 @@ try {
   const executablePath = process.env.MANGA_BROWSER_EXECUTABLE || (process.platform === 'win32' && existsSync(chrome) ? chrome : undefined);
 
   browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+  const cspViolations = watchContentSecurity(browser);
   const open = async (locale) => {
     const context = await browser.newContext({ baseURL: base, viewport: { width: 1280, height: 900 }, locale });
 
@@ -108,6 +110,7 @@ try {
   assert.equal(await en.page.getByLabel('Name', { exact: true }).inputValue(), 'Local');
   await en.page.getByText('The username and password are sent to the HTTP proxy without TLS.').waitFor();
   await en.context.close();
+  assert.deepEqual(cspViolations, [], 'content security policy violations');
   console.log('Proxy screens rendered in pt-BR and en-US. A draft was tested before saving.');
 } finally {
   await browser?.close();

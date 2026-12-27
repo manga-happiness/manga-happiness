@@ -10,6 +10,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
+import { watchContentSecurity } from './content-security.mjs';
 import { launchBackend } from './runner-fixture.mjs';
 
 const project = fileURLToPath(new URL('../../', import.meta.url));
@@ -200,6 +201,7 @@ try {
         ? { executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' }
         : {}),
   });
+  const cspViolations = watchContentSecurity(browser);
   const context = await browser.newContext({
     locale: 'pt-BR',
     viewport: { width: 1440, height: 1000 },
@@ -1182,6 +1184,7 @@ try {
   await page.goto(base + '/sources/repositories');
   await page.getByText(offlineDocument.name, { exact: true }).waitFor();
   assert.deepEqual(errors, []);
+  assert.deepEqual(cspViolations, [], 'content security policy violations');
   const logs = diagnostics();
 
   assert.ok(!logs.includes(repositoryToken) && !logs.includes(authorizationValue));

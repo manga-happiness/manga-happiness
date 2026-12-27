@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { watchContentSecurity } from './content-security.mjs';
 import { runnerArguments, storeControlledSource } from './runner-fixture.mjs';
 
 const project = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
@@ -230,6 +231,7 @@ try {
   const executablePath = process.env.MANGA_BROWSER_EXECUTABLE || (process.platform === 'win32' && existsSync(chrome) ? chrome : undefined);
 
   browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+  const cspViolations = watchContentSecurity(browser);
   const errors = [];
   const open = async (cookie, locale = 'pt-BR', viewport = { width: 1280, height: 900 }) => {
     const context = await browser.newContext({ viewport, locale });
@@ -618,6 +620,7 @@ try {
   await page.close();
 
   assert.deepEqual(errors, [], 'no page errors');
+  assert.deepEqual(cspViolations, [], 'content security policy violations');
   console.log('NSFW UI: all scenarios passed');
 } catch (error) {
   await page?.screenshot({ path: path.join(artifacts, 'failure.png') }).catch(() => {});

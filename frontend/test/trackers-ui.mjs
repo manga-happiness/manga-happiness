@@ -15,6 +15,7 @@ import path from 'node:path';
 import { runnerArguments, storeControlledSource } from './runner-fixture.mjs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { watchContentSecurity } from './content-security.mjs';
 
 const project = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const owned = await mkdtemp(path.join(tmpdir(), 'manga-trackers-'));
@@ -349,6 +350,7 @@ try {
   const executablePath = process.env.MANGA_BROWSER_EXECUTABLE || (process.platform === 'win32' && existsSync(chrome) ? chrome : undefined);
 
   browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+  const cspViolations = watchContentSecurity(browser);
   const errors = [];
   const open = async (username, locale) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale });
@@ -586,6 +588,7 @@ try {
   assert.deepEqual(trackerState.seenPasswords, ['wrong', KITSU_PASSWORD]);
   assert.ok(!logs.includes(KITSU_PASSWORD) && !logs.includes('fixture-secret'), 'no secret in the logs');
   assert.deepEqual(errors, []);
+  assert.deepEqual(cspViolations, [], 'content security policy violations');
   console.log('Trackers UI: passed');
 } finally {
   await browser?.close();

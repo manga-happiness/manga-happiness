@@ -10,6 +10,7 @@ import { launchBackend, storeControlledSource } from './runner-fixture.mjs';
 import { crc32, gunzipSync, gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { watchContentSecurity } from './content-security.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const project = path.resolve(root);
@@ -130,6 +131,7 @@ try {
     headless: true,
     ...(executablePath ? { executablePath } : {}),
   });
+  const cspViolations = watchContentSecurity(browser);
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
     locale: 'pt-BR',
@@ -2406,6 +2408,7 @@ try {
   assert.equal(await prefixedPage.getByLabel('Validade das buscas (minutos)').inputValue(), '30');
   await prefixedContext.close();
   assert.deepEqual(errors, []);
+  assert.deepEqual(cspViolations, [], 'content security policy violations');
   assert.deepEqual(foreignRequests, []);
   const report = {
     application: 'Ktor + stdio runner + controlled source',

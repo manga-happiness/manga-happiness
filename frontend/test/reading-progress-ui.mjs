@@ -11,6 +11,7 @@ import path from 'node:path';
 import { launchBackend, storeControlledSource } from './runner-fixture.mjs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { watchContentSecurity } from './content-security.mjs';
 
 const project = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const owned = await mkdtemp(path.join(tmpdir(), 'manga-progress-'));
@@ -138,6 +139,7 @@ try {
   const executablePath = process.env.MANGA_BROWSER_EXECUTABLE || (process.platform === 'win32' && existsSync(chrome) ? chrome : undefined);
 
   browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+  const cspViolations = watchContentSecurity(browser);
   const errors = [];
   const open = async (username, locale) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale });
@@ -567,6 +569,7 @@ try {
     await mobileCalendar.getByRole('button', { name: 'Fechar calendário' }).click();
 
     assert.deepEqual(errors, []);
+    assert.deepEqual(cspViolations, [], 'content security policy violations');
     console.log('Chapter updates UI: passed');
   } else if (historyOnly) {
     const first = await open('ana', 'pt-BR');
@@ -653,6 +656,7 @@ try {
     await empty.waitFor();
     assert.deepEqual(await chapterState(1), partial);
     assert.deepEqual(errors, []);
+    assert.deepEqual(cspViolations, [], 'content security policy violations');
     console.log('Reading history UI: passed');
   } else if (statusOnly) {
     const first = await open('ana', 'pt-BR');
@@ -806,6 +810,7 @@ try {
     await curator.page.getByText('Nenhum resultado corresponde ao status selecionado.').waitFor();
 
     assert.deepEqual(errors, []);
+    assert.deepEqual(cspViolations, [], 'content security policy violations');
     console.log('Chapter status filter UI: passed');
   } else {
     // A reader starts the work from the action before the list, using only the keyboard.
@@ -1340,6 +1345,7 @@ try {
     );
 
     assert.deepEqual(errors, []);
+    assert.deepEqual(cspViolations, [], 'content security policy violations');
     console.log('Reading progress UI: passed');
   }
 } finally {
