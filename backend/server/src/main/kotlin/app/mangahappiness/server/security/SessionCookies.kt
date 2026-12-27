@@ -1,5 +1,6 @@
 package app.mangahappiness.server.security
 
+import app.mangahappiness.server.http.isHttps
 import app.mangahappiness.server.http.session
 import io.ktor.http.HttpHeaders
 import io.ktor.server.application.ApplicationCall
@@ -10,7 +11,8 @@ import java.util.Locale
 
 /**
  * The session cookie: `HttpOnly`, `SameSite=Strict`, `Path` of the deployment prefix ([path], `/`
- * at the root), and `Secure` when the request or the configured public URL uses HTTPS. These cookies authenticate application users and are
+ * at the root), and `Secure` when the configured public URL uses HTTPS or the request arrived over
+ * HTTPS, directly or through a local reverse proxy ([isHttps]). These cookies authenticate application users and are
  * unrelated to source CookieJars, which stay in the runtime volume.
  */
 class SessionCookies(
@@ -50,10 +52,7 @@ class SessionCookies(
         maxAgeSeconds: Long,
     ) {
         val expires = if (maxAgeSeconds > 0) clock() + maxAgeSeconds * 1000 else 0
-        val secure =
-            secureByConfiguration ||
-                call.request.local.scheme
-                    .equals("https", ignoreCase = true)
+        val secure = secureByConfiguration || call.isHttps()
         val cookie =
             buildString {
                 append(NAME).append('=').append(value)

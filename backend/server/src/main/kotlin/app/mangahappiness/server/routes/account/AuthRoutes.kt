@@ -4,6 +4,7 @@ import app.mangahappiness.application.models.IssuedSession
 import app.mangahappiness.domain.models.user.User
 import app.mangahappiness.server.http.CacheControls
 import app.mangahappiness.server.http.blocking
+import app.mangahappiness.server.http.clientAddress
 import app.mangahappiness.server.http.components
 import app.mangahappiness.server.http.receiveJson
 import app.mangahappiness.server.http.respondFresh
@@ -37,7 +38,7 @@ fun Route.authRoutes() {
 
     post("/api/auth/login") {
         val credentials = call.receiveJson<CredentialsRequest>()
-        val address = call.request.local.remoteAddress
+        val address = call.clientAddress()
         call.signedIn(call.blocking { components.accounts.authentication.login(credentials.username, credentials.password, address) })
     }
 
