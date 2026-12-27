@@ -15,16 +15,21 @@ class BasePath private constructor(
     /** The `Path` attribute of the session cookie. */
     val cookiePath: String get() = "$prefix/"
 
-    /** The path of [raw] below the prefix, or `null` when [raw] is outside it (the bare prefix included). */
-    fun strip(raw: String): String? =
+    private val segments: List<String> = if (prefix.isEmpty()) emptyList() else prefix.removePrefix("/").split('/')
+
+    /**
+     * The path [segments][path] below the prefix, or `null` when [path] is outside it (the bare prefix
+     * included). [path] holds the segments routing compares, so `/exemplo//api` is below `/exemplo`.
+     */
+    fun strip(path: List<String>): List<String>? =
         when {
-            isRoot -> raw
-            raw.startsWith("$prefix/") -> raw.substring(prefix.length)
+            isRoot -> path
+            path.size > segments.size && path.subList(0, segments.size) == segments -> path.drop(segments.size)
             else -> null
         }
 
-    /** Whether [raw] is exactly the prefix, without its trailing slash. */
-    fun isBare(raw: String): Boolean = !isRoot && raw == prefix
+    /** Whether the path [segments][path] are exactly the prefix, without its trailing slash. */
+    fun isBare(path: List<String>): Boolean = !isRoot && path == segments
 
     /**
      * The public base of the application: the origin of [publicUrl] followed by the prefix. The path

@@ -1,5 +1,7 @@
 package app.mangahappiness.server.composition
 
+import app.mangahappiness.server.http.pathOf
+import app.mangahappiness.server.http.routingSegments
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -15,8 +17,8 @@ class BasePathTest {
             assertTrue(root.isRoot, value)
             assertEquals("", root.prefix)
             assertEquals("/", root.cookiePath)
-            assertEquals("/api/health", root.strip("/api/health"))
-            assertFalse(root.isBare("/"))
+            assertEquals(listOf("api", "health"), root.strip(routingSegments("/api/health")))
+            assertFalse(root.isBare(routingSegments("/")))
         }
     }
 
@@ -40,13 +42,18 @@ class BasePathTest {
     @Test
     fun `paths are stripped only below the prefix`() {
         val path = BasePath.parse("/exemplo")
-        assertEquals("/api/health", path.strip("/exemplo/api/health"))
-        assertEquals("/", path.strip("/exemplo/"))
-        assertNull(path.strip("/exemplo"))
-        assertNull(path.strip("/api/health"))
-        assertNull(path.strip("/exemplo2/api/health"))
-        assertTrue(path.isBare("/exemplo"))
-        assertFalse(path.isBare("/exemplo/"))
+
+        fun strip(raw: String) = path.strip(routingSegments(raw))?.let(::pathOf)
+        assertEquals("/api/health", strip("/exemplo/api/health"))
+        assertEquals("/api/health", strip("/exemplo//api/health"))
+        assertEquals("/api/health", strip("//exemplo/api/health"))
+        assertEquals("/api/health", strip("/%65xemplo/api/health"))
+        assertEquals("/", strip("/exemplo/"))
+        assertNull(strip("/exemplo"))
+        assertNull(strip("/api/health"))
+        assertNull(strip("/exemplo2/api/health"))
+        assertTrue(path.isBare(routingSegments("/exemplo")))
+        assertFalse(path.isBare(routingSegments("/exemplo/")))
         assertEquals("/exemplo/", path.cookiePath)
     }
 

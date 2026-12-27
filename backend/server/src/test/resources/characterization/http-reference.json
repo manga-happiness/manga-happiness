@@ -9979,18 +9979,15 @@
   },
   {
     "call": "key GET /api/reading/v1/chapters/{chapterId}/pages/{pageId} seeded",
-    "status": 401,
+    "status": 404,
     "headers": {
-      "content-type": "application/json;charset=ISO-8859-1",
-      "cache-control": "no-store"
+      "content-type": "application/json"
     },
     "body": {
-      "code": "UNAUTHENTICATED",
-      "httpStatus": null,
-      "message": null,
-      "operationId": null,
-      "pausedUntil": null,
-      "retryAfterSeconds": null
+      "error": "Not Found",
+      "path": "/api/reading/v1/chapters/<chapter-id-0>/pages/",
+      "status": 404,
+      "timestamp": "<instant>"
     }
   },
   {

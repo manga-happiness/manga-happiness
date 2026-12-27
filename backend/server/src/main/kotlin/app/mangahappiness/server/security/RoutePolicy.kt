@@ -1,6 +1,7 @@
 package app.mangahappiness.server.security
 
 import app.mangahappiness.domain.models.user.UserRole
+import app.mangahappiness.server.http.routingSegments
 import app.mangahappiness.server.http.session
 
 /** Minimum access of an API route; [role] is null only for [PUBLIC]. */
@@ -28,8 +29,10 @@ enum class RouteAuthentication {
 /**
  * The single declaration of who may call each API route and WebSocket path, and how they
  * authenticate. Every route registered under `/api` must appear here (the route coverage test walks
- * the server's routing tree and fails otherwise); a request no rule matches still requires a
- * signed-in user, so an undeclared route is never public and never accepts a reading key.
+ * the server's routing tree and fails otherwise). Paths are compared in the segments routing uses
+ * ([routingSegments]), so every spelling of a path gets the rule of the route it reaches; an `/api`
+ * request no rule declares answers `404` (or `405` when its path is declared for other methods)
+ * before routing, so an undeclared route is never reached at all.
  */
 object RoutePolicy {
     class Rule(
@@ -43,15 +46,19 @@ object RoutePolicy {
         /** Variable segments make a rule less specific; among equals, the longer pattern wins. */
         internal val variables: Int = segments.count { it.startsWith('{') }
 
-        /** True when [path] has as many segments and every literal segment is equal. */
-        fun matches(path: String): Boolean {
-            val parts = path.removePrefix("/").split('/')
-            return parts.size == segments.size &&
+        /** True when [path] has as many segments and every literal segment is equal, as routing compares them. */
+        fun matches(path: String): Boolean = matches(routingSegments(path))
+
+        /**
+         * True when the decoded [parts] are as many as the segments of the pattern and every literal
+         * segment is equal; a variable segment takes any non-empty value, an encoded `/` included.
+         */
+        fun matches(parts: List<String>): Boolean =
+            parts.size == segments.size &&
                 segments.indices.all { index ->
                     val segment = segments[index]
                     if (segment.startsWith('{')) parts[index].isNotEmpty() else segment == parts[index]
                 }
-        }
     }
 
     private val table = mutableListOf<Rule>()
@@ -530,24 +537,14 @@ object RoutePolicy {
     val rules: List<Rule> get() = table
 
     /**
-     * Access of a request. The most specific matching rule wins, so literal segments such as
-     * `/api/library/resolve` take precedence over `{sourceId}/{mangaId}` patterns. HEAD follows
-     * GET; an unmatched route requires a signed-in reader.
+     * The rule of a request, or `null` when no rule declares it. The most specific matching rule
+     * wins, so literal segments such as `/api/library/resolve` take precedence over
+     * `{sourceId}/{mangaId}` patterns. HEAD follows GET. [path] holds the segments routing compares,
+     * below the deployment prefix.
      */
-    fun access(
+    fun rule(
         method: String,
-        path: String,
-    ): RouteAccess = match(method, path)?.access ?: RouteAccess.READER
-
-    /** How a request authenticates, by the same rule as [access]; an unmatched route needs a session. */
-    fun authentication(
-        method: String,
-        path: String,
-    ): RouteAuthentication = match(method, path)?.authentication ?: RouteAuthentication.SESSION
-
-    private fun match(
-        method: String,
-        path: String,
+        path: List<String>,
     ): Rule? {
         val effective = if (method == "HEAD") "GET" else method
         return table
@@ -555,14 +552,32 @@ object RoutePolicy {
             .minWithOrNull(compareBy<Rule> { it.variables }.thenByDescending { it.pattern.length })
     }
 
+    /** Access of a request by [rule], or `null` when no rule declares it. */
+    fun access(
+        method: String,
+        path: String,
+    ): RouteAccess? = rule(method, routingSegments(path))?.access
+
+    /** How a request authenticates, by the same rule as [access], or `null` when no rule declares it. */
+    fun authentication(
+        method: String,
+        path: String,
+    ): RouteAuthentication? = rule(method, routingSegments(path))?.authentication
+
     /** True when [path] matches [pattern] segment by segment. */
     fun matches(
         pattern: String,
         path: String,
+    ): Boolean = matches(pattern, routingSegments(path))
+
+    /** True when the routing segments [path] match [pattern] segment by segment. */
+    fun matches(
+        pattern: String,
+        path: List<String>,
     ): Boolean = Rule("GET", pattern, RouteAccess.READER, RouteAuthentication.SESSION).matches(path)
 
     /** The methods declared for [path], for the `Allow` header of a `405`; HEAD follows GET. */
-    fun methods(path: String): List<String> = table.filter { it.matches(path) }.map { it.method }.distinct()
+    fun methods(path: List<String>): List<String> = table.filter { it.matches(path) }.map { it.method }.distinct()
 
     /** True when a rule declares exactly this method and pattern (variable names aside). */
     fun declares(

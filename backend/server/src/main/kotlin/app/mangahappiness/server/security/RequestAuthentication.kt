@@ -7,7 +7,7 @@ import app.mangahappiness.server.http.ApiJson
 import app.mangahappiness.server.http.CacheControls
 import app.mangahappiness.server.http.ReadingClientKey
 import app.mangahappiness.server.http.SessionKey
-import app.mangahappiness.server.http.applicationPath
+import app.mangahappiness.server.http.applicationSegments
 import app.mangahappiness.server.http.blocking
 import app.mangahappiness.server.http.components
 import app.mangahappiness.server.http.rawHeader
@@ -24,7 +24,9 @@ import java.net.URI
 import java.util.Base64
 
 /**
- * Authenticates every `/api` request and applies [RoutePolicy], before routing. While no user
+ * Authenticates every `/api` request and applies [RoutePolicy], before routing, to the path segments
+ * routing itself compares, so no spelling of a path skips its rule. An `/api` request no rule
+ * declares answers `404` (`405` for a declared path and another method). While no user
  * exists only public routes answer, everything else is `409 SETUP_REQUIRED`. Session routes accept
  * only the session cookie, reading API routes only the [API_KEY_HEADER] and OPDS routes only HTTP
  * Basic with the user [OPDS_USER] and a key with the OPDS scope as the password (the cookie is ignored
@@ -60,21 +62,27 @@ object RequestAuthentication {
             }
 
             onCall { call ->
-                val path = call.applicationPath()
-                if (!path.startsWith("/api/")) return@onCall
+                // The segments routing compares: `//api/users` and `/%61pi/users` are `/api/users` here too.
+                val path = call.applicationSegments()
+                if (path.firstOrNull() != "api") return@onCall
                 val method = call.request.httpMethod.value
                 // The desktop WebSocket upgrade is a GET; like unsafe methods, it never crosses origins.
                 val desktop = RoutePolicy.matches(RoutePolicy.DESKTOP_PATH, path)
                 if ((method !in SAFE_METHODS || desktop) && !sameOrigin(call)) {
                     return@onCall reject(call, HttpStatusCode.Forbidden, AccountFailure.FORBIDDEN)
                 }
-                val access = RoutePolicy.access(method, path)
+                // An undeclared request never reaches a handler; StatusPages gives the bare status its body.
+                val rule =
+                    RoutePolicy.rule(method, path) ?: return@onCall call.respond(
+                        if (RoutePolicy.methods(path).isEmpty()) HttpStatusCode.NotFound else HttpStatusCode.MethodNotAllowed,
+                    )
+                val access = rule.access
                 if (access == RouteAccess.PUBLIC) return@onCall
                 if (call.blocking { components.accounts.setup.required() }) {
                     return@onCall reject(call, HttpStatusCode.Conflict, AccountFailure.SETUP_REQUIRED)
                 }
                 val role = checkNotNull(access.role)
-                if (RoutePolicy.authentication(method, path) == RouteAuthentication.OPDS_BASIC) {
+                if (rule.authentication == RouteAuthentication.OPDS_BASIC) {
                     if (!call.blocking { components.opds.settings.allowed() }) {
                         call.response.headers.append(HttpHeaders.CacheControl, CacheControls.NO_STORE)
                         return@onCall call.respond(HttpStatusCode.NotFound, "")
@@ -90,7 +98,7 @@ object RequestAuthentication {
                     call.attributes.put(ReadingClientKey, client)
                     return@onCall
                 }
-                if (RoutePolicy.authentication(method, path) == RouteAuthentication.API_KEY) {
+                if (rule.authentication == RouteAuthentication.API_KEY) {
                     val key = call.request.headers[API_KEY_HEADER]
                     val client =
                         call.blocking { components.accounts.readingApiKeys.authenticate(key) }

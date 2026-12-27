@@ -233,7 +233,12 @@ object ApiErrors {
         status(HttpStatusCode.NotFound) { status -> if (content is HttpStatusCodeContent) framework(call, status) }
         status(HttpStatusCode.MethodNotAllowed) { status ->
             if (content !is HttpStatusCodeContent) return@status
-            val allowed = RoutePolicy.methods(call.applicationPath()).ifEmpty { listOf("GET") }
+            val allowed =
+                runCatching {
+                    RoutePolicy.methods(
+                        call.applicationSegments(),
+                    )
+                }.getOrDefault(emptyList()).ifEmpty { listOf("GET") }
             call.response.headers.append(HttpHeaders.Allow, allowed.joinToString(", "))
             framework(call, status)
         }

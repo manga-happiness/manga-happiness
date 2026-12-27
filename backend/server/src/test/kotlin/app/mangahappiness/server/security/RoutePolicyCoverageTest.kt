@@ -17,6 +17,7 @@ import io.ktor.server.routing.getAllRoutes
 import io.ktor.server.routing.routing
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -77,11 +78,41 @@ class RoutePolicyCoverageTest {
             val credentials = """{"username":"${TestSessions.ADMIN}","password":"${TestSessions.PASSWORD}"}"""
             assertEquals(200, send("POST", "/exemplo/api/setup", credentials).statusCode())
             val exposed =
-                routes.mapNotNull { (method, pattern) ->
+                routes.flatMap { (method, pattern) ->
                     val path = pattern.replace(Regex("""\{[^}]*}"""), "x")
-                    if (RoutePolicy.access(method, path) == RouteAccess.PUBLIC) return@mapNotNull null
-                    val status = send(method, "/exemplo$path").statusCode()
-                    "$method /exemplo$path answered $status".takeIf { status != 401 }
+                    if (RoutePolicy.access(method, path) == RouteAccess.PUBLIC) return@flatMap emptyList()
+                    spellings("/exemplo$path").mapNotNull { spelled ->
+                        val status = send(method, spelled).statusCode()
+                        "$method $spelled answered $status".takeIf { status != 401 }
+                    }
+                }
+            assertEquals(emptyList<String>(), exposed)
+        }
+    }
+
+    @Test
+    fun `every spelling of a protected route still requires a credential`() {
+        TestServer.start(directory).use { server ->
+            val http = HttpClient.newHttpClient()
+            TestSessions.signIn("${server.base}/api", "/setup", TestSessions.ADMIN, TestSessions.PASSWORD)
+            val exposed =
+                apiRoutes(server.application).flatMap { (method, pattern) ->
+                    val path = pattern.replace(Regex("""\{[^}]*}"""), "x")
+                    if (RoutePolicy.access(method, path) == RouteAccess.PUBLIC) return@flatMap emptyList()
+                    spellings(path).mapNotNull { spelled ->
+                        val status =
+                            http
+                                .send(
+                                    HttpRequest
+                                        .newBuilder(URI(server.base + spelled))
+                                        .timeout(Duration.ofSeconds(30))
+                                        .header("Content-Type", "application/json")
+                                        .method(method, HttpRequest.BodyPublishers.noBody())
+                                        .build(),
+                                    HttpResponse.BodyHandlers.discarding(),
+                                ).statusCode()
+                        "$method $spelled answered $status".takeIf { status != 401 }
+                    }
                 }
             assertEquals(emptyList<String>(), exposed)
         }
@@ -107,7 +138,10 @@ class RoutePolicyCoverageTest {
     @Test
     fun `the policy resolves access and authentication by the most specific rule`() {
         assertFalse(RoutePolicy.declares("GET", "/api/new-route"))
-        assertEquals(RouteAccess.READER, RoutePolicy.access("GET", "/api/new-route"))
+        assertNull(RoutePolicy.access("GET", "/api/new-route"))
+        assertEquals(RouteAccess.ADMIN, RoutePolicy.access("GET", "//api/users"))
+        assertEquals(RouteAccess.ADMIN, RoutePolicy.access("GET", "/%61pi/%75sers"))
+        assertNull(RoutePolicy.access("GET", "/api/users/"))
         assertEquals(RouteAccess.READER, RoutePolicy.access("GET", "/api/library/resolve"))
         assertEquals(RouteAccess.CURATOR, RoutePolicy.access("GET", "/api/interventions/abc/desktop"))
         assertEquals(RouteAccess.ADMIN, RoutePolicy.access("PUT", "/api/sources/a%2Fb/preferences"))
@@ -124,11 +158,30 @@ class RoutePolicyCoverageTest {
         assertTrue(RoutePolicy.rules.filter { it.pattern in documentation }.all { it.access == RouteAccess.PUBLIC })
         assertEquals(RouteAuthentication.API_KEY, RoutePolicy.authentication("GET", "/api/reading/v1/chapters/c1/pages/p1"))
         assertEquals(RouteAuthentication.API_KEY, RoutePolicy.authentication("HEAD", "/api/reading/v1/manga"))
-        assertEquals(RouteAuthentication.SESSION, RoutePolicy.authentication("POST", "/api/reading/v1/manga"))
+        assertNull(RoutePolicy.authentication("POST", "/api/reading/v1/manga"))
         assertEquals(RouteAuthentication.SESSION, RoutePolicy.authentication("POST", "/api/me/reading-api-keys"))
         assertEquals(RouteAuthentication.SESSION, RoutePolicy.authentication("PATCH", "/api/me/reading-api-keys/abc"))
         assertEquals(RouteAuthentication.SESSION, RoutePolicy.authentication("DELETE", "/api/me/reading-api-keys/abc"))
-        assertEquals(RouteAuthentication.SESSION, RoutePolicy.authentication("GET", "/api/new-route"))
+        assertNull(RoutePolicy.authentication("GET", "/api/new-route"))
+    }
+
+    /**
+     * The canonical [path] and the spellings routing reads as the same route: a repeated slash before
+     * each segment and each literal segment with its first letter percent-encoded.
+     */
+    private fun spellings(path: String): List<String> {
+        val segments = path.removePrefix("/").split('/')
+        val doubled = segments.indices.map { index -> "/" + segments.mapIndexed { i, s -> if (i == index) "/$s" else s }.joinToString("/") }
+        val encoded =
+            segments.indices
+                .filter { segments[it].firstOrNull()?.isLetter() == true && segments[it] != "x" }
+                .map { index ->
+                    "/" +
+                        segments
+                            .mapIndexed { i, s -> if (i == index) "%" + "%02X".format(s[0].code) + s.substring(1) else s }
+                            .joinToString("/")
+                }
+        return listOf(path) + doubled + encoded
     }
 
     private fun undeclared(routes: List<Pair<String, String>>): List<String> =
