@@ -454,8 +454,14 @@ they live in business SQLite (`users`, `user_sessions`) as SHA-256 token hashes,
 and the token travels only in the HttpOnly `manga_session` cookie, never in
 responses, logs, events or URLs. Every new API route or WebSocket path declares its
 minimum role in `RoutePolicy` (backend/server); the coverage test fails otherwise.
+Authorization, the deployment prefix and every path comparison use the segments Ktor
+routing compares (`routingSegments`: empty segments dropped, each segment decoded on its
+own), never the raw path, so `//api/users` or `/%61pi/users` need exactly what
+`/api/users` needs; an `/api` request no rule declares answers `404` (`405` for a declared
+path and another method) before routing, and the coverage test checks every route under
+those spellings.
 Reversible secrets (distribution headers, tracker clients, tracker tokens, API
-keys, webhook header values and proxy credentials) live only in business SQLite, encrypted with AES-256-GCM under the
+keys, webhook header values, proxy credentials and second-factor TOTP secrets) live only in business SQLite, encrypted with AES-256-GCM under the
 `MANGA_SECRETS_KEY` environment variable and bound to their row; never in loose
 files, logs, events or ordinary responses. A missing or wrong key stops startup.
 Only the explicit repository editing endpoint returns header values, only the
@@ -754,9 +760,32 @@ Accounts, keys and outbound traffic:
   the write transaction. Only health, setup status, setup and sign-in are public,
   and routes no rule matches require a session. Reject unsafe methods whose
   `Origin` is not this application.
-- The session cookie is `HttpOnly`, `SameSite=Strict`, `Path=/`, and `Secure` under
-  HTTPS. Re-read the user on every request; disabling a user or changing or
-  resetting a password ends their other sessions in the same transaction. The
+- The session cookie is `HttpOnly`, `SameSite=Strict`, `Path=<prefix>/`, and `Secure`
+  when `MANGA_PUBLIC_URL` is HTTPS or the request arrived over HTTPS; the known-device
+  cookie `manga_device` and the pending code-step cookie `manga_login` share those
+  attributes. Re-read the user on every request; disabling a user or changing or
+  resetting a password ends their other sessions in the same transaction, and a password
+  change or reset also forgets the user's known devices. A session ends 30 days after its
+  last use and at the latest 90 days after its sign-in.
+- `X-Forwarded-For` and `X-Forwarded-Proto` count only from loopback, private or
+  link-local connections, by their last value (`ClientConnection.kt`), with no setting;
+  without a proxy nothing changes. Nothing that protects an account depends on them:
+  failed sign-ins count per account, or instead per known device of the account, and per
+  client address, with reserved attempts so a burst never passes the free ones, and the
+  password checks of unknown browsers wait in a bounded queue that leaves one slot to
+  known devices.
+- The optional second factor is TOTP (RFC 6238, `SecondFactorBusinessService`) with ten
+  one-use recovery codes stored as SHA-256 hashes; a code is accepted only after the last
+  accepted step. A correct password of an account with it opens a single-use code step of
+  5 minutes and 5 wrong codes before any session exists. Reading API keys and OPDS never
+  ask for it. Known devices and pending code steps never enter backups; a restore leaves an
+  account with the second factor only when its secret comes from the file or is kept.
+- The server sets its own security headers on every response (`SecurityHeaders`):
+  `nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`, a restrictive
+  `Permissions-Policy`, a content security policy (`'self'` only, `'unsafe-inline'` for
+  styles alone, the Swagger page's own script by hash, `default-src 'none'; sandbox` for
+  the other `/api` answers) and HSTS only over HTTPS. JSON request bodies are limited to
+  1 MiB while they are read. A reverse proxy is recommended and never required. The
   events stream rechecks the session on keepalive. Angular never retries on 401 or
   403; the backend is the authority.
 - Never trim passwords. Store them only as Argon2id hashes in PHC format, with a

@@ -6,18 +6,18 @@ Almost everything is configured in the interface, in **Server settings** (admini
 
 These go in `.env` and are used by the example [compose.yaml](../compose.yaml):
 
-| Variable                                   | Default                 | Description                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------------ | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MANGA_SECRETS_KEY`                        | required                | 32 random bytes in base64 (`openssl rand -base64 32`). Encrypts the secrets kept in the database: repository headers, tracker clients and tokens, webhook headers, proxy credentials and the automatic backup password. The server does not start without it or with another key. Keep a copy outside the server. |
-| `MANGA_PUBLIC_URL`                         | `http://localhost:8080` | The address people use to open the application. Links sent by webhooks start with it.                                                                                                                                                                                                                             |
-| `MANGA_BASE_PATH`                          | empty                   | Serves the whole application under a path prefix. See [reverse proxy and path prefix](#reverse-proxy-and-path-prefix).                                                                                                                                                                                            |
-| `MANGA_PUID`                               | `10001`                 | User the application runs as, owner of the downloaded chapters. See [file ownership](#file-ownership).                                                                                                                                                                                                            |
-| `MANGA_PGID`                               | `MANGA_PUID`            | Group of the same files.                                                                                                                                                                                                                                                                                          |
-| `MANGA_UMASK`                              | `022`                   | umask of the files the application creates, such as `002` to give the group write access.                                                                                                                                                                                                                         |
-| `MANGA_JVM_XMS` / `MANGA_JVM_XMX`          | `48m` / `128m`          | Initial and maximum heap of the backend. See [memory](#memory).                                                                                                                                                                                                                                                   |
-| `MANGA_JAVA_EXTRA_OPTIONS`                 | empty                   | Options added after the default JVM options, such as `-Xlog:gc`.                                                                                                                                                                                                                                                  |
-| `MANGA_LISTEN_ADDRESS` / `MANGA_HTTP_PORT` | `127.0.0.1` / `8080`    | Where Compose publishes the application on the host.                                                                                                                                                                                                                                                              |
-| `MANGA_DOWNLOADS_PATH`                     | `./downloads`           | Host folder mounted at `/downloads`.                                                                                                                                                                                                                                                                              |
+| Variable                                   | Default                 | Description                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------ | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MANGA_SECRETS_KEY`                        | required                | 32 random bytes in base64 (`openssl rand -base64 32`). Encrypts the secrets kept in the database: repository headers, tracker clients and tokens, webhook headers, proxy credentials, the automatic backup password and the two-step sign-in secrets. The server does not start without it or with another key. Keep a copy outside the server. |
+| `MANGA_PUBLIC_URL`                         | `http://localhost:8080` | The address people use to open the application. Links sent by webhooks start with it.                                                                                                                                                                                                                                                           |
+| `MANGA_BASE_PATH`                          | empty                   | Serves the whole application under a path prefix. See [reverse proxy and path prefix](#reverse-proxy-and-path-prefix).                                                                                                                                                                                                                          |
+| `MANGA_PUID`                               | `10001`                 | User the application runs as, owner of the downloaded chapters. See [file ownership](#file-ownership).                                                                                                                                                                                                                                          |
+| `MANGA_PGID`                               | `MANGA_PUID`            | Group of the same files.                                                                                                                                                                                                                                                                                                                        |
+| `MANGA_UMASK`                              | `022`                   | umask of the files the application creates, such as `002` to give the group write access.                                                                                                                                                                                                                                                       |
+| `MANGA_JVM_XMS` / `MANGA_JVM_XMX`          | `48m` / `128m`          | Initial and maximum heap of the backend. See [memory](#memory).                                                                                                                                                                                                                                                                                 |
+| `MANGA_JAVA_EXTRA_OPTIONS`                 | empty                   | Options added after the default JVM options, such as `-Xlog:gc`.                                                                                                                                                                                                                                                                                |
+| `MANGA_LISTEN_ADDRESS` / `MANGA_HTTP_PORT` | `127.0.0.1` / `8080`    | Where Compose publishes the application on the host.                                                                                                                                                                                                                                                                                            |
+| `MANGA_DOWNLOADS_PATH`                     | `./downloads`           | Host folder mounted at `/downloads`.                                                                                                                                                                                                                                                                                                            |
 
 ## Volumes
 
@@ -65,17 +65,88 @@ Do not add `security_opt: [no-new-privileges]` to the application: the runner la
 
 ## Reverse proxy and path prefix
 
-Outside `localhost`, keep `MANGA_LISTEN_ADDRESS=127.0.0.1` and publish Manga Happiness through a reverse proxy with TLS, so the session cookie is `Secure`. The proxy must pass WebSocket upgrades (remote browser of verifications) and must not buffer the event stream.
+A reverse proxy with TLS in front of Manga Happiness is recommended outside `localhost` and outside a private encrypted network such as Tailscale, but not required: everything works with the server alone.
 
-`MANGA_BASE_PATH` serves everything under a prefix, such as `https://example.org/manga/`. It is read only at startup, never from request headers. `manga`, `/manga` and `/manga/` mean the same; each segment may use ASCII letters, digits, `.`, `_`, `~` and `-`. The path of `MANGA_PUBLIC_URL` must be empty, `/` or the prefix itself. Everything outside the prefix answers 404, and the session cookie uses `Path=/manga/`.
+| With a reverse proxy                                    | Without one                                                                                                   |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| HTTPS, with a certificate the proxy obtains             | Plain HTTP: passwords, codes and the session cookie travel unencrypted unless the network itself is encrypted |
+| The session cookie is `Secure` and responses carry HSTS | No `Secure` cookie and no HSTS                                                                                |
+| Sign-in limits see each visitor's address               | Sign-in limits see the address that connects, which is the visitor's                                          |
 
-nginx example, with `proxy_pass` **without** a trailing slash so the prefix is kept:
+The server reads `X-Forwarded-For` and `X-Forwarded-Proto` only from connections that come from the same host or a private network (loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, link-local and IPv6 private addresses), and uses their last value, the one the nearest proxy wrote. Nothing is configured, and the addresses of your visitors may change freely, behind CGNAT or a mobile network included. The protection of accounts never depends on these headers: a forged one only changes which address a failed sign-in counts against.
+
+Keep `MANGA_LISTEN_ADDRESS=127.0.0.1` so only the proxy reaches the server, and set `MANGA_PUBLIC_URL` to the HTTPS address people open, such as `https://manga.example.org`. The proxy must pass WebSocket upgrades (remote browser of verifications) and must not buffer the event stream. The server already sends its security headers (a content security policy, no framing, `nosniff`, `Referrer-Policy`, and HSTS over HTTPS) and limits JSON request bodies to 1 MiB, so the proxy needs to add neither.
+
+### Caddy
+
+Caddy obtains the certificate, forwards WebSockets and the event stream and sends `X-Forwarded-For` and `X-Forwarded-Proto` by default. With Caddy on the host:
+
+```caddy
+manga.example.org {
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+With Caddy in the same Compose file, it reaches the application by its service name; the application then needs no published port at all:
+
+```yaml
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - 80:80
+      - 443:443
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    networks: [private]
+
+volumes:
+  caddy-data:
+```
+
+```caddy
+manga.example.org {
+	reverse_proxy manga-happiness:8080
+}
+```
+
+Under a path prefix (`MANGA_BASE_PATH=/manga`), use `handle`, which keeps the prefix, and not `handle_path`, which removes it:
+
+```caddy
+example.org {
+	handle /manga* {
+		reverse_proxy 127.0.0.1:8080
+	}
+}
+```
+
+Optional limits, in the global options at the top of the `Caddyfile`, end slow or idle connections. Keep the body timeout generous, since chapter imports and restores upload large files:
+
+```caddy
+{
+	servers {
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+	}
+}
+```
+
+To check the setup, `curl -sI https://manga.example.org/ | grep -i strict-transport` must print `Strict-Transport-Security`: the server sends it only when it sees the visit arrived over HTTPS, the same condition that makes the session cookie `Secure`.
+
+### nginx
+
+`proxy_pass` goes **without** a trailing slash, so the prefix is kept:
 
 ```nginx
 location /manga/ {
     proxy_pass http://127.0.0.1:8080;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $connection_upgrade;
@@ -86,7 +157,17 @@ location = /manga {
 }
 ```
 
-`$connection_upgrade` comes from `map $http_upgrade $connection_upgrade { default upgrade; '' close; }` in the `http` block. If every page answers 404, the proxy is removing the prefix. When you add or change the prefix, update the redirect URIs of your MyAnimeList and AniList clients; **Server settings > Integrations** shows the addresses to register. Health checks use `<prefix>/api/health`.
+`$connection_upgrade` comes from `map $http_upgrade $connection_upgrade { default upgrade; '' close; }` in the `http` block. Without a prefix, use `location /` with the same directives.
+
+### Path prefix
+
+`MANGA_BASE_PATH` serves everything under a prefix, such as `https://example.org/manga/`. It is read only at startup, never from request headers. `manga`, `/manga` and `/manga/` mean the same; each segment may use ASCII letters, digits, `.`, `_`, `~` and `-`. The path of `MANGA_PUBLIC_URL` must be empty, `/` or the prefix itself. Everything outside the prefix answers 404, and the session cookie uses `Path=/manga/`. If every page answers 404, the proxy is removing the prefix. When you add or change the prefix, update the redirect URIs of your MyAnimeList and AniList clients; **Server settings > Integrations** shows the addresses to register. Health checks use `<prefix>/api/health`.
+
+## Accounts and sign-in
+
+Each account can turn on two-step sign-in in **Account**: after the password, the server asks for a code from an authenticator app (any TOTP app, such as Aegis, 2FAS, Google Authenticator or a password manager). Turning it on shows ten recovery codes once; each one signs in a single time in place of the app. **Keep them outside the server**: an account that loses its phone and its codes can only be recovered by another administrator in **Users**, who can turn its two-step sign-in off, and the only administrator can only recover it by restoring a backup taken while it was off. Reading API keys and OPDS clients keep working without codes.
+
+After five wrong passwords for an account, further attempts wait, longer each time, up to five minutes. A browser where the account signed in before is not held by the failures of others, so another person cannot lock you out of your own devices; a new browser waits. **Account** also lists the active sessions, with the device and address of each, and ends any of them. A session ends after 30 days without use and at the latest 90 days after its sign-in.
 
 ## Challenge solvers and verifications
 

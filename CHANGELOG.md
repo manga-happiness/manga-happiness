@@ -4,6 +4,20 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ## [Unreleased]
 
+### Security
+
+- **Update now if your server is reachable by anyone you do not trust.** A request whose address repeated a slash or encoded a letter, such as `//api/users` or `/%61pi/users`, reached the administration routes without signing in, so anyone who could open the server could create an administrator or download a backup. Every spelling of an address now needs exactly what the address needs, and an unknown address under `/api` answers 404.
+- Behind a reverse proxy, a few wrong passwords from anyone no longer block every sign-in. Failed sign-ins count per account and per visitor address, which the server reads from `X-Forwarded-For` of local proxies, and a browser where an account signed in before is not held by others' failures. Bursts of simultaneous attempts no longer pass the limit.
+- The session cookie is `Secure` whenever the visit is HTTPS, also when TLS ends at a reverse proxy and `MANGA_PUBLIC_URL` still starts with `http://`.
+- Request bodies of JSON routes are limited to 1 MiB, so a large request can no longer exhaust the server's memory before signing in.
+- Responses carry security headers: a content security policy, no framing by other sites, `nosniff`, `Referrer-Policy`, `Permissions-Policy` and, over HTTPS, HSTS.
+
+### Added
+
+- Two-step sign-in with an authenticator app and one-use recovery codes, in **Account**. Administrators can turn it off for an account that lost its phone.
+- **Account** lists the active sessions, with their device and address, and ends any of them or every other one. Sessions now end at the latest 90 days after their sign-in.
+- The configuration guide recommends a reverse proxy with TLS, with Caddy examples, and explains what changes without one.
+
 ### Fixed
 
 - Downloads, imports and conversions no longer fail on servers whose downloads folder belongs to another user, such as the `./downloads` Docker creates on Linux. Chapters downloaded every page and then ended with `OUTPUT_FAILED`, because the server built them in a hidden folder outside `library/` and `staging/`, the only ones the image prepares for it. It now builds them inside `staging/` and removes the old `.processing` folder when it can. Use **Download again** on the downloads that failed.

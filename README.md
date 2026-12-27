@@ -46,7 +46,7 @@ docker compose up -d
 Open <http://localhost:8080> or the port set in `MANGA_HTTP_PORT`.
 
 > [!IMPORTANT]
-> Create the administrator account before exposing Manga Happiness to the internet: until it exists, whoever opens the server first becomes its administrator. Outside `localhost`, serve it behind a reverse proxy with TLS.
+> Create the administrator account before exposing Manga Happiness to the internet: until it exists, whoever opens the server first becomes its administrator. Outside `localhost` or a private encrypted network, serve it behind a reverse proxy with TLS, such as [Caddy](docs/configuration.md#caddy), and consider [two-step sign-in](docs/configuration.md#accounts-and-sign-in).
 
 ### 3. Finish the setup
 
