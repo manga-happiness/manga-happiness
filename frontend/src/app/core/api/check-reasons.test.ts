@@ -1,3 +1,4 @@
+import '@angular/compiler';
 import { expect, it } from 'vitest';
 import english from '../../../i18n/en-us.json';
 import portuguese from '../../../i18n/pt-br.json';
