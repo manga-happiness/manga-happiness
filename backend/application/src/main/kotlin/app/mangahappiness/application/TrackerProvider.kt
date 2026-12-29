@@ -35,6 +35,13 @@ interface TrackerProvider {
         redirectUri: String,
     ): String = throw TrackerFailure(TrackerFailure.REJECTED)
 
+    /**
+     * OAuth providers: fails with [TrackerFailure.REDIRECT_REFUSED] when the service is known to
+     * refuse the registered client with [redirectUri], before the browser leaves for a page that
+     * cannot come back. Anything else, an unreachable service included, lets the browser go.
+     */
+    fun checkRedirect(redirectUri: String) = Unit
+
     /** OAuth providers: exchanges the authorization code on the server. */
     fun exchange(
         code: String,

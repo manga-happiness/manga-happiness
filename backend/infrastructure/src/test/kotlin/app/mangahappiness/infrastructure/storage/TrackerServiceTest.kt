@@ -46,12 +46,17 @@ class TrackerServiceTest {
         var down = false
         var refreshRefused = false
         var exchangedRedirect: String? = null
+        var redirectRefused = false
 
         override fun authorizationUrl(
             state: String,
             verifier: String,
             redirectUri: String,
         ) = "https://tracker.invalid/authorize?state=$state&redirect_uri=$redirectUri"
+
+        override fun checkRedirect(redirectUri: String) {
+            if (redirectRefused) throw TrackerFailure(TrackerFailure.REDIRECT_REFUSED, redirectUri = redirectUri)
+        }
 
         override fun exchange(
             code: String,
@@ -169,6 +174,18 @@ class TrackerServiceTest {
         assertFalse(context.fixture.persistedBytes().contains("token-1"))
         assertFalse(context.fixture.persistedBytes().contains("refresh-secret"))
         assertFalse(first.toString().contains("token"))
+    }
+
+    @Test
+    fun `a refused return address stops the authorization and names the address to register`() {
+        val context = Context()
+        context.provider.redirectRefused = true
+        val refused =
+            assertThrows<TrackerFailure> {
+                context.service.authorize(context.ana, "s".repeat(64), "myanimelist", "https://manga.example.org/base")
+            }
+        assertEquals(TrackerFailure.REDIRECT_REFUSED, refused.code)
+        assertEquals("https://manga.example.org/base/trackers/callback/myanimelist", refused.redirectUri)
     }
 
     @Test

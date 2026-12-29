@@ -101,6 +101,25 @@ class MyAnimeListTrackerTest {
     }
 
     @Test
+    fun `a refused redirect is reported before leaving and any other answer lets the browser go`() {
+        val redirect = "https://manga.example.org/trackers/callback/myanimelist"
+        routes["GET /v1/oauth2/authorize"] = { 401 to """{"error":"invalid_client"}""" }
+        val refused = assertThrows<TrackerFailure> { tracker.checkRedirect(redirect) }
+        assertEquals(TrackerFailure.REDIRECT_REFUSED, refused.code)
+        assertEquals(redirect, refused.redirectUri)
+        val query = URLDecoder.decode(seen.single().query, StandardCharsets.UTF_8)
+        assertTrue(query.contains("client_id=client-1"))
+        assertTrue(query.contains("redirect_uri=$redirect"))
+
+        for (status in listOf(200, 302, 403, 429, 503)) {
+            routes["GET /v1/oauth2/authorize"] = { status to "{}" }
+            tracker.checkRedirect(redirect)
+        }
+        server.stop(0)
+        tracker.checkRedirect(redirect)
+    }
+
+    @Test
     fun `the code and refresh tokens are exchanged with the client credentials`() {
         routes["POST /v1/oauth2/token"] = { request ->
             when (request.form["grant_type"]) {

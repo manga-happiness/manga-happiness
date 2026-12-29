@@ -47,7 +47,7 @@ class TrackerService(
     /**
      * Starts an OAuth authorization from the application [base] the browser uses (its origin and the
      * deployment prefix, if any), under which the provider sends the browser back. Returns the
-     * provider URL to open.
+     * provider URL to open, once the provider did not refuse that return address.
      */
     fun authorize(
         userId: String,
@@ -62,6 +62,7 @@ class TrackerService(
             throw TrackerRuleViolation(TrackerRuleViolation.CONNECTION_NOT_FOUND)
         }
         val redirectUri = "${validBase(base)}/trackers/callback/$providerId"
+        provider.checkRedirect(redirectUri)
         val state = hex(32)
         val verifier = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes(48))
         authorizations.save(

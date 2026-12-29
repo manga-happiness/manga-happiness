@@ -1711,6 +1711,7 @@
   "trackerErrors.UNAVAILABLE": "The service did not answer. Try again later.",
   "trackerErrors.RATE_LIMITED": "The service asked to wait before new requests.",
   "trackerErrors.REJECTED": "The service refused this request.",
+  "trackerErrors.REDIRECT_REFUSED": "The service does not recognize this server. An administrator must check the client ID and register this exact redirect URL in the service's app: {{url}}",
   "trackerErrors.UNKNOWN": "This tracker is not supported.",
   "trackerErrors.NOT_CONFIGURED": "This server has no client registered for this service.",
   "trackerErrors.CONNECTION_NOT_FOUND": "This connection no longer exists.",

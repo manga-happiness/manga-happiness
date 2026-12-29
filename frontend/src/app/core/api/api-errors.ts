@@ -238,6 +238,7 @@ const codes: Record<string, string> = {
   TRACKER_UNAVAILABLE: 'trackerErrors.UNAVAILABLE',
   TRACKER_RATE_LIMITED: 'trackerErrors.RATE_LIMITED',
   TRACKER_REJECTED: 'trackerErrors.REJECTED',
+  TRACKER_REDIRECT_REFUSED: 'trackerErrors.REDIRECT_REFUSED',
   INVALID_TRACKER_CLIENT: 'trackerErrors.INVALID_CLIENT',
   INVALID_TRACKER_WORK: 'trackerErrors.INVALID_WORK',
   INVALID_TRACKER_LINK: 'trackerErrors.INVALID_LINK',
@@ -305,7 +306,10 @@ export interface TranslatedMessage {
   params?: Record<string, unknown>;
 }
 
-/** Translated message of a failed request; throttling (`TOO_MANY_ATTEMPTS`) carries the remaining wait. */
+/**
+ * Translated message of a failed request; throttling (`TOO_MANY_ATTEMPTS`) carries the remaining wait and
+ * a tracker that refused this server (`TRACKER_REDIRECT_REFUSED`) the address to register there.
+ */
 export function failureMessage(error: unknown): TranslatedMessage {
   if (error instanceof HttpErrorResponse) {
     const body: unknown = error.error;
@@ -322,6 +326,17 @@ export function failureMessage(error: unknown): TranslatedMessage {
         key: 'accountErrors.TOO_MANY_ATTEMPTS',
         params: { seconds: body.retryAfterSeconds },
       };
+    }
+
+    if (
+      body &&
+      typeof body === 'object' &&
+      'code' in body &&
+      body.code === 'TRACKER_REDIRECT_REFUSED' &&
+      'redirectUri' in body &&
+      typeof body.redirectUri === 'string'
+    ) {
+      return { key: 'trackerErrors.REDIRECT_REFUSED', params: { url: body.redirectUri } };
     }
   }
 

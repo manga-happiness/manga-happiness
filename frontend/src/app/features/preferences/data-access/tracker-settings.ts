@@ -1,6 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
-import { errorMessage } from '../../../core/api/api-errors.js';
+import { errorMessage, failureMessage, type TranslatedMessage } from '../../../core/api/api-errors.js';
 import { TrackersApi } from '../../../core/api/trackers-api.js';
 import type { TrackerConnection, TrackerProvider, TrackerTest } from '../../../core/api/trackers.models.js';
 
@@ -24,7 +24,7 @@ export class TrackerSettings {
   private readonly loadErrorState = signal('');
   private readonly busyState = signal<ReadonlySet<string>>(new Set());
   private readonly testsState = signal<ReadonlyMap<string, TrackerTest>>(new Map());
-  private readonly errorState = signal<{ id: string; key: string } | null>(null);
+  private readonly errorState = signal<({ id: string } & TranslatedMessage) | null>(null);
   private readonly draftsState = signal<ReadonlyMap<string, Triggers>>(new Map());
   private readonly loadedState = signal(false);
   private alive = true;
@@ -37,7 +37,7 @@ export class TrackerSettings {
   readonly busy = this.busyState.asReadonly();
   /** Last test result of each connection. */
   readonly tests = this.testsState.asReadonly();
-  /** The last failed action: the provider or connection it was about and its translation key. */
+  /** The last failed action: the provider or connection it was about and its translated message. */
   readonly error = this.errorState.asReadonly();
   readonly loaded = this.loadedState.asReadonly();
 
@@ -165,7 +165,7 @@ export class TrackerSettings {
       await action();
     } catch (error) {
       if (this.alive) {
-        this.errorState.set({ id, key: errorMessage(error) });
+        this.errorState.set({ id, ...failureMessage(error) });
       }
     } finally {
       if (this.alive) {

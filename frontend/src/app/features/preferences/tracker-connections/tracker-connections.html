@@ -93,7 +93,7 @@
               }
               @if (trackers.error()?.id === connection.id) {
                 <p class="notice error mt-4" role="alert">
-                  {{ 'trackers.actionError' | translate: { reason: (trackers.error()!.key | translate) } }}
+                  {{ 'trackers.actionError' | translate: { reason: (trackers.error()!.key | translate: trackers.error()!.params) } }}
                 </p>
               }
               <div class="mt-4 flex flex-wrap gap-3">
@@ -165,7 +165,7 @@
           }
           @if (trackers.error()?.id === provider.id) {
             <span class="notice error" role="alert">{{
-              'trackers.actionError' | translate: { reason: (trackers.error()!.key | translate) }
+              'trackers.actionError' | translate: { reason: (trackers.error()!.key | translate: trackers.error()!.params) }
             }}</span>
           }
         </div>

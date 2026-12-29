@@ -1711,6 +1711,7 @@
   "trackerErrors.UNAVAILABLE": "O serviço não respondeu. Tente mais tarde.",
   "trackerErrors.RATE_LIMITED": "O serviço pediu para esperar antes de novos pedidos.",
   "trackerErrors.REJECTED": "O serviço recusou este pedido.",
+  "trackerErrors.REDIRECT_REFUSED": "O serviço não reconhece este servidor. Um administrador precisa conferir o Client ID e cadastrar no app do serviço esta URL de redirecionamento, exatamente igual: {{url}}",
   "trackerErrors.UNKNOWN": "Este rastreador não é suportado.",
   "trackerErrors.NOT_CONFIGURED": "Este servidor não tem um cliente registrado para este serviço.",
   "trackerErrors.CONNECTION_NOT_FOUND": "Esta conexão não existe mais.",

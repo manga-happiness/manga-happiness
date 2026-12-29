@@ -39,6 +39,8 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -129,7 +131,7 @@ fun StatusPagesConfig.trackerErrors() {
         val status =
             when (error.code) {
                 TrackerFailure.AUTHENTICATION_REQUIRED -> HttpStatusCode.Conflict
-                TrackerFailure.INVALID_CREDENTIALS, TrackerFailure.REJECTED -> HttpStatusCode.UnprocessableEntity
+                in TRACKER_REFUSED -> HttpStatusCode.UnprocessableEntity
                 TrackerFailure.RATE_LIMITED -> HttpStatusCode.TooManyRequests
                 else -> HttpStatusCode.BadGateway
             }
@@ -137,7 +139,7 @@ fun StatusPagesConfig.trackerErrors() {
         error.retryAfterSeconds?.let { call.response.headers.append(HttpHeaders.RetryAfter, it.toString()) }
         call.respondJson(
             TrackerErrorView.serializer(),
-            TrackerErrorView(error.code, error.retryAfterSeconds),
+            TrackerErrorView(error.code, error.retryAfterSeconds, error.redirectUri),
             status,
             CacheControls.NO_STORE,
         )
@@ -154,6 +156,7 @@ private fun ApplicationCall.trackerBase(): String =
 
 private val TRACKER_NOT_FOUND =
     setOf(TrackerRuleViolation.CONNECTION_NOT_FOUND, TrackerRuleViolation.UNKNOWN_PROVIDER, TrackerRuleViolation.LINK_NOT_FOUND)
+private val TRACKER_REFUSED = setOf(TrackerFailure.INVALID_CREDENTIALS, TrackerFailure.REJECTED, TrackerFailure.REDIRECT_REFUSED)
 private val TRACKER_CONFLICT =
     setOf(
         TrackerRuleViolation.AUTHORIZATION_EXPIRED,
@@ -248,8 +251,11 @@ private data class TrackerWorkView(
     }
 }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 private data class TrackerErrorView(
     val code: String,
     val retryAfterSeconds: Long? = null,
+    /** The address to register at the service, present only when it refused this server's. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val redirectUri: String? = null,
 )

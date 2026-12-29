@@ -66,6 +66,22 @@ class MyAnimeListTracker(
             "redirect_uri" to redirectUri,
         )
 
+    /**
+     * MAL answers its authorization page with `401 invalid_client` and a Basic challenge, which a
+     * browser shows as a password prompt, when the client is unknown or [redirectUri] is not exactly
+     * one of its registered addresses. The page is asked without a user and with throwaway values.
+     */
+    override fun checkRedirect(redirectUri: String) {
+        val url = authorizationUrl("manga-happiness-redirect-check", "x".repeat(MIN_VERIFIER), redirectUri)
+        val status =
+            try {
+                http.exchange(HttpMethod.Get, url, emptyMap(), limit = MAX_BYTES).code
+            } catch (_: IOException) {
+                return
+            }
+        if (status == 401) throw TrackerFailure(TrackerFailure.REDIRECT_REFUSED, redirectUri = redirectUri)
+    }
+
     override fun exchange(
         code: String,
         verifier: String,
@@ -321,6 +337,9 @@ class MyAnimeListTracker(
 
     private companion object {
         const val MAX_QUERY = 64
+
+        /** The shortest PKCE verifier (RFC 7636). */
+        const val MIN_VERIFIER = 43
         val CLIENT_REFUSED = setOf(400, 403)
         val STATUSES =
             mapOf(

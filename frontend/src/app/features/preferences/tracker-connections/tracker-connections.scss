@@ -34,6 +34,10 @@
 .provider {
   max-width: 260px;
 }
+/* An error may name an address to register, longer than its column. */
+.notice.error {
+  overflow-wrap: anywhere;
+}
 .provider.signing {
   width: min(24rem, 100%);
   max-width: none;

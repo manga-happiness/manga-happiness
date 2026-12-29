@@ -64,7 +64,7 @@ const KITSU_PASSWORD = 'kitsu-secret';
 // Simulated trackers. Each account keeps its own list; `down` makes Kitsu answer 503.
 const mal = new Map();
 const kitsu = new Map();
-const trackerState = { nextMalAccount: 'ana-mal', kitsuDown: false, seenPasswords: [] };
+const trackerState = { nextMalAccount: 'ana-mal', malRefused: false, kitsuDown: false, seenPasswords: [] };
 const kitsuIds = new Map();
 const read = async (request) => {
   const chunks = [];
@@ -99,6 +99,12 @@ const trackers = createHttpServer(async (request, response) => {
   try {
     if (url.pathname.startsWith('/mal/')) {
       if (route === 'GET /mal/v1/oauth2/authorize') {
+        if (trackerState.malRefused) {
+          response.setHeader('WWW-Authenticate', 'Basic realm="OAuth"');
+
+          return json(response, 401, { error: 'invalid_client' });
+        }
+
         const back = new URL(url.searchParams.get('redirect_uri'));
 
         back.searchParams.set('code', `code-${trackerState.nextMalAccount}`);
@@ -414,8 +420,19 @@ try {
   const first = await open('ana', 'pt-BR');
   const preferences = first.page;
 
-  // Connecting MyAnimeList leaves for the service and comes back through the callback page.
+  // A redirect URL missing from the service's app is explained here, without leaving for its password prompt.
+  trackerState.malRefused = true;
   await preferences.goto(`${base}/preferences?page=trackers`);
+  await preferences.getByRole('button', { name: 'Conectar MyAnimeList', exact: true }).click();
+  await preferences
+    .getByRole('alert')
+    .filter({ hasText: `${base}/trackers/callback/myanimelist` })
+    .waitFor();
+  assert.equal(new URL(preferences.url()).pathname, '/preferences');
+  await preferences.screenshot({ path: path.join(artifacts, 'redirect-refused.png'), fullPage: true });
+  trackerState.malRefused = false;
+
+  // Connecting MyAnimeList leaves for the service and comes back through the callback page.
   await preferences.getByRole('button', { name: 'Conectar MyAnimeList', exact: true }).click();
   await preferences.getByText('MyAnimeList conectado.', { exact: true }).waitFor();
   const malConnection = (await ana('/api/me/trackers')).body.connections.find((connection) => connection.provider === 'myanimelist');

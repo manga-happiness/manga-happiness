@@ -93,7 +93,10 @@ class BasePathServingTest {
 
     @Test
     fun `tracker links carry the prefix after the public origin`() =
-        withPrefix(mapOf("manga.public-url" to "https://host/")) { server ->
+        // Nothing listens at the simulated service, so the authorization starts without its answer.
+        withPrefix(
+            mapOf("manga.public-url" to "https://host/", "manga.trackers.myanimelist.auth-base" to "http://127.0.0.1:1/v1/oauth2"),
+        ) { server ->
             val cookie = TestSessions.sessionCookie(send(server, "/exemplo/api/setup", "POST", CREDENTIALS))
             val clients = send(server, "/exemplo/api/settings/trackers", cookie = cookie)
             assertEquals("https://host/exemplo", TestJson.readTree(clients.body()).path("publicUrl").asString())
