@@ -2,7 +2,6 @@ package app.mangahappiness.server.routes.sources
 
 import app.mangahappiness.application.services.RepositoryRefreshCoordinator
 import app.mangahappiness.domain.models.source.repository.RepositoryRefreshRun
-import app.mangahappiness.domain.models.source.repository.RepositoryRefreshSettings
 import app.mangahappiness.server.http.blocking
 import app.mangahappiness.server.http.components
 import app.mangahappiness.server.http.receiveJson
@@ -19,7 +18,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import kotlinx.serialization.Serializable
 
-/** The scheduled refresh of every repository index on the automation tab, for administrators. */
+/** The scheduled refresh of every repository index, which also updates the installed sources, for administrators. */
 fun Route.repositoryRefreshRoutes() {
     val refreshes = application.components.sources.repositoryRefreshes
     get("/api/automation/repositories") {
@@ -29,7 +28,7 @@ fun Route.repositoryRefreshRoutes() {
         val body = call.receiveJson<RepositoryRefreshSettingsBody>()
         call.respondFresh(
             call.blocking {
-                refreshes.saveSettings(RepositoryRefreshSettings(body.intervalHours))
+                refreshes.saveSettings(body.settings())
                 refreshesView(refreshes)
             },
         )
@@ -40,10 +39,14 @@ fun Route.repositoryRefreshRoutes() {
     }
 }
 
-internal fun refreshesView(refreshes: RepositoryRefreshCoordinator) =
-    RepositoryRefreshesView(
-        refreshes.settings().intervalHours,
+internal fun refreshesView(refreshes: RepositoryRefreshCoordinator): RepositoryRefreshesView {
+    val settings = refreshes.settings()
+    return RepositoryRefreshesView(
+        settings.intervalHours,
+        settings.updateSources,
         refreshes.nextScheduledAt(),
+        refreshes.updatesWaiting(),
         refreshes.running()?.let(RepositoryRefreshRunView::of),
         refreshes.latest()?.let(RepositoryRefreshRunView::of),
     )
+}

@@ -4,6 +4,7 @@ import app.mangahappiness.application.SourceFailure
 import app.mangahappiness.application.ports.ChapterArchives
 import app.mangahappiness.application.ports.DownloadedChapterGuard
 import app.mangahappiness.application.ports.ImageEngine
+import app.mangahappiness.application.services.AutomaticSourceUpdateService
 import app.mangahappiness.application.services.ChapterVerificationService
 import app.mangahappiness.application.services.DownloadCandidateReconciliationService
 import app.mangahappiness.application.services.DownloadCoordinator
@@ -163,5 +164,11 @@ class DownloadModule(
                     }
                 },
             ),
+        )
+
+    /** The updates a scheduled run starts by itself, once no download of the source is unfinished. */
+    val sourceUpdates =
+        registry.add(
+            AutomaticSourceUpdateService(sources.repositories, stores.installations, stores.queue, sourceLifecycle, MdcWorkLog()),
         )
 }

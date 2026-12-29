@@ -1,6 +1,6 @@
 @if (loaded()) {
   <div class="grid gap-4">
-    <app-repository-refresh-settings [(interval)]="interval" />
+    <app-repository-refresh-settings [(interval)]="interval" [(updateSources)]="updateSources" />
   </div>
 } @else if (refreshes.error()) {
   <div class="notice error" role="alert">

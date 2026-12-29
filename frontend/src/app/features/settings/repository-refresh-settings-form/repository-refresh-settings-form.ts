@@ -1,6 +1,7 @@
 import { registerPagePart } from '../../../shared/ui/page-form.js';
 import { Component, inject, signal } from '@angular/core';
 import { TranslatePipe } from '@ngx-translate/core';
+import type { RepositoryRefreshSettings as Settings } from '../../../core/api/automation.models.js';
 import { RepositoryRefreshesState } from '../data-access/repository-refreshes.js';
 import { RepositoryRefreshSettings } from '../repository-refresh-settings/repository-refresh-settings.js';
 
@@ -14,15 +15,21 @@ import { RepositoryRefreshSettings } from '../repository-refresh-settings/reposi
 export class RepositoryRefreshSettingsForm {
   protected readonly refreshes = inject(RepositoryRefreshesState);
   protected readonly interval = signal('off');
+  protected readonly updateSources = signal(true);
   protected readonly loaded = signal(false);
 
   constructor() {
     registerPagePart(
       this.loaded,
-      () => ({ repositories: { intervalHours: this.interval() === 'off' ? null : Number(this.interval()) } }),
+      () => ({
+        repositories: {
+          intervalHours: this.interval() === 'off' ? null : Number(this.interval()),
+          updateSources: this.updateSources(),
+        },
+      }),
       ({ repositories }: { repositories: NonNullable<ReturnType<RepositoryRefreshesState['refreshes']>> }) => {
         this.refreshes.apply(repositories);
-        this.confirm(repositories.intervalHours);
+        this.confirm(repositories);
       },
     );
     void this.load();
@@ -33,14 +40,13 @@ export class RepositoryRefreshSettingsForm {
     const value = this.refreshes.refreshes();
 
     if (value) {
-      this.confirm(value.intervalHours);
+      this.confirm(value);
     }
   }
 
-  private confirm(hours: number | null) {
-    const interval = hours === null ? 'off' : String(hours);
-
+  private confirm({ intervalHours, updateSources }: Settings) {
     this.loaded.set(true);
-    this.interval.set(interval);
+    this.interval.set(intervalHours === null ? 'off' : String(intervalHours));
+    this.updateSources.set(updateSources);
   }
 }

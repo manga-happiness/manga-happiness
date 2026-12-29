@@ -95,7 +95,15 @@ class ApplicationComponents internal constructor(
         }
 
     val sources: SourceModule =
-        SourceModule(registry, settings, stores, dataDirectory, businessDirectory, proxies) { library.chapterChecks.nextScheduledAt() }
+        SourceModule(
+            registry,
+            settings,
+            stores,
+            dataDirectory,
+            businessDirectory,
+            proxies,
+            automaticUpdates = { downloads.sourceUpdates.start() },
+        ) { library.chapterChecks.nextScheduledAt() }
 
     /** libvips, the only image transformer; [MangaServer.start] checks it before serving requests. */
     internal val images: ImageEngineSetup = imageEngine?.invoke(downloadDirectory) ?: ImageEngineSetup.vips(downloadDirectory)

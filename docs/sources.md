@@ -25,7 +25,9 @@ Header values are kept encrypted with `MANGA_SECRETS_KEY` and sent only to the r
 
 - **Sources > Sources** lists what the registered repositories offer. Choose **Install source** on the ones you want.
 - When a repository publishes a compatible newer version, the installed source shows **Update to** that version. Updating keeps the library, downloads and reading progress. If the new version requires a newer SDK than the runner provides, the screen explains the requirement and the installed version stays available.
-- Opening the list of new sources reads every repository index again. Administrators can also schedule that refresh in **Server settings > Catalog and repositories**; it never installs or updates a source by itself.
+- Opening the list of new sources reads every repository index again. That never installs or updates a source.
+- The server also reads the indexes by itself every 24 hours and then updates the installed sources to the newest compatible version of the repository they came from. It never installs new ones. Administrators change how often in **Server settings > Catalog and repositories**, or turn it off. A new version runs on your server without asking first: clear **Also update the installed sources** there to keep the refresh and update only by hand.
+- A source with unfinished downloads, paused ones included, is updated once they end. A version that failed to install, or an update you cancelled, waits for you to try it again.
 - Each source may have its own preferences and, in **Server settings > Proxies**, its own outbound proxy.
 
 Removing a repository keeps the sources already installed from it. Uninstalling a source ends its work in progress; its downloaded chapters stay on disk and readable.

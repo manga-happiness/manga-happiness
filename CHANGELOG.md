@@ -14,6 +14,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Added
 
+- The scheduled refresh of the source repositories, every 24 hours by default, now also updates the installed sources, on existing servers too. Clear **Also update the installed sources** in **Server settings > Catalog and repositories** to keep updating them by hand.
 - Two-step sign-in with an authenticator app and one-use recovery codes, in **Account**. Administrators can turn it off for an account that lost its phone.
 - **Account** lists the active sessions, with their device and address, and ends any of them or every other one. Sessions now end at the latest 90 days after their sign-in.
 - The configuration guide recommends a reverse proxy with TLS, with Caddy examples, and explains what changes without one.

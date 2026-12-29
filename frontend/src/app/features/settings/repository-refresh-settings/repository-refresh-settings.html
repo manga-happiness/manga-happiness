@@ -38,9 +38,25 @@
         <ng-template #loadingicon><svg lucideLoaderCircle class="size-4 motion-safe:animate-spin"></svg></ng-template>
       </p-button>
     </div>
-    <p class="muted mt-2 text-sm">
+    <div class="mt-3 flex items-center gap-2">
+      <input
+        id="repository-refresh-update-sources"
+        type="checkbox"
+        aria-describedby="repository-refresh-update-sources-hint"
+        [disabled]="disabled() || interval() === 'off'"
+        [ngModelOptions]="{ standalone: true }"
+        [ngModel]="updateSources()"
+        (ngModelChange)="updateSources.set($event)"
+      />
+      <label for="repository-refresh-update-sources">{{ 'repositoryRefresh.updateSources' | translate }}</label>
+    </div>
+    <p id="repository-refresh-update-sources-hint" class="muted mt-1 text-sm">{{ 'repositoryRefresh.updateSourcesHint' | translate }}</p>
+    <p class="muted mt-3 text-sm">
       @if (value.nextScheduledAt !== null) {
         {{ 'repositoryRefresh.nextRun' | translate: { date: (value.nextScheduledAt | uiDate: 'dateTime') } }}
+        @if (value.updatesWaiting) {
+          {{ 'repositoryRefresh.updatesWaiting' | translate }}
+        }
       } @else {
         {{ 'repositoryRefresh.scheduleOff' | translate }}
       }
@@ -64,6 +80,9 @@
         </p>
         <p class="text-sm">
           {{ 'repositoryRefresh.runSummary' | translate: { refreshed: run.refreshed, failed: run.failed, updates: run.updatesAvailable } }}
+          @if (run.updatesStarted) {
+            {{ 'repositoryRefresh.updatesStarted' | translate: { count: run.updatesStarted } }}
+          }
         </p>
       } @else {
         <p class="muted text-sm">{{ 'repositoryRefresh.neverRun' | translate }}</p>

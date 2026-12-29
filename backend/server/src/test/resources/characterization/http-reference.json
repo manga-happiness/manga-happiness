@@ -8905,7 +8905,9 @@
       "intervalHours": 24,
       "latest": null,
       "nextScheduledAt": "<epoch-millis>",
-      "running": null
+      "running": null,
+      "updateSources": true,
+      "updatesWaiting": false
     }
   },
   {
@@ -12656,7 +12658,8 @@
       "origin": "MANUAL",
       "refreshed": 0,
       "startedAt": "<epoch-millis>",
-      "updatesAvailable": 0
+      "updatesAvailable": 0,
+      "updatesStarted": 0
     }
   },
   {
@@ -14419,10 +14422,13 @@
         "origin": "MANUAL",
         "refreshed": 0,
         "startedAt": "<epoch-millis>",
-        "updatesAvailable": 0
+        "updatesAvailable": 0,
+        "updatesStarted": 0
       },
       "nextScheduledAt": null,
-      "running": null
+      "running": null,
+      "updateSources": true,
+      "updatesWaiting": false
     }
   },
   {

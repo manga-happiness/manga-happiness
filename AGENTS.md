@@ -60,8 +60,8 @@ automatic downloads of discovered chapters and automatic removal
 of read downloads and **Baixar enquanto lê**. In "Configurações do servidor", automatic
 updates are configured in "Atualizações de capítulos", automatic downloads,
 removal and **Baixar enquanto lê** in "Downloads e importação", and the refresh of every
-repository index in "Catálogo e repositórios". Opening "Instalar nova fonte" also
-runs the refresh, which never installs or updates a source; curators
+repository index, which also updates the installed sources, in "Catálogo e repositórios".
+Opening "Instalar nova fonte" runs the refresh too, without updating any source; curators
 and administrators manage categories on their own page, assign works to them and
 start a manual check; every role keeps its own webhooks. Administrators choose
 default server categories in "Biblioteca" and every account chooses default
@@ -79,8 +79,16 @@ user is always `opds` and whose password is a key with the `opds` scope (never g
 implicitly); it also serves only local verified downloads, answers 404 without a
 challenge while the administrator's "Permitir OPDS" is off, and its options (progress,
 marking on download, title state, CBZ media type, automations) belong to each key. Do not
-add APK execution, Suwayomi, or automatic source updates.
+add APK execution or Suwayomi.
 
+- The scheduled refresh of the repository indexes (every 24 hours by default) is the only routine
+  that updates sources by itself; never add a schedule of their own. Unless an administrator
+  turns that off, leaving only manual updates, each scheduled run then starts, through the
+  ordinary update operation, the newest compatible version that the registered repository of each
+  installed source offers. It never installs a source, changes its origin or uses a repository
+  whose latest query failed. A source with unfinished downloads waits without an open operation,
+  since that would block its new downloads, and a version whose latest attempt failed or was
+  cancelled is only tried again by a person. A manual refresh never updates a source.
 - Roles are fixed (reader < curator < admin), without custom roles or permission
   flags. The application is single-instance.
 - Curators and administrators own the server library; every role organizes its own

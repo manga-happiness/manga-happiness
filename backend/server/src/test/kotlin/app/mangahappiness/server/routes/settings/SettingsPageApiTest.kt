@@ -105,6 +105,30 @@ class SettingsPageApiTest {
         }
     }
 
+    @Test
+    fun `the catalog page saves the repository refresh and whether it updates the installed sources`() {
+        TestServer.start(directory).use { app ->
+            val admin = TestSessions.cookie(app)
+            val path = "/settings/pages/catalog"
+            val body = { hours: Int, update: Boolean ->
+                """{"cache":{"searchTtlMinutes":30,"detailsTtlMinutes":30},"repositories":{"intervalHours":$hours,"updateSources":$update}}"""
+            }
+            val initial = TestJson.readTree(app.call("/automation/repositories", admin).body())
+            assertEquals(24, initial.path("intervalHours").asInt())
+            assertTrue(initial.path("updateSources").asBoolean())
+
+            val saved = app.call(path, admin, body(48, false))
+            assertEquals(200, saved.statusCode(), saved.body())
+            val repositories = TestJson.readTree(saved.body()).path("repositories")
+            assertEquals(48, repositories.path("intervalHours").asInt())
+            assertFalse(repositories.path("updateSources").asBoolean())
+
+            val refused = app.call(path, admin, body(5, true))
+            assertTrue(refused.statusCode() in 400..499, refused.body())
+            assertFalse(TestJson.readTree(app.call("/automation/repositories", admin).body()).path("updateSources").asBoolean())
+        }
+    }
+
     private fun signInAs(
         app: TestServer,
         admin: String,

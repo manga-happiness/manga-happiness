@@ -4,6 +4,7 @@ import app.mangahappiness.application.AutomationFailure
 import app.mangahappiness.application.DistributionFailure
 import app.mangahappiness.application.RepositoryHeader
 import app.mangahappiness.application.SourceRepositoryDistribution
+import app.mangahappiness.application.models.AutomaticSourceUpdates
 import app.mangahappiness.application.models.RepositoryCatalog
 import app.mangahappiness.application.models.RepositoryIndexDocument
 import app.mangahappiness.application.services.RepositoryRefreshCoordinator
@@ -19,7 +20,9 @@ import app.mangahappiness.domain.models.source.repository.RepositoryRefreshRun
 import app.mangahappiness.domain.models.source.repository.RepositoryRefreshSettings
 import app.mangahappiness.domain.models.source.repository.RepositoryStatus
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
@@ -37,6 +40,11 @@ class RepositoryRefreshCoordinatorTest {
     private val indexes = mutableMapOf<String, Map<String, String>>()
 
     @Volatile private var gate: CountDownLatch? = null
+
+    /** Automatic update passes so far and what the next ones answer. */
+    @Volatile private var passes = 0
+
+    @Volatile private var pass = AutomaticSourceUpdates(0, false)
 
     private val distribution =
         object : SourceRepositoryDistribution {
@@ -85,7 +93,14 @@ class RepositoryRefreshCoordinatorTest {
         val database = PersistenceFixture(directory.resolve("business.sqlite"))
         val store = database.bean<RepositoryRefreshStore>()
         val repositories = SourceRepositoryService(SourceRepositories(database), distribution, headers, installed::get, now = { time })
-        return Triple(RepositoryRefreshCoordinator(store, repositories, now = { time }), repositories, store)
+        return Triple(
+            RepositoryRefreshCoordinator(store, repositories, {
+                passes++
+                pass
+            }, { time }),
+            repositories,
+            store,
+        )
     }
 
     private fun RepositoryRefreshCoordinator.awaitLatest(): RepositoryRefreshRun {
@@ -160,6 +175,68 @@ class RepositoryRefreshCoordinatorTest {
         coordinator.tick()
         assertNull(coordinator.running())
         assertThrows<LibraryRuleViolation> { RepositoryRefreshSettings(5) }
+        coordinator.close()
+    }
+
+    @Test
+    fun `scheduled runs also update the installed sources by default, manual ones never do and it can be turned off`() {
+        val (coordinator, repositories) = fixture(installed = mapOf("pt.taosect" to "1.0.0"))
+        indexes["https://one.test/index.json"] = mapOf("pt.taosect" to "1.1.0")
+        repositories.register("https://one.test/index.json")
+
+        assertEquals(RepositoryRefreshSettings(24, true), coordinator.settings())
+        pass = AutomaticSourceUpdates(1, false)
+        coordinator.tick()
+        assertEquals(RepositoryRefreshRun(RepositoryRefreshOrigin.SCHEDULED, time, time, 1, 0, 1, 1), coordinator.awaitLatest())
+        assertEquals(1, passes)
+        assertFalse(coordinator.updatesWaiting())
+
+        coordinator.startManual()
+        assertEquals(0, coordinator.awaitLatest().updatesStarted)
+        assertEquals(1, passes)
+
+        // Turned off, the scheduled refresh only reads the indexes.
+        coordinator.saveSettings(RepositoryRefreshSettings(24, updateSources = false))
+        time += 24 * hour
+        coordinator.tick()
+        val plain = coordinator.awaitLatest()
+        assertEquals(RepositoryRefreshOrigin.SCHEDULED, plain.origin)
+        assertEquals(1, plain.updatesAvailable)
+        assertEquals(0, plain.updatesStarted)
+        assertEquals(1, passes)
+        coordinator.close()
+    }
+
+    @Test
+    fun `sources waiting for downloads are looked at again without reading the indexes, until updates are turned off`() {
+        val (coordinator, repositories, store) = fixture()
+        indexes["https://one.test/index.json"] = mapOf("pt.taosect" to "1.1.0")
+        val one = repositories.register("https://one.test/index.json")
+        pass = AutomaticSourceUpdates(0, true)
+        coordinator.tick()
+        coordinator.awaitLatest()
+        assertTrue(coordinator.updatesWaiting())
+        val queries = repositories.repositories().single { it.id == one.id }.queryRevision
+
+        coordinator.tick()
+        assertEquals(2, passes)
+        assertTrue(coordinator.updatesWaiting())
+        pass = AutomaticSourceUpdates(1, false)
+        coordinator.tick()
+        assertEquals(3, passes)
+        assertFalse(coordinator.updatesWaiting())
+        coordinator.tick()
+        assertEquals(3, passes)
+        assertEquals(queries, repositories.repositories().single { it.id == one.id }.queryRevision)
+
+        for (off in listOf(RepositoryRefreshSettings(24, updateSources = false), RepositoryRefreshSettings(null))) {
+            coordinator.saveSettings(RepositoryRefreshSettings(24))
+            store.saveUpdatesPending(true)
+            coordinator.saveSettings(off)
+            assertFalse(coordinator.updatesWaiting())
+            coordinator.tick()
+            assertEquals(3, passes)
+        }
         coordinator.close()
     }
 }

@@ -6,8 +6,23 @@ import { AutomationApi } from '../../../core/api/automation-api.js';
 import type { RepositoryRefreshes, RepositoryRefreshRun } from '../../../core/api/automation.models.js';
 import { RepositoryRefreshesState } from './repository-refreshes.js';
 
-const run: RepositoryRefreshRun = { origin: 'MANUAL', startedAt: 1, finishedAt: null, refreshed: 0, failed: 0, updatesAvailable: 0 };
-const idle: RepositoryRefreshes = { intervalHours: 24, nextScheduledAt: 10, running: null, latest: null };
+const run: RepositoryRefreshRun = {
+  origin: 'MANUAL',
+  startedAt: 1,
+  finishedAt: null,
+  refreshed: 0,
+  failed: 0,
+  updatesAvailable: 0,
+  updatesStarted: 0,
+};
+const idle: RepositoryRefreshes = {
+  intervalHours: 24,
+  updateSources: true,
+  nextScheduledAt: 10,
+  updatesWaiting: false,
+  running: null,
+  latest: null,
+};
 
 function setup(api: Partial<Record<keyof AutomationApi, unknown>>) {
   const injector = Injector.create({ providers: [RepositoryRefreshesState, { provide: AutomationApi, useValue: api }] });

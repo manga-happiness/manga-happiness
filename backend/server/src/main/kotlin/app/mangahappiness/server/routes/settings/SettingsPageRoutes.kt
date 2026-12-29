@@ -8,7 +8,6 @@ import app.mangahappiness.domain.models.library.CategoryUse
 import app.mangahappiness.domain.models.library.ReadaheadSettings
 import app.mangahappiness.domain.models.library.RemovalMode
 import app.mangahappiness.domain.models.source.ChallengeSolverSettings
-import app.mangahappiness.domain.models.source.repository.RepositoryRefreshSettings
 import app.mangahappiness.domain.services.BackupBusinessService
 import app.mangahappiness.server.http.InvalidRequest
 import app.mangahappiness.server.http.blocking
@@ -127,7 +126,7 @@ internal fun Route.settingsPageRoutes() {
                 call.blocking {
                     persistence.writePageSettings { afterCommit ->
                         val cache = sources.service.saveCatalogCacheSettings(body.cache.settings()) { afterCommit(sources.service, it) }
-                        refreshes.saveSettings(RepositoryRefreshSettings(body.repositories.intervalHours))
+                        refreshes.saveSettings(body.repositories.settings())
                         CatalogResult(CatalogCacheSettingsBody.of(cache), refreshesView(refreshes))
                     }
                 },

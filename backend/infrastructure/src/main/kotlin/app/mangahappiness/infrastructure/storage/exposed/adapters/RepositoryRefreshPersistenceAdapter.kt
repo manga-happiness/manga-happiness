@@ -18,17 +18,39 @@ internal class RepositoryRefreshPersistenceAdapter(
     private fun row(): ResultRow = RepositoryRefreshSettingsTable.selectAll().where { RepositoryRefreshSettingsTable.id eq 1 }.single()
 
     override fun settings(): RepositoryRefreshSettings =
-        db.read { RepositoryRefreshSettings(row()[RepositoryRefreshSettingsTable.intervalHours]) }
+        db.read {
+            val row = row()
+            RepositoryRefreshSettings(
+                row[RepositoryRefreshSettingsTable.intervalHours],
+                row[RepositoryRefreshSettingsTable.updateSources],
+            )
+        }
 
     override fun saveSettings(value: RepositoryRefreshSettings): RepositoryRefreshSettings {
-        write { it[RepositoryRefreshSettingsTable.intervalHours] = value.intervalHours }
+        write {
+            it[RepositoryRefreshSettingsTable.intervalHours] = value.intervalHours
+            it[RepositoryRefreshSettingsTable.updateSources] = value.updateSources
+            if (!value.automaticUpdates) it[RepositoryRefreshSettingsTable.updatesPending] = false
+        }
         return value
     }
 
     override fun lastScheduledAt(): Long? = db.read { row()[RepositoryRefreshSettingsTable.lastScheduledAt] }
 
-    override fun markScheduled(at: Long) {
-        write { it[RepositoryRefreshSettingsTable.lastScheduledAt] = at }
+    override fun markScheduled(
+        at: Long,
+        updates: Boolean,
+    ) {
+        write {
+            it[RepositoryRefreshSettingsTable.lastScheduledAt] = at
+            if (updates) it[RepositoryRefreshSettingsTable.updatesPending] = true
+        }
+    }
+
+    override fun updatesPending(): Boolean = db.read { row()[RepositoryRefreshSettingsTable.updatesPending] }
+
+    override fun saveUpdatesPending(pending: Boolean) {
+        write { it[RepositoryRefreshSettingsTable.updatesPending] = pending }
     }
 
     override fun latest(): RepositoryRefreshRun? =
@@ -42,6 +64,7 @@ internal class RepositoryRefreshPersistenceAdapter(
                 checkNotNull(row[RepositoryRefreshSettingsTable.lastRefreshed]),
                 checkNotNull(row[RepositoryRefreshSettingsTable.lastFailed]),
                 checkNotNull(row[RepositoryRefreshSettingsTable.lastUpdatesAvailable]),
+                row[RepositoryRefreshSettingsTable.lastUpdatesStarted],
             )
         }
 
@@ -53,6 +76,7 @@ internal class RepositoryRefreshPersistenceAdapter(
             it[RepositoryRefreshSettingsTable.lastRefreshed] = run.refreshed
             it[RepositoryRefreshSettingsTable.lastFailed] = run.failed
             it[RepositoryRefreshSettingsTable.lastUpdatesAvailable] = run.updatesAvailable
+            it[RepositoryRefreshSettingsTable.lastUpdatesStarted] = run.updatesStarted
         }
     }
 

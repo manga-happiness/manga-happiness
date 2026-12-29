@@ -11,7 +11,6 @@ import app.mangahappiness.application.services.SourceRepositoryService
 import app.mangahappiness.domain.models.catalog.CatalogPart
 import app.mangahappiness.domain.models.library.LibraryRuleViolation
 import app.mangahappiness.domain.models.library.WorkMetadataEdit
-import app.mangahappiness.domain.models.source.SourceCodeVersion
 import app.mangahappiness.domain.models.source.SourceDescriptor
 import app.mangahappiness.domain.models.source.lifecycle.SourceLifecycleOperation
 import app.mangahappiness.domain.models.source.repository.RepositoryOffer
@@ -138,20 +137,7 @@ fun Route.sourceManagementRoutes() {
                         installed.repositoryId,
                         installed.originUrl,
                         installed.repositoryId == null && installed.originKind.name == "REPOSITORY",
-                        available
-                            .filter {
-                                it.repositoryId == installed.repositoryId &&
-                                    it.source.descriptor.id == installed.sourceId &&
-                                    SourceLifecycleBusinessService.offersUpdate(it.source, installed)
-                            }.sortedWith { left, right ->
-                                val a = left.source.descriptor.version
-                                val b = right.source.descriptor.version
-                                when {
-                                    SourceCodeVersion.isNewer(a, b) -> -1
-                                    SourceCodeVersion.isNewer(b, a) -> 1
-                                    else -> left.id.compareTo(right.id)
-                                }
-                            }.map(::offer),
+                        SourceLifecycleBusinessService.updates(installed, available).map(::offer),
                         available
                             .firstOrNull { it.repositoryId == installed.repositoryId && it.source.descriptor.id == installed.sourceId }
                             ?.let(::offer),

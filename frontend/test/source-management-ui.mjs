@@ -175,7 +175,15 @@ try {
     distribution.once('error', reject);
   });
   const start = async () => {
-    backend = launchBackend(project, owned, port, ['--manga.allow-local-distribution=true', `--manga.distribution-file-root=${owned}`]);
+    backend = launchBackend(project, owned, port, [
+      '--manga.allow-local-distribution=true',
+      `--manga.distribution-file-root=${owned}`,
+      // The schedule is looked at right after it is saved instead of within a minute.
+      '--manga.repository-refresh-delay-ms=500',
+      `--manga.sqlite.migration-locations=classpath:db/migration,filesystem:${path
+        .join(project, 'backend/server/src/test/resources/db/ui-source-updates')
+        .replaceAll('\\', '/')}`,
+    ]);
     backends.push(backend);
     children.push(backend.child);
     await backend.waitUntilReady();
@@ -710,25 +718,61 @@ try {
     async () => (await api('/source-installations')).find((entry) => entry.sourceId === 'test.package').version === '1.0.0',
     'forced reinstall',
   );
-  // Back to 1.1.0 through a normal update for the rest of the scenario.
+  // Back to 1.1.0 for the rest of the scenario, by the scheduled refresh an administrator turns on. A manual refresh
+  // only offers the version.
   await publish('1.1.0');
-  await api('/source-repositories/' + repository.id + '/refresh', 'POST');
-  installation = (await api('/source-installations')).find((entry) => entry.sourceId === 'test.package');
-  const restored = (await api('/source-catalog')).find(
-    (offer) => offer.repositoryId === repository.id && offer.sourceId === 'test.package',
-  );
+  const installedVersion = async (id) => (await api('/source-installations')).find((entry) => entry.sourceId === id).version;
+  const updatesBefore = (await api('/source-operations')).length;
 
-  await api('/source-installations/test.package/update', 'POST', {
-    expectedRevision: installation.revision,
-    offerId: restored.id,
-    catalogRevision: restored.catalogRevision,
-    operationId: 'restore-update',
-  });
-  await operation('restore-update');
-  await until(
-    async () => (await api('/source-installations')).find((entry) => entry.sourceId === 'test.package').version === '1.1.0',
-    'restored version',
-  );
+  await page.goto(base + '/settings?page=catalog');
+  const period = page.locator('#repository-refresh-interval');
+  const updateSources = page.locator('#repository-refresh-update-sources');
+  const savePage = page.locator('[data-save-bar]');
+
+  await page.getByLabel(pt['repositoryRefresh.updateSources'], { exact: true }).waitFor();
+  assert.equal(await period.inputValue(), 'off');
+  assert.ok((await updateSources.isChecked()) && (await updateSources.isDisabled()), 'on by default, without a schedule to follow');
+  await page.getByRole('button', { name: pt['repositoryRefresh.runNow'], exact: true }).click();
+  await until(async () => (await api('/automation/repositories')).latest?.updatesAvailable > 0, 'manual refresh');
+  assert.equal((await api('/automation/repositories')).latest.updatesStarted, 0);
+  assert.equal(await installedVersion('test.package'), '1.0.0');
+  await period.selectOption('24');
+  assert.equal((await api('/automation/repositories')).intervalHours, null, 'nothing is saved before Salvar');
+  await savePage.click();
+  await until(async () => (await installedVersion('test.package')) === '1.1.0', 'automatic source update');
+  assert.equal(await installedVersion('second.source'), '1.0.0');
+  assert.equal((await api('/source-operations')).length, updatesBefore + 1);
+  const schedule = await api('/automation/repositories');
+
+  assert.equal(schedule.intervalHours, 24);
+  assert.equal(schedule.updateSources, true);
+  assert.equal(schedule.latest.origin, 'SCHEDULED');
+  assert.equal(schedule.latest.updatesStarted, 1);
+  assert.equal(schedule.updatesWaiting, false);
+
+  for (const [locale, catalog] of [
+    ['en-us', en],
+    ['pt-br', pt],
+  ]) {
+    await api('/me/language', 'PUT', { language: locale });
+
+    for (const [size, viewport] of [
+      ['mobile', { width: 390, height: 844 }],
+      ['desktop', { width: 1440, height: 1000 }],
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.reload();
+      await page.getByLabel(catalog['repositoryRefresh.updateSources'], { exact: true }).waitFor();
+      await page.getByText(catalog['repositoryRefresh.updatesStarted'].replace('{{count}}', '1'), { exact: false }).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+      await page.screenshot({ path: path.join(artifacts, `${locale}-${size}-source-updates.png`), fullPage: true });
+    }
+  }
+
+  await updateSources.uncheck();
+  await savePage.click();
+  await until(async () => !(await api('/automation/repositories')).updateSources, 'only manual updates');
+  assert.equal((await api('/automation/repositories')).intervalHours, 24);
   await publish('1.1.0', { unavailable: true });
   await api('/source-repositories/' + repository.id + '/refresh', 'POST');
   assert.ok((await api('/source-catalog')).length > 0);

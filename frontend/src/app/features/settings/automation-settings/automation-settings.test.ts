@@ -33,7 +33,14 @@ const automatic: AutomaticCheckSettings = {
   skipHiatus: true,
 };
 const checks: ChapterChecks = { ...automatic, nextFires: [10], rule, running: null, latest: null };
-const refreshes: RepositoryRefreshes = { intervalHours: 24, nextScheduledAt: 20, running: null, latest: null };
+const refreshes: RepositoryRefreshes = {
+  intervalHours: 24,
+  updateSources: true,
+  nextScheduledAt: 20,
+  updatesWaiting: false,
+  running: null,
+  latest: null,
+};
 const downloads: AutomaticDownloads = { downloadNew: true, skipDuplicates: true, rule };
 const readahead = { count: 2, includeOnline: false, skipRead: true, rule } as const;
 const removal: AutomaticRemoval = {
@@ -172,9 +179,27 @@ it('sends a disabled repository refresh interval as null and applies the returne
   form.interval.set('off');
   await save.save('catalog');
 
-  expect(put).toHaveBeenCalledExactlyOnceWith('api/settings/pages/catalog', { repositories: { intervalHours: null } });
+  expect(put).toHaveBeenCalledExactlyOnceWith('api/settings/pages/catalog', {
+    repositories: { intervalHours: null, updateSources: true },
+  });
   expect(api.checks).not.toHaveBeenCalled();
   expect(form.refreshes.refreshes()?.intervalHours).toBeNull();
+});
+
+it('saves whether the scheduled refresh also updates the installed sources', async () => {
+  const { form, put, ready, save } = open<{ updateSources: WritableSignal<boolean>; refreshes: RepositoryRefreshesState }>(
+    () => new RepositoryRefreshSettingsForm(),
+  );
+
+  await ready();
+  expect(form.updateSources()).toBe(true);
+  put.mockReturnValueOnce(of({ repositories: { ...refreshes, updateSources: false } }));
+  form.updateSources.set(false);
+  await save.save('catalog');
+
+  expect(put).toHaveBeenCalledExactlyOnceWith('api/settings/pages/catalog', { repositories: { intervalHours: 24, updateSources: false } });
+  expect(form.updateSources()).toBe(false);
+  expect(form.refreshes.refreshes()?.updateSources).toBe(false);
 });
 
 it('updates the default category draft without sending it until the page is saved', async () => {

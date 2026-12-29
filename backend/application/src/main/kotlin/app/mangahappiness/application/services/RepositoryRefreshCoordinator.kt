@@ -1,6 +1,7 @@
 package app.mangahappiness.application.services
 
 import app.mangahappiness.application.AutomationFailure
+import app.mangahappiness.application.models.AutomaticSourceUpdates
 import app.mangahappiness.application.stores.RepositoryRefreshStore
 import app.mangahappiness.domain.models.source.repository.RepositoryRefreshOrigin
 import app.mangahappiness.domain.models.source.repository.RepositoryRefreshRun
@@ -12,12 +13,18 @@ import java.util.concurrent.TimeUnit
 /**
  * Scheduled and manual refreshes of every registered repository index, so new sources and
  * versions appear without opening the repositories page. A run never overlaps another and runs in
- * its own thread; it never installs or updates a source. A scheduled run records its start before
- * reading any index, so a restart does not repeat it.
+ * its own thread. A scheduled run records its start before reading any index, so a restart does not
+ * repeat it.
+ *
+ * Unless the administrator turned that off, a scheduled run also starts the [updates] of the installed
+ * sources the indexes offer, and the sources it left waiting for their downloads are looked at again
+ * at each tick. A manual refresh, which opening the sources page also starts, never updates a source,
+ * and no run ever installs one.
  */
 class RepositoryRefreshCoordinator(
     private val store: RepositoryRefreshStore,
     private val repositories: SourceRepositoryService,
+    private val updates: () -> AutomaticSourceUpdates = { AutomaticSourceUpdates(0, false) },
     private val now: () -> Long = System::currentTimeMillis,
 ) : AutoCloseable {
     private val runner: ExecutorService =
@@ -38,18 +45,25 @@ class RepositoryRefreshCoordinator(
         return last + hours * HOUR
     }
 
+    /** Whether some source still waits for its downloads to end before its automatic update. */
+    fun updatesWaiting(): Boolean = current == null && store.updatesPending()
+
     fun running(): RepositoryRefreshRun? = current
 
     fun latest(): RepositoryRefreshRun? = store.latest()
 
-    /** Starts the scheduled run when it is due. */
+    /** Starts the scheduled run when it is due, else the source updates that were waiting. */
     @Synchronized
     fun tick() {
         if (closed || current != null) return
         val next = nextScheduledAt() ?: return
-        if (now() < next) return
-        store.markScheduled(now())
-        start(RepositoryRefreshOrigin.SCHEDULED)
+        if (now() >= next) {
+            val updating = store.settings().automaticUpdates
+            store.markScheduled(now(), updating)
+            start(RepositoryRefreshOrigin.SCHEDULED, updating)
+        } else if (store.updatesPending()) {
+            startUpdates()
+        }
     }
 
     /** Starts a refresh of every repository now, outside the schedule. */
@@ -59,14 +73,28 @@ class RepositoryRefreshCoordinator(
         return start(RepositoryRefreshOrigin.MANUAL)
     }
 
-    private fun start(origin: RepositoryRefreshOrigin): RepositoryRefreshRun {
+    private fun start(
+        origin: RepositoryRefreshOrigin,
+        updating: Boolean = false,
+    ): RepositoryRefreshRun {
         val run = RepositoryRefreshRun(origin, now())
         current = run
-        runner.submit { execute(run) }
+        runner.submit { execute(run, updating) }
         return run
     }
 
-    private fun execute(run: RepositoryRefreshRun) {
+    /** Starts the updates the catalog offers and returns how many, unless they were turned off meanwhile. */
+    private fun startUpdates(): Int {
+        if (!store.settings().automaticUpdates) return 0
+        val result = updates()
+        store.saveUpdatesPending(result.waiting)
+        return result.started
+    }
+
+    private fun execute(
+        run: RepositoryRefreshRun,
+        updating: Boolean,
+    ) {
         val finished =
             try {
                 val results = repositories.refreshAll()
@@ -76,6 +104,7 @@ class RepositoryRefreshCoordinator(
                     refreshed = results.size - failed,
                     failed = failed,
                     updatesAvailable = repositories.offers().count { it.source.newerThanInstalled },
+                    updatesStarted = if (updating) startUpdates() else 0,
                 )
             } catch (_: RuntimeException) {
                 run.copy(finishedAt = now(), failed = runCatching { repositories.repositories().size }.getOrDefault(0))

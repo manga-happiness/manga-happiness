@@ -16,6 +16,7 @@ import type {
   ReadaheadOptions,
   RepositoryRefreshes,
   RepositoryRefreshRun,
+  RepositoryRefreshSettings,
   WorkSchedule,
 } from './automation.models.js';
 import type { CategoryIds, CategoryRule } from './categories.models.js';
@@ -53,8 +54,8 @@ export class AutomationApi {
     return request(this.http.get<RepositoryRefreshes>('api/automation/repositories'), signal);
   }
 
-  saveRepositoryRefreshInterval(intervalHours: number | null) {
-    return request(this.http.put<RepositoryRefreshes>('api/automation/repositories/settings', { intervalHours }));
+  saveRepositoryRefreshSettings(value: RepositoryRefreshSettings) {
+    return request(this.http.put<RepositoryRefreshes>('api/automation/repositories/settings', value));
   }
 
   runRepositoryRefresh() {

@@ -11,6 +11,7 @@ data class RepositoryRefreshRunView(
     val refreshed: Int,
     val failed: Int,
     val updatesAvailable: Int,
+    val updatesStarted: Int,
 ) {
     companion object {
         fun of(value: RepositoryRefreshRun) =
@@ -21,6 +22,7 @@ data class RepositoryRefreshRunView(
                 value.refreshed,
                 value.failed,
                 value.updatesAvailable,
+                value.updatesStarted,
             )
     }
 }

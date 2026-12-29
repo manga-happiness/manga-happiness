@@ -9,8 +9,8 @@ import { UiDate } from '../../../shared/presentation/ui-date.js';
 import { RepositoryRefreshesState } from '../data-access/repository-refreshes.js';
 
 /**
- * The scheduled refresh of every repository index: how often it runs, edited here and saved by the
- * automation tab, its latest run and a refresh now. The state comes from the
+ * The scheduled refresh of every repository index: how often it runs and whether it also updates the
+ * installed sources, edited here and saved by the page, its latest run and a refresh now. The state comes from the
  * [RepositoryRefreshesState] the tab provides.
  */
 @Component({
@@ -24,5 +24,6 @@ export class RepositoryRefreshSettings {
   protected readonly intervals = REFRESH_INTERVALS;
   /** The schedule chosen in the form: an interval in hours, or `off`. */
   readonly interval = model.required<string>();
+  readonly updateSources = model.required<boolean>();
   readonly disabled = input(false);
 }

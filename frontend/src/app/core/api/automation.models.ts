@@ -84,11 +84,20 @@ export interface RepositoryRefreshRun {
   failed: number;
   /** Offers newer than the installed version after the run. */
   updatesAvailable: number;
+  /** Source updates a scheduled run started by itself. */
+  updatesStarted: number;
 }
 
-export interface RepositoryRefreshes {
+export interface RepositoryRefreshSettings {
   intervalHours: number | null;
+  /** Whether each scheduled refresh also updates the installed sources. */
+  updateSources: boolean;
+}
+
+export interface RepositoryRefreshes extends RepositoryRefreshSettings {
   nextScheduledAt: number | null;
+  /** Sources whose automatic update waits for their downloads to end. */
+  updatesWaiting: boolean;
   running: RepositoryRefreshRun | null;
   latest: RepositoryRefreshRun | null;
 }

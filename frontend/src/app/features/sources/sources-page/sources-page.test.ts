@@ -10,10 +10,13 @@ const run = (startedAt: number, finishedAt: number | null = startedAt + 1000): R
   refreshed: 1,
   failed: 0,
   updatesAvailable: 0,
+  updatesStarted: 0,
 });
 const state = (latest: RepositoryRefreshRun | null, running: RepositoryRefreshRun | null = null) => ({
   intervalHours: null,
+  updateSources: true,
   nextScheduledAt: null,
+  updatesWaiting: false,
   running,
   latest,
 });

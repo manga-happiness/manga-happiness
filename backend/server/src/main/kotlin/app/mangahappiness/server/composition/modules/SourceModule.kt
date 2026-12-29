@@ -1,5 +1,6 @@
 package app.mangahappiness.server.composition.modules
 
+import app.mangahappiness.application.models.AutomaticSourceUpdates
 import app.mangahappiness.application.services.BrowserAccessService
 import app.mangahappiness.application.services.ChallengeSolverService
 import app.mangahappiness.application.services.ChapterThumbnailService
@@ -66,6 +67,8 @@ class SourceModule(
     /** The business volume, whose `source-packages/` and `runner/` the runner reads. */
     businessDirectory: Path,
     proxies: OutboundProxyService,
+    /** Starts the source updates of a scheduled run; the lifecycle it needs is built with the downloads. */
+    automaticUpdates: () -> AutomaticSourceUpdates,
     nextChapterCheck: () -> Long? = { null },
 ) {
     /** Revisions of source management, observed by the event stream. */
@@ -243,8 +246,9 @@ class SourceModule(
             ),
         )
 
-    /** Scheduled and manual refreshes of every repository index; they never install service. */
-    val repositoryRefreshes = registry.add(RepositoryRefreshCoordinator(stores.stored<RepositoryRefreshStore>(), repositories))
+    /** Scheduled and manual refreshes of every repository index; the scheduled ones also update the installed sources. */
+    val repositoryRefreshes =
+        registry.add(RepositoryRefreshCoordinator(stores.stored<RepositoryRefreshStore>(), repositories, automaticUpdates))
 
     // Sources, catalog and covers.
     val runtimeCompatibility = registry.add(RuntimeCompatibilityService(runtime))
