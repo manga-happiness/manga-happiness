@@ -21,6 +21,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Fixed
 
+- **Update all** no longer leaves "Update requested" on the sources page after a source is updated. Each source shows one notice: the progress of its update, then the result.
 - Connecting MyAnimeList no longer ends in a password prompt that accepts nothing when the address of the server is missing from the app registered there. **Preferences > Trackers** now stays open and shows the exact redirect URL to register.
 - Screen readers announce the name of every drop-down in **Preferences** and **Server settings**, such as the period that synchronizes the whole library with a tracker, instead of only the chosen value.
 - Downloads, imports and conversions no longer fail on servers whose downloads folder belongs to another user, such as the `./downloads` Docker creates on Linux. Chapters downloaded every page and then ended with `OUTPUT_FAILED`, because the server built them in a hidden folder outside `library/` and `staging/`, the only ones the image prepares for it. It now builds them inside `staging/` and removes the old `.processing` folder when it can. Use **Download again** on the downloads that failed.

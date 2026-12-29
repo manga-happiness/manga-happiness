@@ -83,8 +83,13 @@ export class SourceInstallations {
   );
   protected readonly hasDownloadBlockers = computed(() => this.activeOperations().some((operation) => operation.blockers.length > 0));
   protected readonly operationResults = signal<SourceOperation[]>([]);
-  private readonly batchResultsState = signal<readonly { source: string; error: string | null }[]>([]);
-  protected readonly batchResults = this.batchResultsState.asReadonly();
+  private readonly batchResultsState = signal<readonly { source: string; operation: string | null; error: string | null }[]>([]);
+  /** What "update all" asked for: failures, and the requests whose operation is not listed yet with its own progress and result. */
+  protected readonly batchResults = computed(() => {
+    const listed = new Set(this.availability.operations().map((operation) => operation.id));
+
+    return this.batchResultsState().filter((result) => !result.operation || !listed.has(result.operation));
+  });
   protected readonly updateCandidates = computed(() =>
     this.availability.installations().flatMap((installation) => {
       if (this.availability.sourceBlocked(installation.sourceId)) return [];
@@ -283,17 +288,18 @@ export class SourceInstallations {
       const remaining = candidates.values();
       const submit = async () => {
         for (const { installation, offer } of remaining) {
+          let operation: string | null = null;
           let failure: string | null = null;
 
           try {
-            await this.api.update(installation, offer);
+            operation = (await this.api.update(installation, offer)).id;
           } catch (error) {
             failure = errorMessage(error);
           }
 
           if (this.destroyRef.destroyed) return;
 
-          this.batchResultsState.update((results) => [...results, { source: installation.name, error: failure }]);
+          this.batchResultsState.update((results) => [...results, { source: installation.name, operation, error: failure }]);
         }
       };
 

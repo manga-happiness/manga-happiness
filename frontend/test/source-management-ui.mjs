@@ -624,6 +624,11 @@ try {
   await page.unroute(secondUpdate);
   await operation(waitingUpdate, 'WAITING_FOR_DOWNLOADS');
   await operationsPanel.locator(`[data-operation="${waitingUpdate}"]`).waitFor();
+  // The operation tells its own progress, so the notice of the request goes away.
+  const updateRequested = page.getByText(pt.sourceManager.updateRequested.split('{{')[0].trim(), { exact: false });
+
+  await until(async () => (await updateRequested.count()) === 0, 'no request notice beside its operation');
+  await page.getByRole('alert').filter({ hasText: secondName }).waitFor();
   await operationsPanel.getByRole('link', { name: pt.sourceManager.openDownloads }).waitFor();
   const eventsBeforeRestart = await page.evaluate(() => window.sourceManagementEventCount);
   const queriesBeforeRestart = metadataRequests.length;
@@ -646,6 +651,7 @@ try {
   const cancelledUpdate = page.locator(`[data-operation-result="${waitingUpdate}"]`);
 
   await cancelledUpdate.getByText(pt.sourceManager.phase.CANCELLED, { exact: false }).waitFor();
+  assert.equal(await updateRequested.count(), 0, 'the request notice does not come back with the result');
   await cancelledUpdate.getByRole('button', { name: pt.sourceManager.dismissOperationResult }).click();
   await cancelledUpdate.waitFor({ state: 'detached' });
   installation = (await api('/source-installations')).find((entry) => entry.sourceId === 'test.package');
@@ -718,6 +724,28 @@ try {
     async () => (await api('/source-installations')).find((entry) => entry.sourceId === 'test.package').version === '1.0.0',
     'forced reinstall',
   );
+  // "Update all" leaves a single notice for the source once its update ends: the result.
+  await publish('1.1.0');
+  await page.reload();
+  await api('/source-repositories/' + repository.id + '/refresh', 'POST');
+  await page.getByRole('button', { name: pt.sourceManager.updateAll, exact: true }).click();
+  const updatedNotice = page.locator('[data-operation-result]').filter({ hasText: pt.sourceManager.phase.SUCCEEDED });
+
+  await updatedNotice.waitFor();
+  await operationsPanel.waitFor({ state: 'detached' });
+  assert.equal(await updateRequested.count(), 0, 'no request notice beside the result');
+  assert.equal(await page.locator('.notice').count(), 1);
+  await page.screenshot({ path: path.join(artifacts, 'pt-br-desktop-updated-source.png') });
+  await publish('1.0.0');
+  await api('/source-repositories/' + repository.id + '/refresh', 'POST');
+  installation = (await api('/source-installations')).find((entry) => entry.sourceId === 'test.package');
+  await api('/source-installations/test.package/reinstall', 'POST', {
+    expectedRevision: installation.revision,
+    offerId: installation.reinstallOffer.id,
+    catalogRevision: installation.reinstallOffer.catalogRevision,
+    operationId: 'back-to-the-older-version',
+  });
+  await operation('back-to-the-older-version');
   // Back to 1.1.0 for the rest of the scenario, by the scheduled refresh an administrator turns on. A manual refresh
   // only offers the version.
   await publish('1.1.0');
