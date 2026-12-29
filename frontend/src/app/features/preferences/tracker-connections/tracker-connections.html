@@ -60,9 +60,12 @@
                   </label>
                 </div>
                 <div class="field mb-0 max-w-md">
-                  <label [for]="'library-sync-' + connection.id">{{ 'trackers.librarySync.label' | translate }}</label>
+                  <label [id]="'library-sync-label-' + connection.id" [for]="'library-sync-' + connection.id">{{
+                    'trackers.librarySync.label' | translate
+                  }}</label>
                   <p-select
                     [inputId]="'library-sync-' + connection.id"
+                    [ariaLabelledBy]="'library-sync-label-' + connection.id"
                     [options]="librarySyncs()"
                     optionLabel="label"
                     optionValue="value"

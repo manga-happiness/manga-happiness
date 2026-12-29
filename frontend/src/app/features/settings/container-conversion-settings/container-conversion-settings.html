@@ -18,9 +18,10 @@
 
   <div class="mt-4 grid max-w-md gap-3">
     <div class="field mb-0">
-      <label for="container-conversion-target">{{ 'containerConversion.target' | translate }}</label>
+      <label id="container-conversion-target-label" for="container-conversion-target">{{ 'containerConversion.target' | translate }}</label>
       <p-select
         inputId="container-conversion-target"
+        ariaLabelledBy="container-conversion-target-label"
         [options]="targets()"
         optionLabel="label"
         optionValue="value"

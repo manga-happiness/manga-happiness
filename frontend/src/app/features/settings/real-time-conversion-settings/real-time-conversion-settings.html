@@ -134,9 +134,10 @@
 
         <div class="grid max-w-md gap-3">
           <div class="field mb-0">
-            <label [for]="row.key + '-origin'">{{ 'realTimeConversion.origin' | translate }}</label>
+            <label [id]="row.key + '-origin-label'" [for]="row.key + '-origin'">{{ 'realTimeConversion.origin' | translate }}</label>
             <p-select
               [inputId]="row.key + '-origin'"
+              [ariaLabelledBy]="row.key + '-origin-label'"
               [options]="origins()"
               optionLabel="label"
               optionValue="value"
@@ -149,9 +150,10 @@
             </p-select>
           </div>
           <div class="field mb-0">
-            <label [for]="row.key + '-target'">{{ 'realTimeConversion.target' | translate }}</label>
+            <label [id]="row.key + '-target-label'" [for]="row.key + '-target'">{{ 'realTimeConversion.target' | translate }}</label>
             <p-select
               [inputId]="row.key + '-target'"
+              [ariaLabelledBy]="row.key + '-target-label'"
               [options]="targets()"
               optionLabel="label"
               optionValue="value"

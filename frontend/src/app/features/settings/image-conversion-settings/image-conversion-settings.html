@@ -17,9 +17,10 @@
 
   <div class="mt-4 grid max-w-md gap-3">
     <div class="field mb-0">
-      <label for="image-conversion-format">{{ 'imageConversion.format' | translate }}</label>
+      <label id="image-conversion-format-label" for="image-conversion-format">{{ 'imageConversion.format' | translate }}</label>
       <p-select
         inputId="image-conversion-format"
+        ariaLabelledBy="image-conversion-format-label"
         [options]="formats()"
         optionLabel="label"
         optionValue="value"

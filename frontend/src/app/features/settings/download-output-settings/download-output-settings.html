@@ -77,9 +77,10 @@
       </div>
       <div class="image-encoding mt-6 grid max-w-md gap-3" data-settings="image-encoding">
         <div class="field mb-0">
-          <label for="image-format">{{ 'settings.imageFormat.label' | translate }}</label>
+          <label id="image-format-label" for="image-format">{{ 'settings.imageFormat.label' | translate }}</label>
           <p-select
             inputId="image-format"
+            ariaLabelledBy="image-format-label"
             name="imageFormat"
             [options]="imageFormats()"
             optionLabel="label"

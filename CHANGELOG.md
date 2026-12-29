@@ -21,6 +21,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Fixed
 
+- Screen readers announce the name of every drop-down in **Preferences** and **Server settings**, such as the period that synchronizes the whole library with a tracker, instead of only the chosen value.
 - Downloads, imports and conversions no longer fail on servers whose downloads folder belongs to another user, such as the `./downloads` Docker creates on Linux. Chapters downloaded every page and then ended with `OUTPUT_FAILED`, because the server built them in a hidden folder outside `library/` and `staging/`, the only ones the image prepares for it. It now builds them inside `staging/` and removes the old `.processing` folder when it can. Use **Download again** on the downloads that failed.
 - The server log names the error behind a download that fails for an unexpected reason.
 - Verifications open in the language of their source. ToonLivre sends browsers that do not ask for Portuguese to an address that no longer exists, so its verification closed before anyone could solve it.
