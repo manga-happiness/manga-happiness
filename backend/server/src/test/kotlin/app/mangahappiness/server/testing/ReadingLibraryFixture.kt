@@ -86,7 +86,10 @@ internal class ReadingLibraryFixture(
         10,
     )
 
-    /** Admits a download of the chapter and completes it with a verified folder or CBZ of two pages; returns their bytes. */
+    /**
+     * Admits a download of the chapter and completes it with a verified folder or CBZ of two pages; returns their bytes.
+     * The download is paused until then, so a running queue never takes it while its output is written.
+     */
     fun complete(
         jobId: String,
         chapterId: String,
@@ -101,7 +104,7 @@ internal class ReadingLibraryFixture(
         /** The pages (file extension and bytes) written instead of [imageCount] generated PNGs. */
         pages: List<Pair<String, ByteArray>>? = null,
     ): List<ByteArray> {
-        val submitted = submit(jobId, chapterId, mangaId, cbz, origin)
+        val submitted = submit(jobId, chapterId, mangaId, cbz, origin, JobStatus.PAUSED)
         val images =
             pages?.map { it.second }
                 ?: List(imageCount) { index -> if (index % 2 == 0) png(30, 40, seed + index) else png(50, 20, seed + index) }
@@ -201,6 +204,7 @@ internal class ReadingLibraryFixture(
         mangaId: String = "manga",
         cbz: Boolean = true,
         origin: JobOrigin = JobOrigin.MANUAL,
+        status: JobStatus = JobStatus.QUEUED,
     ): DownloadJob =
         queue.submit(
             DownloadJob(
@@ -212,6 +216,7 @@ internal class ReadingLibraryFixture(
                 "Chapter",
                 SourceReference(SOURCE, chapterId, "{}"),
                 OutputOptions(cbz, false, 100),
+                status = status,
                 createdAt = ++clock,
                 updatedAt = clock,
                 sourceRevision = REVISION,

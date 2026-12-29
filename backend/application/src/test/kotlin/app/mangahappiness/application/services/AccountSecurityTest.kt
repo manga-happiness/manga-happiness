@@ -14,9 +14,9 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /** Known devices, session lifetimes and lists, and the second factor, through the account services. */
 class AccountSecurityTest {
@@ -85,28 +85,29 @@ class AccountSecurityTest {
     @Test
     fun `a flood of unknown browsers is refused without checking passwords`() {
         fixture.setup.complete("ana", "123456")
-        val started = CountDownLatch(1)
         val release = CountDownLatch(1)
         val running = AtomicInteger()
         val gate = PasswordCheckGate(waiting = 2)
-        val pool = Executors.newFixedThreadPool(4)
-        val outcomes =
+        val browsers =
             (1..3).map {
-                pool.submit<Unit> {
+                thread {
                     gate.check(false) {
-                        running.incrementAndGet().also { started.countDown() }
+                        running.incrementAndGet()
                         release.await()
                     }
                 }
             }
-        assertTrue(started.await(10, TimeUnit.SECONDS))
-        Thread.sleep(200)
+        // Every browser is inside the gate once its thread waits: one for its check to end, the others for their turn.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (browsers.any { it.state != Thread.State.WAITING }) {
+            check(System.nanoTime() < deadline) { "The browsers did not reach the gate" }
+            Thread.sleep(5)
+        }
         assertEquals(AccountFailure.TOO_MANY_ATTEMPTS, failure { gate.check(false) {} })
         // A known device is still checked at once.
         assertEquals("known", gate.check(true) { "known" })
         release.countDown()
-        outcomes.forEach { it.get(10, TimeUnit.SECONDS) }
-        pool.shutdown()
+        browsers.forEach { it.join(10_000) }
         assertEquals(3, running.get())
     }
 

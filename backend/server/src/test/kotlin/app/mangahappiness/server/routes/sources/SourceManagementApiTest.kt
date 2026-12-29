@@ -170,6 +170,9 @@ class SourceManagementApiTest {
                             error("Source execution did not become ready")
                         }
                         assertEquals(0, call("/sources").size())
+                        // Listing the sources wakes the runner in the background. It must be up, and its SDK version known,
+                        // before the outages below, which would otherwise meet its start.
+                        supervisor.ready()
                         assertEquals(0, call("/source-repositories").size())
                         val origin = startup.path("indexUrl").asString()
                         Files.writeString(control, """{"unavailable":true}""")
