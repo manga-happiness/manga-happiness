@@ -10,7 +10,8 @@
 // infra/compose.yaml + compose.test.yaml + compose.e2e.yaml (the fixture of
 // scripts/runner-e2e-fixture.mjs in the application's network namespace) and checks, through the
 // application API only: global search, two online readings with a download in parallel, a
-// challenge resolved by the second solver, a fake FlareSolverr, a human intervention whose noVNC desktop answers
+// challenge resolved by the second solver, a fake FlareSolverr, the check of a site passed by a fake
+// trawl, by a person when it does not pass and later when the site asks to wait, a human intervention whose noVNC desktop answers
 // the RFB handshake through the backend bridge, idle shutdown and a new start, restart through the
 // API, a release update with automatic rollback and a container restart that keeps the queue, the
 // active release and the runner sessions, and a JVM crash during an intervention that ends without
@@ -295,11 +296,16 @@ try {
   cookie = /manga_session=[^;]+/.exec(setup.headers.get('set-cookie'))[0];
   await until('fixture', async () => (await fetch(fixture + '/control/stats')).ok, 60000);
   await put('/settings/catalog-cache', { searchTtlMinutes: 1, detailsTtlMinutes: 1 });
+  const flareSolverr = { service: 'FLARESOLVERR', scopes: ['CHALLENGES', 'PAGES'] };
+  const checks = { service: 'TRAWL', scopes: ['SITE_CHECKS'] };
+
   await runnerSettings({
     // Nothing answers at the first address, so every resolution also proves the change to the next solver.
     solvers: [
-      { name: 'Offline', url: 'http://127.0.0.1:9', enabled: true, timeoutSeconds: 60 },
-      { name: 'Fake FlareSolverr', url: 'http://127.0.0.1:18100', enabled: true, timeoutSeconds: 60 },
+      { name: 'Offline', url: 'http://127.0.0.1:9', enabled: true, timeoutSeconds: 60, ...flareSolverr },
+      { name: 'Fake FlareSolverr', url: 'http://127.0.0.1:18100', enabled: true, timeoutSeconds: 60, ...flareSolverr },
+      { name: 'Offline trawl', url: 'http://127.0.0.2:9', enabled: true, timeoutSeconds: 60, ...checks },
+      { name: 'Fake trawl', url: 'http://localhost:18100', enabled: true, timeoutSeconds: 60, ...checks },
     ],
     workers: 2,
     updatePolicy: 'NOTIFY',
@@ -429,6 +435,74 @@ try {
   assert.ok(solverCalls.some((call) => call.url.includes('q=challenge')));
   results.challenge = { items: challenged.items.map((item) => item.title), solverCalls: solverCalls.length };
   log('3-challenge-solved', results.challenge);
+
+  // 3b. The check a site asks for itself, in the browser of the second trawl because the first is offline.
+  await search('e2e.alpha', 'checks e2e');
+  await post('/catalog/e2e.alpha/alpha-work/details', {});
+  const finished = (job, name) =>
+    until(
+      name,
+      async () => {
+        const current = (await jobs()).find((candidate) => candidate.id === job.id);
+
+        assert.notEqual(current.status, 'FAILED', current.errorCode);
+
+        return current.status.startsWith('COMPLETED') ? current : undefined;
+      },
+      120000,
+      1000,
+    );
+  const openInterventions = async () =>
+    // The criterion of a source is checked all the time its browser is open.
+    (await get('/downloads')).interventions.filter(
+      (item) => item.browserAvailable && ['WAITING_FOR_HUMAN', 'VALIDATING'].includes(item.state),
+    );
+  const passed = await finished(await download('e2e.alpha', mangaId, 'check-1'), 'download whose check passed without a person');
+
+  assert.deepEqual(
+    (await fixtureStats()).trawl.map((call) => call.chapter),
+    ['check-1'],
+  );
+  assert.equal((await fixtureStats()).humanPageLoads, 0);
+
+  // One the solver does not pass: it is tried once, and a person goes on with it.
+  const refused = await download('e2e.alpha', mangaId, 'check-2');
+  const [asked] = await until(
+    'person called for the check that did not pass',
+    async () => {
+      const open = await openInterventions();
+
+      return open.length ? open : undefined;
+    },
+    120000,
+    1000,
+  );
+
+  assert.equal(asked.reason, 'READER_VERIFICATION_REQUIRED');
+  await control({ humanAccept: true });
+  const byPerson = await finished(refused, 'download whose check a person passed');
+
+  await control({ humanAccept: false });
+
+  // A wait of the site postpones the chapter, asks nobody and ends by itself.
+  const postponed = await download('e2e.alpha', mangaId, 'check-3');
+  const waiting = await until('download waiting for its site', async () =>
+    (await jobs()).find((job) => job.id === postponed.id && job.errorCode === 'SOURCE_LIMITED'),
+  );
+
+  assert.equal(waiting.status, 'QUEUED');
+  assert.ok(waiting.waitsUntil > Date.now(), 'the time the site gave is shown');
+  assert.deepEqual(await openInterventions(), []);
+  const afterWait = await finished(waiting, 'download after the wait of its site');
+  const checkStats = await fixtureStats();
+
+  assert.deepEqual(
+    checkStats.trawl.map((call) => call.chapter),
+    ['check-1', 'check-2', 'check-3'],
+  );
+  assert.equal(checkStats.trawlSessions, 0, 'no browser session is left in trawl');
+  results.siteChecks = { passed: passed.status, byPerson: byPerson.status, afterWait: afterWait.status, trawl: checkStats.trawl.length };
+  log('3b-site-checks', results.siteChecks);
 
   // 4. Human intervention: the solver cannot pass this verification; the admin opens the desktop.
   await search('e2e.alpha', 'human e2e');

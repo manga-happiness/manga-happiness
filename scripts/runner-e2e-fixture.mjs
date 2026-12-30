@@ -6,9 +6,12 @@
 //   (`e2e.alpha`, `e2e.beta`), built here in the package format the backend installs;
 // - /site/<key>/...: the "site" those sources scrape: search, work details, page lists and PNG
 //   images streamed slowly, a Cloudflare-like challenge (403 with `cf-mitigated: challenge`) that
-//   the solver cookie unlocks, and a browser verification that only a real browser passes;
+//   the solver cookie unlocks, a browser verification that only a real browser passes, and a reader
+//   (`check-*` chapters) whose own check a fake trawl or a person passes;
 // - POST /v1: a fake FlareSolverr that returns the unlocking cookie and a user agent, and fails
 //   for the browser verification;
+// - /sessions/...: a fake trawl, whose browser runs no page: it passes the check of `check-1`, fails
+//   the one of `check-2` and finds the site making its visitors wait once on `check-3`;
 // - /repos/e2e/runner/releases and /assets/<version>/<file>: a fake GitHub Releases API with the
 //   runner releases found in `<data>/releases/<version>/` that /control has published;
 // - /control: the smoke's control (published releases, browser verification acceptance) and
@@ -33,10 +36,23 @@ const origin = `http://127.0.0.1:${port}`;
 /** Where the runner reaches the site; another address only when the runner is not in this network namespace. */
 const siteOrigin = process.env.MANGA_E2E_SITE_ORIGIN ?? origin;
 const sources = ['alpha', 'beta'];
-/** Pages per chapter: `long-1` is the slow download, `read-1` the online reading, `human-1` needs a browser. */
-const chapters = { 'read-1': 4, 'long-1': 8, 'human-1': 2, 'plain-1': 2 };
+/** Pages per chapter: `long-1` is the slow download, `read-1` the online reading, `human-1` needs a browser, `check-*` pass a check of the site. */
+const chapters = { 'read-1': 4, 'long-1': 8, 'human-1': 2, 'plain-1': 2, 'check-1': 2, 'check-2': 2, 'check-3': 2 };
+const TRAWL_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0';
+/** Browser sessions of the fake trawl, each with the last chapter it opened and the cookies it was given. */
+const trawlSessions = new Map();
 const state = { releases: [], humanAccept: false, imageChunkDelayMs: 120 };
-const stats = { requests: {}, solver: [], challenged: [], images: [], active: {}, humanAuthorized: 0, humanPageLoads: 0 };
+const stats = {
+  requests: {},
+  solver: [],
+  challenged: [],
+  images: [],
+  active: {},
+  humanAuthorized: 0,
+  humanPageLoads: 0,
+  trawl: [],
+  limited: 0,
+};
 
 function png(width, height, seed) {
   const chunk = (type, body) => {
@@ -99,10 +115,36 @@ function manifest(key) {
 function sourceModule(key) {
   const site = `${siteOrigin}/site/${key}`;
 
-  return `import { defineSource, readImageResponse } from '@manga-happiness/extractor-sdk';
+  return `import { defineSource, readImageResponse, SourceError } from '@manga-happiness/extractor-sdk';
 export const manifest = ${JSON.stringify(manifest(key))};
 const site = ${JSON.stringify(site)};
 const signalOf = (options) => (options?.signal ? { signal: options.signal } : {});
+/** The reader asks for a check of its own: passed in one automatic browser, or by a person. */
+const passReader = (context, chapter, options) => context.browser.resolve({
+  url: site + '/reader/' + chapter.id,
+  origin: new URL(site).origin,
+  reason: 'E2E reader check',
+  reference: { chapterId: chapter.id },
+  timeoutMs: 120000,
+  ...(options?.operationId ? { operationId: options.operationId } : {}),
+  ...signalOf(options),
+  async collect(page, signal) {
+    await page.goto(site + '/reader/' + chapter.id, signal);
+    while (!(await page.imageUrls()).length) await context.clock.sleep(500, signal);
+    return { pages: 2, by: 'person' };
+  },
+  automatic: {
+    checks: ['turnstile'],
+    async collect(page, signal) {
+      await page.goto(site + '/reader/' + chapter.id, signal);
+      const state = await page.evaluate('() => "reader-state"', undefined, signal);
+      if (state.limitedFor) throw new SourceError('SOURCE_LIMITED', 'The site makes its visitors wait', { pausedUntil: context.clock.now() + state.limitedFor });
+      if (!(await page.pass('turnstile', signal))) throw new SourceError('BROWSER_FAILED', 'The check did not pass');
+      return page.evaluate('() => "reader-pages"', undefined, signal);
+    },
+  },
+  validate: (value) => value.pages > 0,
+});
 export const createSource = defineSource(manifest, (context) => ({
   async getSearchManga(input, options) {
     const query = encodeURIComponent(input?.query ?? '');
@@ -119,11 +161,18 @@ export const createSource = defineSource(manifest, (context) => ({
     };
   },
   async getPageList(chapter, options) {
+    if (chapter.id.startsWith('check-')) {
+      const { pages } = await passReader(context, chapter, options);
+      const { generation } = context.sessionScope;
+      return Array.from({ length: pages }, (_, index) => ({ sourceId: manifest.id, id: chapter.id + ':' + index, chapterId: chapter.id, index, url: site + '/images/' + chapter.id + '/' + index + '.png', metadata: { generation } }));
+    }
     const response = await context.http.request({ url: site + '/chapters/' + encodeURIComponent(chapter.id) + '/pages', ...signalOf(options) });
     const body = await response.json();
     return Array.from({ length: body.count }, (_, index) => ({ sourceId: manifest.id, id: chapter.id + ':' + index, chapterId: chapter.id, index, url: site + '/images/' + chapter.id + '/' + index + '.png', metadata: {} }));
   },
   async getImage(page, options) {
+    // What the check authorized only works in the session as it was left.
+    if (page.metadata.generation !== undefined && page.metadata.generation !== context.sessionScope.generation) throw new SourceError('STALE_SESSION', 'Authorized for another session');
     return readImageResponse(await context.http.request({ url: page.url, timeoutMs: 120000, ...signalOf(options) }), page.url);
   },
 }));
@@ -187,6 +236,84 @@ const poll = async () => {
 };
 poll();
 </script></body></html>`);
+}
+
+/** The reader of a `check-*` chapter in the browser of a person: its first image shows once the smoke accepts. */
+function readerCheck(response, key, chapter) {
+  stats.humanPageLoads++;
+  response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+  response.end(`<!doctype html><html lang="pt-BR"><title>Leitor E2E</title><body><p>Confirme que você é uma pessoa</p>
+<script>
+const poll = async () => {
+  const accepted = await fetch('/control/human').then((r) => r.json()).then((v) => v.accept).catch(() => false);
+  if (!accepted) return setTimeout(poll, 500);
+  await fetch('/site/${key}/reader/authorize', { method: 'POST' });
+  const image = new Image();
+  image.src = '/site/${key}/images/${chapter}/0.png';
+  document.body.append(image);
+};
+poll();
+</script></body></html>`);
+}
+
+/** Trawl's own API as far as the runner uses it. Its cookies let whoever has them load the images of `check-*`. */
+async function trawl(request, response, path) {
+  const body = await readBody(request);
+  const [, id, action = ''] = /^\/sessions(?:\/([^/]+)(?:\/(.+))?)?$/.exec(path) ?? [];
+
+  if (!id) {
+    if (request.method === 'POST') trawlSessions.set(body.id, { chapter: '', cookies: [] });
+
+    return json(response, request.method === 'POST' ? { id: body.id, busy: false, keepPage: true } : { sessions: [] }, 200);
+  }
+
+  if (!trawlSessions.has(id)) return json(response, { error: 'Session not found' }, 404);
+
+  if (request.method === 'DELETE') {
+    trawlSessions.delete(id);
+
+    return json(response, { status: 'ok' });
+  }
+
+  const session = trawlSessions.get(id);
+  const { chapter } = session;
+
+  if (action === 'scrape') {
+    session.chapter = String(body.url).split('/').at(-1);
+    session.cookies.push(...(body.cookies ?? []));
+
+    return json(response, { url: body.url, html: '<html></html>' });
+  }
+
+  if (action === 'eval') {
+    const script = String(body.expression);
+
+    if (script === 'navigator.userAgent') return json(response, { value: TRAWL_USER_AGENT });
+    const limited = script.includes('reader-state') && chapter === 'check-3' && !stats.limited++;
+
+    return json(response, {
+      value: { text: JSON.stringify(script.includes('reader-state') ? (limited ? { limitedFor: 20000 } : {}) : { pages: 2, by: 'trawl' }) },
+    });
+  }
+
+  if (action === 'solveCaptchas') {
+    stats.trawl.push({ chapter, at: Date.now() });
+
+    return json(response, { attempted: ['turnstile'], solved: chapter === 'check-2' ? [] : ['turnstile'] });
+  }
+
+  const cookie = {
+    name: 'e2e_reader',
+    value: '1',
+    domain: '127.0.0.1',
+    path: '/',
+    expires: -1,
+    httpOnly: true,
+    secure: false,
+    sameSite: 'Lax',
+  };
+
+  return json(response, { cookies: [...session.cookies.filter(({ name }) => name !== cookie.name), cookie] });
 }
 
 async function streamImage(request, response, chapter, index) {
@@ -268,7 +395,23 @@ async function site(request, response, url, key) {
     return response.end('ok');
   }
 
+  const reader = /^\/reader\/(check-\d)$/.exec(path);
+
+  if (reader) {
+    return readerCheck(response, key, reader[1]);
+  }
+
+  if (path === '/reader/authorize' && request.method === 'POST') {
+    response.writeHead(200, { 'set-cookie': 'e2e_reader=1; Path=/; SameSite=Lax', 'content-type': 'text/plain' });
+
+    return response.end('ok');
+  }
+
   const picture = /^\/images\/([a-z0-9-]+)\/(\d+)\.png$/.exec(path);
+
+  if (picture?.[1].startsWith('check-') && jar.e2e_reader !== '1') {
+    return json(response, { error: 'The reader check comes first' }, 403);
+  }
 
   if (picture && chapters[picture[1]]) {
     return streamImage(request, response, picture[1], Number(picture[2]));
@@ -333,6 +476,10 @@ const server = createServer((request, response) => {
       if (url.pathname.startsWith(`/site/${key}/`)) {
         return site(request, response, url, key);
       }
+    }
+
+    if (url.pathname === '/sessions' || url.pathname.startsWith('/sessions/')) {
+      return trawl(request, response, url.pathname);
     }
 
     if (url.pathname === '/v1' && request.method === 'POST') {
@@ -408,7 +555,7 @@ const server = createServer((request, response) => {
     }
 
     if (url.pathname === '/control/stats') {
-      return json(response, { ...stats, state, now: Date.now() });
+      return json(response, { ...stats, trawlSessions: trawlSessions.size, state, now: Date.now() });
     }
 
     if (url.pathname === '/control' && request.method === 'POST') {
