@@ -84,3 +84,18 @@ instructions are in
 [manga-happiness/extensions-source](https://github.com/manga-happiness/extensions-source). The application
 smoke utility accepts `--source <id> --module <trusted compiled ESM entry>` and
 uses disposable runtime sessions by default.
+
+## Browser fakes
+
+`FakeBrowserCapability` stands for the host's browser in source tests. `run` gets the page
+of `page` (a `FakeBrowserPage` with a programmable `evaluate` by default). For a
+verification with an automatic way, give it a `checkPage`, usually a `FakeCheckPage`,
+whose `pass` answers what the test decides:
+
+```js
+const page = new FakeCheckPage({ evaluate: (script) => answerFor(script), pass: () => true });
+const context = { ...base, browser: new FakeBrowserCapability({ checkPage: () => page }) };
+```
+
+It records `visited`, `evaluations` and `passed`. A check the source did not declare and a
+result its `validate` refuses fail as they do in a real host.

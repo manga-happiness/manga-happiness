@@ -93,6 +93,10 @@ try {
     JSON.stringify({
       error: error instanceof SourceError ? error.code : 'CLI_ERROR',
       message: error instanceof Error ? error.message : String(error),
+      // When the site accepts another attempt, for `SOURCE_LIMITED` and `SERVER_BLOCKED`.
+      ...(error instanceof SourceError && typeof error.details.pausedUntil === 'number'
+        ? { pausedUntil: new Date(error.details.pausedUntil).toISOString() }
+        : {}),
     }),
   );
   process.exitCode = 1;

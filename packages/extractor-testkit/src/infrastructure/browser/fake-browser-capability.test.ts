@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SourceError } from '@manga-happiness/extractor-sdk';
 import { FakeBrowserCapability } from './fake-browser-capability.js';
 import { FakeBrowserPage } from './fake-browser-page.js';
+import { FakeCheckPage } from './fake-check-page.js';
 
 const task = { url: 'https://source.test/robots.txt', origin: 'https://source.test', reason: 'keys', timeoutMs: 1000 };
 
@@ -57,5 +58,50 @@ describe('fake browser tasks', () => {
 
     await expect(unavailable.run({ ...task, run: async () => null })).rejects.toMatchObject({ code: 'BROWSER_UNAVAILABLE' });
     await expect(new FakeBrowserCapability().resolve({} as never)).rejects.toMatchObject({ code: 'UNSUPPORTED_CAPABILITY' });
+  });
+});
+
+describe('fake verifications with an automatic way', () => {
+  const verification = {
+    ...task,
+    reference: { chapterId: '1' },
+    collect: async () => 'person',
+    validate: (value: string) => value !== 'refused',
+  };
+
+  it('collects on the page of the check and lets the source judge the result', async () => {
+    let state = 'asked';
+    const page = new FakeCheckPage({ evaluate: () => state, pass: () => Boolean((state = 'opened')) });
+    const browser = new FakeBrowserCapability({ checkPage: () => page });
+    const result = await browser.resolve({
+      ...verification,
+      automatic: {
+        checks: ['turnstile'],
+        collect: async (opened) => {
+          await opened.goto(task.url);
+          const before = await opened.evaluate<string>('state');
+
+          return (await opened.pass('turnstile')) ? `${before} ${await opened.evaluate<string>('state')}` : 'refused';
+        },
+      },
+    });
+
+    expect(result).toBe('asked opened');
+    expect([page.visited, page.passed]).toEqual([[task.url], ['turnstile']]);
+    expect(browser.verifications).toHaveLength(1);
+  });
+
+  it('refuses what a host would refuse', async () => {
+    const browser = new FakeBrowserCapability({ checkPage: () => new FakeCheckPage({ pass: () => false }) });
+    const pass = async (opened: { pass(check: 'turnstile'): Promise<boolean> }) =>
+      (await opened.pass('turnstile')) ? 'passed' : 'refused';
+
+    await expect(browser.resolve({ ...verification, automatic: { checks: ['turnstile'], collect: pass } })).rejects.toMatchObject({
+      code: 'INVALID_RESPONSE',
+    });
+    await expect(browser.resolve({ ...verification, automatic: { checks: [], collect: pass } })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    });
+    await expect(browser.resolve(verification)).rejects.toMatchObject({ code: 'UNSUPPORTED_CAPABILITY' });
   });
 });

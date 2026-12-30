@@ -5,6 +5,7 @@
     "CapturingSourceLogger": "value",
     "FakeBrowserCapability": "value",
     "FakeBrowserPage": "value",
+    "FakeCheckPage": "value",
     "FakeEvaluation": "type",
     "invokeSource": "value",
     "loadSource": "value",

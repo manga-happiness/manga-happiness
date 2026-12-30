@@ -22,6 +22,32 @@ A request that cannot reach the source (refused, reset, DNS or TLS failure) fail
 
 `BrowserPage.observeResponses` is an optional observation of private JSON metadata for source-defined criteria. The shared runtime implements it with response size and count bounds, same-origin path filters and cleanup on unsubscribe or close. Source code never receives Playwright or CDP objects or browser cookie headers. See the source-runtime README for the adapter's limits and standalone configuration.
 
+`BrowserRequest.automatic` (since 1.3.0) is a way through a verification that needs nobody, beside the `collect` a person completes. It declares the `checks` it may pass (`turnstile`) and a `collect` of its own, which gets an `AutomaticCheckPage` with only `goto`, `evaluate` and `pass(check)`. A host with an automatic browser for those checks tries it first; any other host ignores the field, so a source that offers it needs no higher `minimumSdk`. Keep the whole action in that page: open it as a visitor does, record what you need of the site's requests with your own script, call `pass` when the site shows the check, and wait for the site's own answer, since `pass` only says whether the browser got through. The browser's cookies and User-Agent become the session's before `resolve` answers, so bind what you authorize to `sessionScope` after it, never inside `collect`.
+
+```ts
+const access = await context.browser.resolve({
+  ...request,
+  collect: collectWithPerson,
+  automatic: {
+    checks: ['turnstile'],
+    async collect(page, signal) {
+      await page.goto(chapterUrl, signal);
+      let state = await page.evaluate<ReaderState>(readerState, undefined, signal);
+
+      if (state.asksForCheck) {
+        if (!(await page.pass('turnstile', signal))) throw new SourceError('BROWSER_FAILED', 'The check did not pass');
+        state = await page.evaluate<ReaderState>(readerState, undefined, signal);
+      }
+
+      return state.access;
+    },
+  },
+  validate: (value) => validAccess(value),
+});
+```
+
+`SOURCE_LIMITED` is the error of a site that makes its visitors wait, with `pausedUntil` (epoch milliseconds) in `details` when the site says until when. Throw it from an ordinary request or from `automatic.collect`: no person is asked, a download waits until that time and a reader sees it. Remember the time and answer without a request until it passes.
+
 `inspectChallenge` treats only the Cloudflare interstitial as a challenge; a page that embeds Turnstile or the `challenge-platform/scripts/jsd` beacon passes.
 
 ## HTML, chapters and images

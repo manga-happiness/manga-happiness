@@ -33,4 +33,9 @@ export type SourceErrorCode =
    */
   | 'SERVER_BLOCKED'
   | 'CHALLENGE_REPLAY_BLOCKED'
+  /**
+   * The site makes this visitor wait before it accepts the action again (since SDK 1.3.0), with `pausedUntil` in
+   * epoch milliseconds when the site says until when. It opens no verification: nobody could pass it.
+   */
+  | 'SOURCE_LIMITED'
   | 'CANCELLED';

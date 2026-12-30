@@ -3,6 +3,8 @@
   "exports": {
     "AcquisitionReferences": "type",
     "assertJson": "value",
+    "AutomaticCheck": "type",
+    "AutomaticCheckPage": "type",
     "BROWSER_AUTOMATION_SDK": "value",
     "BrowserCapability": "type",
     "BrowserObservation": "type",
@@ -85,6 +87,7 @@
     "SerializedSession": "type",
     "SessionCookieInput": "type",
     "SessionIdentity": "type",
+    "SiteCheck": "type",
     "Source": "type",
     "SourceCapabilities": "type",
     "SourceCatalog": "value",

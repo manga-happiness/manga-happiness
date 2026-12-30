@@ -1,4 +1,6 @@
 export type { AcquisitionReferences } from './application/stores/acquisition-references.js';
+export type { AutomaticCheck } from './application/ports/automatic-check.js';
+export type { AutomaticCheckPage } from './application/ports/automatic-check-page.js';
 export type { BrowserCapability } from './application/ports/browser-capability.js';
 export type { BrowserPage } from './application/ports/browser-page.js';
 export type { BrowserRequest } from './application/ports/browser-request.js';
@@ -28,6 +30,7 @@ export { defineSource } from './composition/define-source.js';
 export type { BrowserObservation } from './domain/models/browser/browser-observation.js';
 export type { BrowserResponseFilter } from './domain/models/browser/browser-response-filter.js';
 export type { BrowserResponseObservation } from './domain/models/browser/browser-response-observation.js';
+export type { SiteCheck } from './domain/models/browser/site-check.js';
 export { inspectChallenge, isChallengeInterstitial } from './domain/services/challenges.js';
 export {
   BROWSER_AUTOMATION_SDK,
