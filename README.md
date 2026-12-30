@@ -19,7 +19,7 @@ Manga Happiness is a self-hosted server to find, read and download manga from th
 - Import existing CBZ, ZIP and image folders, and libraries from Mihon backups.
 - Read with other apps through the [reading API](docs/reading-api.md) and the [OPDS catalog](docs/opds.md).
 - Back up and restore the server from the interface. See [backup and restore](docs/backup-and-restore.md).
-- Reach sources with the network handshake of a real browser, and solve the site verifications that remain by hand in a remote browser, or first with optional solvers such as FlareSolverr.
+- Reach sources with the network handshake of a real browser, and solve the site verifications that remain by hand in a remote browser, or first without anyone, with an optional [trawl](docs/configuration.md#challenge-solvers-and-verifications).
 - English and Português (Brasil) interface.
 
 ## How to use
@@ -54,7 +54,7 @@ Open <http://localhost:8080> or the port set in `MANGA_HTTP_PORT`.
 2. In **Sources**, add a source repository and install the sources you want. See [sources](docs/sources.md).
 3. Search, open a work, add it to the server library and read or download its chapters.
 
-Challenge solvers such as FlareSolverr are optional. Without one, site verifications go straight to **Verifications**, where a curator solves them in a remote browser. To try solvers first, see [Challenge solvers and verifications](docs/configuration.md#challenge-solvers-and-verifications).
+Site verifications go to **Verifications**, where a curator solves them in a remote browser. To let trawl, which the example Compose file includes, try them first, see [Challenge solvers and verifications](docs/configuration.md#challenge-solvers-and-verifications).
 
 ## Updating
 

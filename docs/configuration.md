@@ -175,15 +175,17 @@ The runner and its browser run inside the application container and are started 
 
 When a site still asks for a verification, curators and administrators solve it in a remote browser from **Verifications**. Every verification that ends says why: resolved, expired, no longer needed, cancelled, browser lost, the browser could not open the site, the runner stopped, the site blocks the server, or pages are coming from the solver (see below). When the site blocks the server, the browser sees the site without a challenge while the server's requests are still refused, so solving a verification would not help; the source then opens no verification for 20 minutes, and its operations fail at once with that explanation unless the site answers again.
 
-Solvers are optional. They try to solve a verification automatically before a person is asked, which helps with sites that challenge every visitor and with verifications that come back often. Without one, every verification goes straight to a person. The example Compose file includes FlareSolverr: set `COMPOSE_PROFILES=flaresolverr` in `.env`, run `docker compose up -d`, and add a solver with the address `http://flaresolverr:8191` in **Server settings > Runner**.
+Solvers are optional. They try to get through a verification before a person is asked, which helps with sites that challenge every visitor and with verifications that come back often. Without one, every verification goes straight to a person. We recommend [trawl](https://github.com/germondai/trawl), which drives a Firefox-based browser and gets through both the challenges of Cloudflare and the checks a site itself asks for.
 
-The server uses solvers only for the challenge page Cloudflare shows in place of a site. Some sites open normally and ask for a confirmation of their own for one action, such as the Turnstile widget ToonLivre can require before it opens a chapter. The confirmation belongs to that action, and the `/v1` API of the solvers returns only a page and its cookies, which do not satisfy it, even when the solver can pass a Turnstile widget, as trawl can. These verifications skip the solvers and go straight to the verification browser, where they may pass by themselves within two minutes or wait for a person. **Logs** says when the solvers were skipped and why.
+### Set up trawl
 
-### More than one solver
+The example Compose file includes trawl, turned off:
 
-**Server settings > Runner** keeps a list of up to 8 solvers, tried in the order shown. The next one is tried when a solver fails, takes longer than its time limit or is offline, and also when it reports success but the site still refuses the server's requests. A person is asked only after the last one. While someone waits on screen, for example for a search, the time left is shared among the solvers still to try; downloads and chapter checks give each solver its full time limit. **Logs** shows which solver each attempt used and how it ended.
+1. In `.env`, set `COMPOSE_PROFILES=trawl` and `TRAWL_LOCALE` to the language of most of your sources, for example `TRAWL_LOCALE=pt-BR`.
+2. Run `docker compose up -d`.
+3. In **Server settings > Runner**, choose **Add solver**, keep the type **Trawl** and its time limit of 120 seconds, give it a name and the address `http://trawl:8191`, and save.
 
-Any service that speaks FlareSolverr's `/v1` API works. Solvers built on different browsers complement each other: where a Chromium fails, a Firefox may pass. For example, to add [trawl](https://github.com/germondai/trawl) after FlareSolverr, add this service to your Compose file, start it and add a solver with the address `http://trawl:8191`:
+In a Compose file of your own, add this service:
 
 ```yaml
 trawl:
@@ -196,17 +198,45 @@ trawl:
     SCRAPE_MIN_TIER: '3'
     # One browser, so its User-Agent stays the same.
     BROWSER_POOL_SIZE: '1'
-    # The language its browser asks sites for; use the one of most of your sources. English without it.
+    # Start the browser when it is needed and close it after 10 idle minutes.
+    BROWSER_COLD_BOOT: 'true'
+    BROWSER_IDLE_TIMEOUT_MS: '600000'
+    # The language its browser asks sites for; use the one of most of your sources.
     BROWSER_LOCALE: pt-BR
-    # Only if it stops at start with "Browser GeoIP lookup failed": your public IP address.
+    # Only if trawl logs "Browser GeoIP lookup failed": your public IP address.
     # BROWSER_GEOIP_IP: 203.0.113.10
   networks: [private]
   shm_size: 1gb
 ```
 
-Trawl's image takes about 3.5 GB. When it starts, it asks a public service for your server's IP address, to give its browser the matching time zone. Networks that block those services, as some DNS filters do, need `BROWSER_GEOIP_IP`.
+- **Disk and memory:** the image takes about 3.5 GB. Trawl uses 200 to 400 MB of memory while its browser is closed and 1 GB or more with it open. With the options above the browser opens only when a verification needs it.
+- **Your address:** when its browser opens, trawl asks a public service for your server's IP address, to give the browser the matching time zone. Networks that block those services, as some DNS filters do, need `BROWSER_GEOIP_IP` (`TRAWL_GEOIP_IP` in `.env`).
+- **Version:** checks of the site itself need trawl 2.0.0 or newer.
+- **Privacy:** never publish the port of a solver. Solvers ask for no password, so whoever reaches one controls its browser and can read the cookies of your sources. Keep it on the private network of your containers.
 
-Trawl is a separate project under the AGPL-3.0 license; Manga Happiness only talks to it over the network. Keep every solver on a private network, because none of them asks for a password.
+Trawl is a separate project under the AGPL-3.0 license; Manga Happiness only talks to it over the network.
+
+Any other service with FlareSolverr's `/v1` API also works, with the type **FlareSolverr compatible**. It serves the first two uses below, not the checks of the site itself.
+
+### What a solver is used for
+
+Each solver has the uses you select for it:
+
+| Use                       | What it does                                                                                                                                         |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cloudflare challenges     | Gets through the page Cloudflare shows in place of a site. The server goes on with the cookies the solver obtained.                                  |
+| Delivering pages          | Requests the pages of a source whose site refuses the server, only for sources that allow it. See [Pages through a solver](#pages-through-a-solver). |
+| Checks of the site itself | Gets through a check the site asks for one action, such as the Turnstile ToonLivre can require before it opens a chapter. Only with trawl.           |
+
+A check of the site itself belongs to the action that asked for it, so the whole action happens in one place: the source opens the chapter in trawl's browser, as a visitor of the same session, trawl gets through the check, and the server then downloads the images with the cookies of that browser. Only sources that know how to do this without a person use it; the others go straight to **Verifications**. A check that began is never repeated with another solver, because sites count the ones left unfinished: if it does not pass, a person is asked.
+
+Sites can also make their visitors wait, for example after too many chapters. The server respects it and asks nobody: the chapter goes back to the download queue until the time the site gave, up to three attempts, and the reader shows until when it has to wait. **Try now** in **Downloads** tries before that time.
+
+**Logs** shows which solver each attempt used, for what and how it ended, and says why when none was used.
+
+### More than one solver
+
+**Server settings > Runner** keeps a list of up to 8 solvers, tried in the order shown among those with the use the verification needs. The next one is tried when a solver fails, takes longer than its time limit or is offline, and also when it reports success but the site still refuses the server's requests. A person is asked only after the last one. While someone waits on screen, for example for a search, the time left is shared among the solvers still to try; downloads and chapter checks give each solver its full time limit.
 
 ### Which User-Agent a source uses
 
@@ -214,18 +244,18 @@ A verification cookie only works with the User-Agent that obtained it, and every
 
 ### Pages through a solver
 
-Some sites open in a solver's browser but refuse the server's requests whatever cookie they carry. For those, an administrator can turn on **Receive pages through the solver when the site refuses the server** in the settings of the source. It is off by default and is the last resort before a person: after every solver was tried, the first one that opened the site requests the source's pages for the server, for up to 20 minutes, and then the solvers are tried again. The server still makes each request itself first, so a site that stops refusing it is used directly at once.
+Some sites open in a solver's browser but refuse the server's requests whatever cookie they carry. For those, an administrator can turn on **Receive pages through the solver when the site refuses the server** in the settings of the source. It is off by default and is the last resort before a person: after every solver was tried, the first one that opened the site and has the use **Delivering pages** requests the source's pages for the server, for up to 20 minutes, and then the solvers are tried again. The server still makes each request itself first, so a site that stops refusing it is used directly at once.
 
 Before turning it on, consider that:
 
 - Each page opens a browser, so searches, chapter lists and checks of that source take several seconds each.
 - Images never come through a solver. When the images are on the site that refuses the server, chapters still cannot be read or downloaded.
 - The source receives the page as the browser shows it, which some sources may not understand.
-- FlareSolverr does not tell a page from an error page, so a search may show no results where the site reported an error. Trawl reports the real status, but refuses pages with almost no text.
+- Trawl refuses pages with almost no text. Other solvers may not tell a page from an error page, so a search may show no results where the site reported an error.
 
 ### Languages and addresses
 
-Sites can compare languages too. Source requests, the verification browser and automatic browser tasks ask for the language of the source, then English. FlareSolverr has one language for every site and takes no other per request: its `LANG` variable, which the example Compose file fills from `FLARESOLVERR_LANG` in `.env` (`en-US,en` by default). Set it to the language most of your sources use, for example `FLARESOLVERR_LANG=pt-BR,pt,en-US,en`. If you run FlareSolverr from a Compose file of your own, set `LANG` there: without it, its image asks sites for a language named `C.UTF-8`, which no browser does. Trawl has one language too, set with `BROWSER_LOCALE` as in the example above. ToonLivre sends browsers that ask for English to an address that no longer exists, so a solver without Portuguese cannot open it.
+Sites can compare languages too. Source requests, the verification browser and automatic browser tasks ask for the language of the source, then English. A solver has one language for every site and takes no other per request: trawl's is `BROWSER_LOCALE`, which the example Compose file fills from `TRAWL_LOCALE` in `.env`. Set it to the language most of your sources use. ToonLivre sends browsers that ask for English to an address that no longer exists, so a solver without Portuguese cannot open it.
 
 A verification cookie also only works from the public address that obtained it, so every solver must reach the internet through the same connection as the server. When one of them uses IPv4 and the other IPv6, the server finds out which one the site accepts and keeps it for that source. A solver on another network, or behind a VPN the server does not use, cannot help.
 
@@ -239,4 +269,4 @@ The default JVM options are `-Xms48m -Xmx128m -XX:+UseSerialGC -XX:TrimNativeHea
 
 ## Logs
 
-Administrators read recent logs of the backend, the runner and the solver in **Logs**, filter them and export them. Logs are kept only in memory (4 MiB by default, set in **Server settings > Diagnostics**) and are lost on restart; the container output (`docker compose logs`) shows the same lines. FlareSolverr logs are in its own container.
+Administrators read recent logs of the backend, the runner and the solver in **Logs**, filter them and export them. Logs are kept only in memory (4 MiB by default, set in **Server settings > Diagnostics**) and are lost on restart; the container output (`docker compose logs`) shows the same lines. The logs of a solver are in its own container.

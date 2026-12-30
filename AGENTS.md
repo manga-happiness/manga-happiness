@@ -223,7 +223,7 @@ add APK execution or Suwayomi.
   together. Kotlin keeps the one challenge solver queue: each slot is a solver
   process, granted to a runner `need-solver` request (standalone tools keep a
   private in-process queue with one slot). Every automatic recovery attempt, one per
-  challenge solver tried, and every page a solver delivers takes a slot, every runner command declares its wait as `interactive` or `background`,
+  challenge solver tried, every page a solver delivers and every browser of a solver for a check of a site takes a slot, every runner command declares its wait as `interactive` or `background`,
   interactive waits go first and consume their operation deadline, background
   waits have no queue deadline, a running resolution is never interrupted, a limit
   change applies without restart, and Kotlin cancels the runner operation when it
@@ -234,21 +234,40 @@ add APK execution or Suwayomi.
   The interstitial title and a Turnstile placeholder alone do not identify a challenge.
   Challenge recovery offers the manual browser only after it finds a challenge on
   the page. If replay exposes an unrelated error, that operation ends with its own
-  failure. A source's explicit reader verification keeps its own browser criterion.
+  failure. A source's explicit reader verification keeps its own browser criterion, which a person meets in the
+  verification browser, or its automatic way in the browser of a solver (see below).
   The runner checks its host's ability to provide a remote display before admitting
   a manual intervention. Without one, automatic recovery can still run, but it never
   publishes a verification; operations that require a person fail with `BROWSER_UNAVAILABLE`.
   If the source challenges the automatic replay and there is no manual display,
   the operation reports `CHALLENGE_REPLAY_BLOCKED`.
-- Challenge solvers are any services of the FlareSolverr `/v1` protocol, in one ordered list of up to 8
-  (`challenge_solvers`) that only Kotlin owns: `need-solver` names the ones the verification already tried
-  (`exclude`), Kotlin picks the first enabled one left when the slot is granted and names it in the answer, never
+- Challenge solvers are one ordered list of up to 8 (`challenge_solvers`) that only Kotlin owns. The `service` of each
+  says what its address speaks: `TRAWL` (the FlareSolverr `/v1` protocol and trawl's own browser sessions) or
+  `FLARESOLVERR` (any service of that protocol alone). Its `scopes` say what the administrator uses it for:
+  `CHALLENGES`, `PAGES` (needs `CHALLENGES`) and `SITE_CHECKS` (only `TRAWL`); at least one, and a solver is never used
+  outside them. A migration or a restore never turns `SITE_CHECKS` on by itself. `need-solver` names the ones the verification already tried
+  (`exclude`), Kotlin picks the first enabled one left with the scope when the slot is granted and names it in the answer, never
   its address. `StandaloneRecovery` goes on to the next when one fails and when the site still challenges the real
   operation with its solution, whether or not it met a challenge; each is tried once per verification, always in
   the administrator's order. An interactive wait gives each attempt an equal share of the time left among the
   solvers still to try. The refused `cf_clearance` is never sent to a solver. Each attempt is logged with the
-  solver's name and its outcome, never with an address, cookie or page. A verification the solvers do not apply to
-  (a source's own browser criterion, a `fixed` User-Agent) is logged with that reason.
+  solver's name, its use and its outcome, never with an address, cookie or page. A verification no solver was used for
+  is logged with the reason (only a person can do it, no solver for the checks of a site, a `fixed` User-Agent).
+- A check the site itself asks for one action, such as the Turnstile of a reader, passes without a person only through
+  the `automatic` way its source offers beside `collect` (`BrowserRequest.automatic`, SDK 1.3.0) and a solver with
+  `SITE_CHECKS`, since level 1.5. One browser of that solver does it from the first page to the site's last answer:
+  never take a token out of it, or send what the site expects of its own page from outside. The browser opens with the
+  cookies and route of the source's session (Cloudflare's only when the session already has its User-Agent), so the site
+  sees the same visitor; never start another session to get around a limit of a site. What is specific to a site stays
+  in its source package; the host only offers `goto`, `evaluate` and `pass`. On success its cookies and User-Agent
+  become the session's together, as a solution's do, before the source gets the result, and the worker learns the new
+  generation before that answer. A solver that fails before `pass` leads to the next one; after `pass`, only to a
+  person, because sites count the checks left unfinished. Whatever ends it closes the browser session.
+- `SOURCE_LIMITED` is a wait the site imposes on its visitors, with `pausedUntil` when the site says until when (at
+  most 24 hours ahead). It never opens a verification and is never retried before that time by itself: the download
+  returns to the queue until then, spending one of its attempts, across restarts, and fails without a time; the later
+  chapters of that source wait behind it. The API answers 429, a chapter check skips the rest of the source, and only a
+  person's **Try now** goes before the time. The source keeps the time in memory and answers without a request.
 - The shared User-Agent is always the challenge browser's, the Chromium of the image, sent in `RunnerSettings`,
   without which the runner refuses source operations; no solver is asked for its own. The User-Agent of a solution
   belongs to the session it solved, persisted with its cookies until the network route changes, and never reaches
@@ -262,7 +281,7 @@ add APK execution or Suwayomi.
 - Pages a solver delivers are the only source traffic outside `ChromeWire`, for the sources an administrator allows
   (`source_page_delivery`, off by default), after every solver was refused and before a person. It belongs to the
   automatic phase. `PageDeliveryTransport` always sends the request itself first and asks the first solver that
-  opened the site only when the site challenges it, for 20 minutes of the same generation and origin. Only a `GET`
+  opened the site and has the `PAGES` scope only when the site challenges it, for 20 minutes of the same generation and origin. Only a `GET`
   or a form `POST` without headers the solver would drop is delivered, never an image; the session is never declared
   ready, Cloudflare's cookies never move in either direction, and a page that fails, is the challenge itself or
   exceeds 8 MiB is a failure, never an empty result. The verification ends `RESOLVED` with `PAGES_DELIVERED`.
@@ -271,7 +290,7 @@ add APK execution or Suwayomi.
   (`browser-languages.ts` of `source-runtime`, sent to the solver as `language` since level 1.3), with the
   value a Chrome in that language sends. Sites compare them, and some send other languages to another
   address. A source of no single language keeps the `Accept-Language` it sets, or asks for English.
-  A challenge solver has one language for every site (FlareSolverr's is its container's `LANG`), never settable per
+  A challenge solver has one language for every site (trawl's is its container's `BROWSER_LOCALE`), never settable per
   request.
 - Challenge cookies only work from the address that obtained them, and a solver or the
   challenge browser may leave by another IP family than the runner. While a site still
@@ -348,7 +367,7 @@ add APK execution or Suwayomi.
   `rtk proxy npm run runner-contract:check` must pass. Declare every message type
   either side writes in `schemas.ts`; the backend coverage test fails for a type
   the contract lacks, and a level only grows by additions. The current
-  supported levels are `1.0`, `1.1`, `1.2`, `1.3` and `1.4`. A receiver validates a `welcome` by the level it names. A field or browser action a level adds to an
+  supported levels are `1.0`, `1.1`, `1.2`, `1.3`, `1.4` and `1.5`. A receiver validates a `welcome` by the level it names. A field or browser action a level adds to an
   existing message gets a level-suffixed schema (`Chapter12`) that only that level's catalogue
   names, so earlier schemas keep their bytes except for the levels a `welcome` may name; whoever
   writes at an earlier level drops those fields (stored chapter references included) and never
@@ -833,8 +852,9 @@ Accounts, keys and outbound traffic:
 - Keep challenge solvers private to Docker. The runner and solver expose no network
   endpoint; the VNC socket of an intervention is reachable only by the backend.
 - Challenge solvers are optional: without an enabled one, recovery skips the solver queue and goes straight to
-  a person where available. The example `compose.yaml` starts FlareSolverr only with the `flaresolverr` profile and
-  no service depends on it, and the documentation never makes it a setup step.
+  a person where available. The example `compose.yaml` starts trawl only with the `trawl` profile and no service
+  depends on it, and the documentation never makes it a setup step. Trawl is the solver the documentation, the Compose
+  files and the interface recommend and show; FlareSolverr is only mentioned as compatible.
 - Every verification ends with an `endReason` the runner publishes with its terminal
   state (`RESOLVED`, `EXPIRED`, `NO_LONGER_NEEDED`, `CANCELLED`, `BROWSER_LOST`,
   `BROWSER_FAILED`, `SERVER_BLOCKED`, `PAGES_DELIVERED`, `RUNNER_STOPPED`; the backend names the end of a

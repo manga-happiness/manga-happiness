@@ -12,12 +12,12 @@ Thanks for helping. Bug reports, ideas and pull requests are welcome. For securi
 
 - Node.js **26.13.0** and npm **12.2.2** (`npm install --global npm@12.2.2`).
 - Temurin Java **25** (the Gradle wrapper brings Gradle and Kotlin).
-- Docker with Compose, for FlareSolverr, libvips on Windows and the image build.
+- Docker with Compose, for trawl, libvips on Windows and the image build.
 - On Linux, libvips (`libvips-tools`) and an AVIF decoder plugin for libheif (`libheif-plugin-aomdec` on Ubuntu 24.04).
 
 ## Run it from source
 
-The quickest way builds the image from your checkout and starts it with FlareSolverr:
+The quickest way builds the image from your checkout and starts it with trawl:
 
 ```bash
 make up-build
@@ -30,7 +30,7 @@ To work on the backend and the interface with fast reloads:
 ```bash
 npm ci
 npm run build
-make up-dev        # FlareSolverr and the libvips container
+make up-dev        # trawl and the libvips container
 ```
 
 Then run the backend with the variables of `dev.env` (IntelliJ loads them in its run configuration) and the interface in another terminal:
@@ -40,7 +40,7 @@ Then run the backend with the variables of `dev.env` (IntelliJ loads them in its
 npm start --workspace @manga-happiness/frontend
 ```
 
-Open <http://localhost:4200>; the Angular proxy sends `/api` to the backend on port 8080. `dev.env` runs the runner from your checkout (`MANGA_RUNNER_COMMAND`) and libvips from the container (`MANGA_VIPS_COMMAND`, on Linux you can leave it empty to use the host libvips). Both variables exist only for development. FlareSolverr stays on the private Compose network; to use it from a backend on the host, publish its port `8191` in a Compose override and set `http://localhost:8191` in **Server settings > Runner**.
+Open <http://localhost:4200>; the Angular proxy sends `/api` to the backend on port 8080. `dev.env` runs the runner from your checkout (`MANGA_RUNNER_COMMAND`) and libvips from the container (`MANGA_VIPS_COMMAND`, on Linux you can leave it empty to use the host libvips). Both variables exist only for development. The development Compose file publishes trawl's port for the backend on the host: add a solver of type **Trawl** with the address `http://localhost:8192` in **Server settings > Runner**.
 
 To test the remote verification desktop on Windows, run the full application image (`make up-build`). The native Windows development solver can open headless Chromium but cannot provide the Xvfb/x11vnc desktop. For development on Linux (including WSL), run the backend and solver together on Linux, with Xvfb and x11vnc installed and the runtime directory on a Linux filesystem.
 

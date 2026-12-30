@@ -16,9 +16,13 @@
     "profileDirectory": "../../data/standalone/browser-profiles",
     "headless": false
   },
-  "flareSolverr": {
-    "endpoint": "http://127.0.0.1:8191",
-    "networkKey": "direct",
-    "timeoutMs": 60000
-  }
+  "solvers": [
+    {
+      "name": "trawl",
+      "service": "TRAWL",
+      "endpoint": "http://127.0.0.1:8191",
+      "networkKey": "direct",
+      "timeoutMs": 60000
+    }
+  ]
 }
