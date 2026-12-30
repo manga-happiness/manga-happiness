@@ -196,6 +196,8 @@ trawl:
     SCRAPE_MIN_TIER: '3'
     # One browser, so its User-Agent stays the same.
     BROWSER_POOL_SIZE: '1'
+    # The language its browser asks sites for; use the one of most of your sources. English without it.
+    BROWSER_LOCALE: pt-BR
     # Only if it stops at start with "Browser GeoIP lookup failed": your public IP address.
     # BROWSER_GEOIP_IP: 203.0.113.10
   networks: [private]
@@ -223,7 +225,7 @@ Before turning it on, consider that:
 
 ### Languages and addresses
 
-Sites can compare languages too. Source requests, the verification browser and automatic browser tasks ask for the language of the source, then English. FlareSolverr has one language for every site and takes no other per request: its `LANG` variable, which the example Compose file fills from `FLARESOLVERR_LANG` in `.env` (`en-US,en` by default). Set it to the language most of your sources use, for example `FLARESOLVERR_LANG=pt-BR,pt,en-US,en`. If you run FlareSolverr from a Compose file of your own, set `LANG` there: without it, its image asks sites for a language named `C.UTF-8`, which no browser does.
+Sites can compare languages too. Source requests, the verification browser and automatic browser tasks ask for the language of the source, then English. FlareSolverr has one language for every site and takes no other per request: its `LANG` variable, which the example Compose file fills from `FLARESOLVERR_LANG` in `.env` (`en-US,en` by default). Set it to the language most of your sources use, for example `FLARESOLVERR_LANG=pt-BR,pt,en-US,en`. If you run FlareSolverr from a Compose file of your own, set `LANG` there: without it, its image asks sites for a language named `C.UTF-8`, which no browser does. Trawl has one language too, set with `BROWSER_LOCALE` as in the example above. ToonLivre sends browsers that ask for English to an address that no longer exists, so a solver without Portuguese cannot open it.
 
 A verification cookie also only works from the public address that obtained it, so every solver must reach the internet through the same connection as the server. When one of them uses IPv4 and the other IPv6, the server finds out which one the site accepts and keeps it for that source. A solver on another network, or behind a VPN the server does not use, cannot help.
 
