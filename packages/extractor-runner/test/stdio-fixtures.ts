@@ -384,10 +384,14 @@ export class TestServer {
 }
 
 /** A runner over a fresh package root, collecting what it publishes and streams. */
-export async function fixtureRunner(server: TestServer, options: Partial<RunnerOptions> = {}) {
+export async function fixtureRunner(
+  server: { base: string },
+  options: Partial<RunnerOptions> = {},
+  module = controlledModule(server.base),
+) {
   const root = await mkdtemp(join(tmpdir(), 'runner-packages-'));
   const runtime = await mkdtemp(join(tmpdir(), 'runner-runtime-'));
-  const hash = await storePackage(root, controlledModule(server.base));
+  const hash = await storePackage(root, module);
   const messages: RunnerUpMessage[] = [];
   const images = new Map<string, Buffer[]>();
   const runner = new Runner({

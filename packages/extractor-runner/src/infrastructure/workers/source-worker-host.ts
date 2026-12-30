@@ -3,6 +3,7 @@ import type { AutomaticCheckPage, BrowserPage, FetchDestination, JsonObject, Jso
 import { RunnerError } from '../../domain/models/runtime/runner-error.js';
 import { fromThreadError } from '../../domain/services/wire-errors.js';
 import type { ThreadError } from '../../domain/models/runtime/thread-error.js';
+import type { ReferenceChanges } from '../../application/models/reference-changes.js';
 import type { SourceBinding } from '../../application/models/source-binding.js';
 import type { ProxiedResponse } from '../../application/models/proxied-response.js';
 import type { ProcessLog } from '../../application/ports/process-log.js';
@@ -60,6 +61,11 @@ export class SourceWorkerHost implements WorkerHost {
     rpc.handle('browser.result', (value) => this.result(value));
     rpc.handle('recovery.recover', (value, signal) => this.recover(rpc, value, signal));
     rpc.handle('page.call', (value, signal) => this.pageCall(worker, rpc, value, signal));
+    rpc.handle('references', (value) => {
+      const { binding, changes } = value as { binding: string; changes: ReferenceChanges };
+
+      this.binding(binding).references.apply(changes);
+    });
     rpc.handle('page.decision', (value) => {
       const { page, decision, abort } = value as { page: number; decision: string; abort: boolean };
 

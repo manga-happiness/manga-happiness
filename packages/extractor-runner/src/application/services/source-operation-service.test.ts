@@ -21,7 +21,7 @@ function harness(waiting: { human: Set<string>; solver: Set<string> }) {
       },
     },
     leases: { acquire: () => () => {} },
-    references: { entries: () => [], apply: () => {}, clear: () => {} },
+    references: { entries: () => [], has: () => false, apply: () => {}, clear: () => {} },
     worker: {},
   } as unknown as SourceBinding;
   const executor = {
@@ -106,7 +106,7 @@ function answering(
     revision: 'rev-1',
     context: { session, controls: { cancelOperation: () => {} } },
     leases: { acquire: () => () => {} },
-    references: { entries: () => [], apply: () => {}, clear: () => {} },
+    references: { entries: () => [], has: () => false, apply: () => {}, clear: () => {} },
     worker: {},
   } as unknown as SourceBinding;
   const chunks = [new Uint8Array([0xff, 0xd8, 0xff]), undefined];

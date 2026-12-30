@@ -20,6 +20,10 @@ export class BindingReferences implements ReferenceStore {
     return [...this.values].map(([id, entry]) => ({ id, value: structuredClone(entry.value), ttlMs: entry.expiresAt - now }));
   }
 
+  has(id: string): boolean {
+    return (this.values.get(id)?.expiresAt ?? 0) > this.now();
+  }
+
   apply(changes: ReferenceChanges): void {
     if (changes.cleared) {
       this.clear();

@@ -4,6 +4,7 @@ import { CONTRACT_LEVELS, LEVEL_1_2, levelAtLeast, parseCommand, parseOperation 
 import type { InterventionSnapshot, JsonValue, OperationSnapshot } from '@manga-happiness/runtime-protocol';
 import { UnsupportedCapabilityError } from '@manga-happiness/extractor-sdk';
 import type { MangaUpdate } from '@manga-happiness/extractor-sdk';
+import { ReferenceTurns } from './reference-turns.js';
 import type { SourceOperationOptions } from './source-operation-options.js';
 import type { OperationRecord } from '../models/operation-record.js';
 import type { ExecutionImage } from '../models/execution-image.js';
@@ -12,10 +13,13 @@ import type { UpstreamIdentityInput } from '../models/upstream-identity-input.js
 import { canonicalCommand, isOfflineIdentity, isTerminalOperationState } from '../../domain/services/operations.js';
 import { RunnerError } from '../../domain/models/runtime/runner-error.js';
 import { publicError } from '../../domain/services/public-error.js';
+import { namedReferences } from '../../domain/services/references.js';
 import { errorOrigin } from '../../domain/services/wire-errors.js';
 import { withPublicChapterUrls } from '../../domain/services/chapter-urls.js';
 
 const IMAGE_METHODS = new Set(['getImage', 'getCover', 'getChapterThumbnail']);
+/** Methods whose page may name references that a source changes while it resolves the page. */
+const PAGE_METHODS = new Set(['getImage', 'getImageUrl']);
 
 /**
  * Admission, deadlines and bounded retention of source operations in one generation. Source code
@@ -23,6 +27,7 @@ const IMAGE_METHODS = new Set(['getImage', 'getCover', 'getChapterThumbnail']);
  */
 export class SourceOperationService {
   private records = new Map<string, OperationRecord>();
+  private turns = new ReferenceTurns();
 
   constructor(private readonly options: SourceOperationOptions) {}
 
@@ -202,21 +207,30 @@ export class SourceOperationService {
     let streaming = false;
 
     try {
-      const result = await this.options.executor.execute(
-        {
-          operationId: command.operationId,
-          method: command.method,
-          input: command.input,
-          binding: binding.worker,
-          interactive: command.wait === 'interactive',
-          offline: isOfflineIdentity(command),
-          references: binding.references.entries(),
-          deadline: record.snapshot.expiresAt,
-        },
-        record.controller.signal,
-      );
+      const { signal } = record.controller;
+      const references = PAGE_METHODS.has(command.method)
+        ? namedReferences(command.input, (text) => binding.references.has(text)).map((id) => `${binding.key} ${id}`)
+        : [];
+      // Only the source takes turns: an image goes out after its turn, together with the others.
+      const result = await this.turns.run(references, signal, async () => {
+        const answer = await this.options.executor.execute(
+          {
+            operationId: command.operationId,
+            method: command.method,
+            input: command.input,
+            binding: binding.worker,
+            interactive: command.wait === 'interactive',
+            offline: isOfflineIdentity(command),
+            references: binding.references.entries(),
+            deadline: record.snapshot.expiresAt,
+          },
+          signal,
+        );
 
-      binding.references.apply(result.references);
+        binding.references.apply(answer.references);
+
+        return answer;
+      });
       const identityChanged = record.snapshot.generation !== undefined && binding.context.session.configuredGeneration !== record.identity;
 
       if (record.controller.signal.aborted || identityChanged) {

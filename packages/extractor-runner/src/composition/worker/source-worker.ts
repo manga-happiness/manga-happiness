@@ -262,7 +262,20 @@ rpc.handle('run', async (value, signal) => {
 
   return operations.run({ references: recording, interactive: request.interactive, ctx }, async () => {
     const source = request.offline ? await offlineInstance(request.binding) : await instance(request.binding);
-    const result = await invoke(source, request, { signal, operationId: request.operationId });
+    let result: unknown;
+
+    try {
+      result = await invoke(source, request, { signal, operationId: request.operationId });
+    } catch (error) {
+      // What the source already used up stays used, such as an address that works once.
+      const changes = recording.changes();
+
+      if (changes.cleared || changes.entries.length > 0) {
+        rpc.notify('references', { binding: request.binding.key, changes });
+      }
+
+      throw error;
+    }
 
     if (request.method === 'getImage' || request.method === 'getCover' || request.method === 'getChapterThumbnail') {
       const { image, transfer } = describeImage(result as ImageResponse);

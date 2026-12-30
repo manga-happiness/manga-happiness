@@ -14,7 +14,7 @@ export interface SourceBinding {
   revision: string;
   context: StandaloneContext;
   leases: SourceRevisionLeases;
-  references: { entries(): ReferenceEntry[]; apply(changes: ReferenceChanges): void; clear(): void };
+  references: { entries(): ReferenceEntry[]; has(id: string): boolean; apply(changes: ReferenceChanges): void; clear(): void };
   /** What workers need to build an instance; preferences change its version. */
   worker: WorkerBinding;
 }
