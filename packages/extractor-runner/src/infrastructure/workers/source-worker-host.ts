@@ -213,13 +213,14 @@ export class SourceWorkerHost implements WorkerHost {
       collect: number;
       validate: number;
     };
-    const browser = this.binding(key).context.browser;
+    const binding = this.binding(key);
+    const browser = binding.context.browser;
 
     if (!browser) {
       throw new UnsupportedCapabilityError('browser');
     }
 
-    return browser.resolve({
+    const resolved = browser.resolve({
       ...request,
       signal,
       collect: async (page, collecting) => {
@@ -235,6 +236,22 @@ export class SourceWorkerHost implements WorkerHost {
       },
       validate: async (result) => (await rpc.call('callback', { id: validate, args: [result] })) === true,
     });
+
+    try {
+      return await resolved;
+    } finally {
+      this.announceSession(rpc, binding);
+    }
+  }
+
+  /**
+   * A verification may give the session another identity in the middle of an operation. The worker learns it before the
+   * answer, so what the source authorizes next is bound to the session as it is now.
+   */
+  private announceSession(rpc: RpcPort, binding: SourceBinding): void {
+    const { id, generation } = binding.context.session;
+
+    rpc.notify('session', { binding: binding.key, id, generation });
   }
 
   /**
@@ -286,7 +303,7 @@ export class SourceWorkerHost implements WorkerHost {
     return (await this.binding(key).context.browser?.getResult?.(operationId, reference)) ?? null;
   }
 
-  private recover(rpc: RpcPort, value: unknown, signal: AbortSignal): Promise<unknown> {
+  private async recover(rpc: RpcPort, value: unknown, signal: AbortSignal): Promise<unknown> {
     const {
       binding: key,
       error,
@@ -325,10 +342,14 @@ export class SourceWorkerHost implements WorkerHost {
       });
     }
 
-    return recovery.recover(failure, (retrying) => rpc.call('callback', { id: retry, args: [] }, retrying), {
-      signal,
-      ...(operationId ? { operationId } : {}),
-    });
+    try {
+      return await recovery.recover(failure, (retrying) => rpc.call('callback', { id: retry, args: [] }, retrying), {
+        signal,
+        ...(operationId ? { operationId } : {}),
+      });
+    } finally {
+      this.announceSession(rpc, binding);
+    }
   }
 
   private async pageCall(worker: number, rpc: RpcPort, value: unknown, signal: AbortSignal): Promise<unknown> {

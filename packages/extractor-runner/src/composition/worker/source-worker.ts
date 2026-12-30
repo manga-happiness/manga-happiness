@@ -329,6 +329,17 @@ rpc.handle('callback', (value, signal) => {
 
   return callbacks.invoke(id, args, signal);
 });
+// The session changed its identity during an operation of this worker: what the source reads of it follows.
+rpc.handle('session', async (value) => {
+  const { binding, id, generation } = value as { binding: string; id: string; generation: number };
+  const known = instances.get(binding);
+
+  if (known) {
+    known.session.id = id;
+    known.session.generation = generation;
+  }
+});
+
 rpc.handle('observation', async (value) => {
   const { observer, observation, decision, page } = value as {
     observer: number;

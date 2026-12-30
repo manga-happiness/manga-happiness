@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { SourceError } from '@manga-happiness/extractor-sdk';
+import { toThreadError } from '../../domain/services/wire-errors.js';
 import type { SourceBinding } from '../../application/models/source-binding.js';
 import type { RpcPort } from './rpc-port.js';
 import { SourceWorkerHost } from './source-worker-host.js';
@@ -53,6 +55,58 @@ describe('automatic browser tasks on the main thread', () => {
     const { workers, call } = host(true, async () => 'keys');
 
     await expect(call(task)).resolves.toBe('keys');
+    workers.close();
+  });
+});
+
+describe('the session after a verification on the main thread', () => {
+  it('reaches the worker before the answer, whatever the verification came to', async () => {
+    const order: unknown[] = [];
+    const handlers = new Map<string, (value: unknown, signal: AbortSignal) => Promise<unknown>>();
+    const session = { id: 'session-1', generation: 1 };
+    let fails = false;
+    const verify = async () => {
+      session.generation++;
+
+      if (fails) {
+        throw new SourceError('BROWSER_FAILED', 'Not verified');
+      }
+
+      return 'authorized';
+    };
+    const binding = {
+      key: 'b',
+      sourceId: 'test.source',
+      worker: { manifest: { capabilities: {} } },
+      context: { session, browser: { resolve: verify }, recovery: { recover: verify } },
+    } as unknown as SourceBinding;
+    const workers = new SourceWorkerHost(() => binding, { write: () => {} });
+
+    workers.attach(1, {
+      handle: (method: string, handler: (value: unknown, signal: AbortSignal) => Promise<unknown>) => handlers.set(method, handler),
+      call: async () => null,
+      notify: (method: string, args: unknown) => order.push([method, args]),
+    } as unknown as RpcPort);
+    const ask = async (method: string, value: object) =>
+      order.push(
+        await handlers.get(method)!({ binding: 'b', ...value }, new AbortController().signal).catch(
+          (error: { code: string }) => error.code,
+        ),
+      );
+    const request = { url: 'https://source.test/', origin: 'https://source.test', reason: 'reader', reference: {}, timeoutMs: 1000 };
+
+    await ask('browser.resolve', { request, collect: 1, validate: 2 });
+    await ask('recovery.recover', { error: toThreadError(new SourceError('CHALLENGE', 'Challenge')), retry: 3 });
+    fails = true;
+    await ask('browser.resolve', { request, collect: 1, validate: 2 });
+    expect(order).toEqual([
+      ['session', { binding: 'b', id: 'session-1', generation: 2 }],
+      'authorized',
+      ['session', { binding: 'b', id: 'session-1', generation: 3 }],
+      'authorized',
+      ['session', { binding: 'b', id: 'session-1', generation: 4 }],
+      'BROWSER_FAILED',
+    ]);
     workers.close();
   });
 });
