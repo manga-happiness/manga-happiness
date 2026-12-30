@@ -87,6 +87,39 @@ const blocked = new SourceError('CHALLENGE', 'Controlled block', {
 });
 const sessionFor = (manager: SessionManager, sourceId: string) => manager.open({ sourceId, accountId: 'default', networkKey: 'direct' });
 
+it('starts another verification for an operation that comes while a finished one still closes', async () => {
+  const session = await sessionFor(new SessionManager(new InMemorySessionStore()), 'test.closing');
+  const browsers = new ControlledBrowsers();
+  const open = browsers.open.bind(browsers);
+  let release = () => {};
+  let closing = false;
+  const held = new Promise<void>((resolve) => (release = resolve));
+
+  browsers.open = async (opening) => {
+    const browser = await open(opening);
+    const close = browser.close.bind(browser);
+
+    if (browsers.opens === 1) {
+      browser.close = async () => {
+        closing = true;
+        await held;
+        await close();
+      };
+    }
+
+    return browser;
+  };
+  const recovery = new StandaloneRecovery(browsers, undefined, { pollIntervalMs: 5 });
+
+  await expect(recovery.recover(session, blocked, async () => 'first')).resolves.toBe('first');
+  await expect.poll(() => closing).toBe(true);
+  const second = recovery.recover(session, blocked, async () => 'second');
+
+  release();
+  await expect(second).resolves.toBe('second');
+  expect(browsers.opens).toBe(2);
+});
+
 it.each(['unavailable', 'accepted', 'rechallenged'] as const)(
   'keeps automatic recovery private without a human display (%s)',
   async (outcome) => {

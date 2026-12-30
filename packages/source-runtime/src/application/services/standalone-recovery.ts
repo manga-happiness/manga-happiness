@@ -58,6 +58,8 @@ interface RecoveryEntry {
   automatic: boolean;
   /** Why the verification is ending, set by whoever ends it first. */
   endReason?: InterventionEndReason;
+  /** Nothing it does from now on serves an operation: one that comes while it closes waits and starts another. */
+  finished: boolean;
   /** The IP families the replays are trying now. */
   families?: AddressFamilyTrial;
   /** An operation of the entry asked a solver for its page in vain, so a person is its last resort. */
@@ -515,6 +517,13 @@ export class StandaloneRecovery {
 
     const key = session.id + ':' + url.origin;
     let entry = this.entries.get(key);
+
+    while (entry?.finished) {
+      await entry.done;
+      options.signal?.throwIfAborted();
+      entry = this.entries.get(key);
+    }
+
     let start = false;
 
     if (!entry) {
@@ -555,6 +564,7 @@ export class StandaloneRecovery {
         timeoutMs,
         sessionValidated: false,
         automatic: true,
+        finished: false,
         deliveryFailed: false,
       };
       this.entries.set(key, entry);
@@ -807,6 +817,8 @@ export class StandaloneRecovery {
     const completed = !entry.waiters.size;
 
     if (completed) {
+      entry.finished = true;
+
       if (entry.sessionValidated) {
         await this.transition(entry, 'ACTIVE');
       } else {
@@ -998,6 +1010,8 @@ export class StandaloneRecovery {
       const reason = signal.aborted ? signal.reason : error;
       const ended = entry.endReason ?? endReasonOf(reason);
 
+      entry.finished = true;
+
       // No replay got through from the family under trial, so it is not worth keeping.
       if (!entry.sessionValidated && (signal.aborted || ended === 'SERVER_BLOCKED')) {
         entry.families?.reset();
@@ -1143,6 +1157,7 @@ export class StandaloneRecovery {
       return false;
     }
 
+    entry.finished = true;
     // The session itself still has no access, so nothing declares it ready.
     this.publish(entry, { state: 'RESOLVED', sessionValidated: false, endReason: 'PAGES_DELIVERED' });
     await entry.session.setStatus('UNVALIDATED');

@@ -23,6 +23,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 - The trawl example in the configuration guide sets `BROWSER_LOCALE`. Without it trawl asks sites for English, and ToonLivre sends such browsers to an address that no longer exists. **If you already run trawl, add it to your Compose file**, for example `BROWSER_LOCALE: pt-BR`.
 - **Logs** says when a verification skipped the challenge solvers and why, and **Verifications** explains when the site itself asks for the confirmation, such as the Turnstile of ToonLivre's reader, for which the server does not use the solvers. It looked as if the solvers had been ignored.
+- A chapter no longer waits forever when its verification is asked for just as another one of the same source finishes.
 - A chapter opens after a person passes its reader check in a source whose challenge a solver had solved before. The session changed during the check, and the pages it had just authorized were refused.
 - A save or another action that fails without a known reason says whether the server hit an internal error, whose cause is in **Logs**, or whether the answer came from something in front of it, such as a reverse proxy or firewall, instead of only "Could not complete the operation". The log entry of an internal error names its causes and the place in the application.
 - **Update all** no longer leaves "Update requested" on the sources page after a source is updated. Each source shows one notice: the progress of its update, then the result.
