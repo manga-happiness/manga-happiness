@@ -19,6 +19,11 @@ class ApiErrorsTest {
     }
 
     @Test
+    fun `a site that makes its visitors wait answers as too many requests`() {
+        assertEquals(HttpStatusCode.TooManyRequests, ApiErrors.sourceStatus("SOURCE_LIMITED"))
+    }
+
+    @Test
     fun `an unexpected failure is described by its causes and place, never by its messages`() {
         val cause = IOException("secret value")
         val described = ApiErrors.describe(IllegalStateException("private detail", cause))

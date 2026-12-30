@@ -23,6 +23,7 @@ import app.mangahappiness.domain.models.source.SourcePage
 import app.mangahappiness.domain.services.DownloadBusinessService
 import app.mangahappiness.domain.services.DownloadRetryBusinessService
 import java.io.IOException
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
@@ -223,6 +224,8 @@ class DownloadCoordinator(
         for (job in queue.unfinished()) {
             files.discardPartials(job.id)
             var complete = true
+            // The time a site imposed holds across restarts.
+            val waiting = DownloadRetryBusinessService.waitsForSite(job, now())
             for (page in queue.pages(job.id)) {
                 if (page.status == PageStatus.COMPLETE && files.verify(page)) continue
                 complete = false
@@ -237,13 +240,16 @@ class DownloadCoordinator(
                         contentType = null,
                         bytes = null,
                         checksum = null,
-                        nextAttemptAt = 0,
+                        nextAttemptAt = if (waiting) page.nextAttemptAt else 0,
                     ),
                 )
             }
             job.operationId?.let(::cancel)
             if (job.status != JobStatus.PAUSED && (job.status != JobStatus.PROCESSING || !complete)) {
-                save(job.copy(operationId = null, interventionId = null, nextAttemptAt = 0), JobStatus.QUEUED)
+                save(
+                    job.copy(operationId = null, interventionId = null, nextAttemptAt = if (waiting) job.nextAttemptAt else 0),
+                    JobStatus.QUEUED,
+                )
             }
         }
         recovered = true
@@ -334,7 +340,7 @@ class DownloadCoordinator(
             save(job.copy(errorCode = recoveryError, operationId = null, nextAttemptAt = 0), JobStatus.FAILED)
             return
         }
-        val decision = DownloadRetryBusinessService.afterMetadataFailure(job, failure.code, failure.retryable, now())
+        val decision = DownloadRetryBusinessService.afterMetadataFailure(job, failure.code, failure.retryable, now(), failure.pausedUntil)
         save(decision.job, decision.target)
     }
 
@@ -466,9 +472,9 @@ class DownloadCoordinator(
             save(job.copy(errorCode = recoveryError), JobStatus.FAILED)
             return
         }
-        val failed = DownloadRetryBusinessService.afterPageFailure(page, failure.code, failure.retryable, now())
+        val failed = DownloadRetryBusinessService.afterPageFailure(page, failure.code, failure.retryable, now(), failure.pausedUntil)
         queue.finishPage(failed, operation)
-        DownloadRetryBusinessService.jobAfterPageFailure(job, failed)?.let { save(it.job, it.target) }
+        DownloadRetryBusinessService.jobAfterPageFailure(job, failed, now())?.let { save(it.job, it.target) }
     }
 
     private fun terminalRecovery(
@@ -477,6 +483,8 @@ class DownloadCoordinator(
         waiting: Boolean,
     ): String? {
         if (failure.code in setOf("BROWSER_LOST", "INTERVENTION_EXPIRED")) return failure.code
+        // The site makes its visitors wait, however the verification that found it ended.
+        if (failure.code == DownloadRetryBusinessService.SOURCE_LIMITED) return null
         if (!waiting) return null
         // The operation waiting for a person vanished with its runner generation: its browser and
         // intervention are gone, so the work needs an explicit new attempt (Retry).
@@ -513,6 +521,7 @@ class DownloadCoordinator(
                 else -> "SOURCE_FAILED"
             },
             work.retryable,
+            pausedUntil = work.pausedUntil,
         )
 
     private fun save(
@@ -523,6 +532,11 @@ class DownloadCoordinator(
         if (current.revision != job.revision || (current == job && current.status == status)) return@within
         queue.updateJob(DownloadBusinessService.transition(job, status, now()))
         if (status == JobStatus.FAILED) log.warn("Download failed code=${job.errorCode ?: "UNKNOWN"}")
+        if (status == JobStatus.QUEUED && current.status != status &&
+            DownloadRetryBusinessService.waitsForSite(job.copy(status = status), now())
+        ) {
+            log.info("Download waits for its site until=${Instant.ofEpochMilli(job.nextAttemptAt)}")
+        }
     }
 
     private fun context(job: DownloadJob) = mapOf("source" to job.sourceId, "job" to job.id)

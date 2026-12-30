@@ -36,4 +36,6 @@ data class JobView(
     val origin: String = "MANUAL",
     /** Whether the job's work is NSFW: its library work's effective value, otherwise its installed source's. */
     val nsfw: Boolean = false,
+    /** When the site accepts another attempt, while the job waits for it (epoch milliseconds). */
+    val waitsUntil: Long? = null,
 )

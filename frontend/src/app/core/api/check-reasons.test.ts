@@ -60,6 +60,16 @@ it.each(['EXPIRED', 'NO_LONGER_NEEDED', 'CANCELLED', 'BROWSER_LOST', 'BROWSER_FA
   },
 );
 
+it('explains a site that makes its visitors wait as a failure no person can solve', () => {
+  expect(checkFailure('SOURCE_LIMITED', null)).toEqual({
+    title: 'checks.reason.SOURCE_LIMITED',
+    params: {},
+    explanation: 'errors.SOURCE_LIMITED',
+    verification: false,
+  });
+  expect(portugueseTitle('SOURCE_LIMITED', null)).toBe('O site pediu para esperar');
+});
+
 it('reads unknown codes as a general failure', () => {
   expect(checkFailure('VERIFICATION_LATER_REASON', null)).toMatchObject({ title: 'updateErrors.verification.other', explanation: null });
   expect(checkFailure('SOMETHING_NEW', null)).toMatchObject({ title: 'checks.reason.OTHER', verification: false });

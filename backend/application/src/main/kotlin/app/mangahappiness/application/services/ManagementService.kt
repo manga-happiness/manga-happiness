@@ -44,6 +44,7 @@ import app.mangahappiness.domain.models.source.session.Intervention
 import app.mangahappiness.domain.services.ChapterKeyBusinessService
 import app.mangahappiness.domain.services.ChapterVariantBusinessService
 import app.mangahappiness.domain.services.DownloadAdmissionBusinessService
+import app.mangahappiness.domain.services.DownloadRetryBusinessService
 import app.mangahappiness.domain.services.DownloadedChapterBusinessService
 import app.mangahappiness.domain.services.ReaderChapterOrderBusinessService
 import app.mangahappiness.domain.services.WorkNsfwBusinessService
@@ -496,6 +497,7 @@ class ManagementService(
             outputRemoved = removed,
             origin = value.origin.name,
             nsfw = lookups.nsfw(value),
+            waitsUntil = DownloadRetryBusinessService.siteWait(value),
         )
     }
 

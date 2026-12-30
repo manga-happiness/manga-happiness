@@ -12,6 +12,7 @@ import app.mangahappiness.domain.models.download.JobStatus
 import app.mangahappiness.domain.models.download.QueueSnapshot
 import app.mangahappiness.domain.models.library.LibraryAdmission
 import app.mangahappiness.domain.services.DownloadBusinessService
+import app.mangahappiness.domain.services.DownloadRetryBusinessService
 import java.util.UUID
 
 /** Submission never invokes a source. The scheduler can only observe committed admissions. */
@@ -99,7 +100,7 @@ class DownloadService(
         val job = job(id)
         if (job.status != JobStatus.PAUSED) throw QueueFailure("INVALID_STATE")
         retrySource(job.sourceId)
-        return save(DownloadBusinessService.transition(job, JobStatus.QUEUED, now()).copy(errorCode = null))
+        return save(DownloadBusinessService.resume(job, now()))
     }
 
     fun cancel(id: String): DownloadJob = change(id, JobStatus.CANCELLED)
@@ -125,9 +126,11 @@ class DownloadService(
         return changed.size
     }
 
+    /** Tries a failed job again, or a job that waits for its site before the time the site gave. */
     fun retry(id: String): DownloadJob {
         val job = job(id)
-        if (job.status != JobStatus.FAILED) throw QueueFailure("INVALID_STATE")
+        val waiting = job.status == JobStatus.QUEUED && DownloadRetryBusinessService.waitsForSite(job, now())
+        if (job.status != JobStatus.FAILED && !waiting) throw QueueFailure("INVALID_STATE")
         if (DownloadBusinessService.hasActiveDuplicate(job, queue.jobs())) throw QueueFailure("CHAPTER_ALREADY_ACTIVE")
         retrySource(job.sourceId)
         val retried = DownloadBusinessService.retry(job, now())

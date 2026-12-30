@@ -416,6 +416,81 @@ class DownloadCoordinatorTest {
     }
 
     @Test
+    fun `a wait imposed by the site postpones the chapter, across a restart, while other sources go on`() {
+        val until = clock + 6 * 60 * 60 * 1000L
+        val job = submit()
+        runtime.metadataFailure = { chapter ->
+            if (chapter.reference.sourceId == "a") throw SourceFailure("SOURCE_LIMITED", pausedUntil = until)
+        }
+        coordinator().use { coordinator ->
+            pump(coordinator) { repository.job(job.id)!!.errorCode == "SOURCE_LIMITED" }
+            val waiting = repository.job(job.id)!!
+            assertEquals(JobStatus.QUEUED, waiting.status)
+            assertEquals(until to 1, waiting.nextAttemptAt to waiting.failures)
+            val other = submit("b")
+            pump(coordinator) { repository.job(other.id)!!.status == JobStatus.PROCESSING }
+            // Pausing and resuming keep the time and its reason.
+            service.pause(job.id)
+            service.resume(job.id)
+            assertEquals("SOURCE_LIMITED" to until, repository.job(job.id)!!.let { it.errorCode to it.nextAttemptAt })
+        }
+        val calls = runtime.metadataCalls
+        coordinator().use { coordinator ->
+            repeat(3) { coordinator.tick() }
+            assertEquals(until, repository.job(job.id)!!.nextAttemptAt)
+            assertEquals(calls, runtime.metadataCalls)
+            runtime.metadataFailure = {}
+            clock = until + 1
+            pump(coordinator) { repository.job(job.id)!!.status == JobStatus.PROCESSING }
+        }
+    }
+
+    @Test
+    fun `the third wait fails the chapter, and a person may try before the time`() {
+        val job = submit()
+        runtime.metadataFailure = { throw SourceFailure("SOURCE_LIMITED", pausedUntil = clock + 60_000) }
+        coordinator().use { coordinator ->
+            pump(coordinator) { repository.job(job.id)!!.failures == 1 }
+            val calls = runtime.metadataCalls
+            service.retry(job.id)
+            assertEquals(0L to null, repository.job(job.id)!!.let { it.nextAttemptAt to it.errorCode })
+            pump(coordinator) { runtime.metadataCalls == calls + 1 }
+            pump(coordinator) {
+                clock += 61_000
+                repository.job(job.id)!!.status == JobStatus.FAILED
+            }
+            assertEquals("SOURCE_LIMITED", repository.job(job.id)!!.errorCode)
+            assertEquals(calls + 3, runtime.metadataCalls)
+            // Without a time there is nothing to wait for.
+            runtime.metadataFailure = { throw SourceFailure("SOURCE_LIMITED") }
+            service.retry(job.id)
+            pump(coordinator) { repository.job(job.id)!!.status == JobStatus.FAILED }
+            assertEquals(1, repository.job(job.id)!!.failures)
+        }
+    }
+
+    @Test
+    fun `pages that meet the same wait spend one attempt of the chapter and are resolved again after it`() {
+        val until = clock + 60_000
+        val job = submit()
+        runtime.pageCount = 3
+        runtime.imageFailure = { page -> if (page.index > 0) throw SourceFailure("SOURCE_LIMITED", pausedUntil = until) }
+        coordinator().use { coordinator ->
+            pump(coordinator) { repository.pages(job.id).count { it.errorCode == "SOURCE_LIMITED" } == 2 }
+            repeat(3) { coordinator.tick() }
+            val waiting = repository.job(job.id)!!
+            assertEquals(JobStatus.QUEUED, waiting.status)
+            assertEquals(until to 1, waiting.nextAttemptAt to waiting.failures)
+            assertTrue(repository.pages(job.id).all { it.attempts == 0 || it.status == PageStatus.COMPLETE })
+            runtime.imageFailure = {}
+            clock = until + 1
+            pump(coordinator) { repository.job(job.id)!!.status == JobStatus.PROCESSING }
+            assertEquals(2, runtime.metadataCalls)
+            assertEquals(1, runtime.begun.count { it.first.index == 0 })
+        }
+    }
+
+    @Test
     fun `expired opaque references refresh the same logical page without redownloading complete pages`() {
         val job = submit()
         runtime.pageCount = 2
@@ -647,6 +722,7 @@ class DownloadCoordinatorTest {
         var waitMetadata = false
         var capacityFailures = 0
         var imageFailure: (SourcePage) -> Unit = {}
+        var metadataFailure: (Chapter) -> Unit = {}
         var imageFactory: () -> SourceImage = { image() }
 
         override fun beginPages(
@@ -662,6 +738,7 @@ class DownloadCoordinatorTest {
                     }.operationId,
             )
             metadataCalls++
+            metadataFailure(chapter)
             metadata[operationId] = chapter
             return SourceWork(
                 operationId,

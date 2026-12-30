@@ -660,6 +660,24 @@ class ChapterCheckCoordinatorTest {
     }
 
     @Test
+    fun `a site that makes its visitors wait fails the work that met it, asks nobody and is not queried again`() {
+        val context = Context()
+        context.coordinator.saveSettings(unfollowed)
+        context.add("a")
+        context.add("b")
+        failing["a"] = SourceFailure("SOURCE_LIMITED", pausedUntil = time + day)
+        time += day
+        val run = context.await(context.coordinator.startManual())
+        val byWork = context.items(run).associateBy { it.title }
+        assertEquals(CheckOutcome.FAILED to "SOURCE_LIMITED", byWork.getValue("Obra a").let { it.outcome to it.reason })
+        assertEquals(CheckOutcome.SKIPPED to "SOURCE_LIMITED", byWork.getValue("Obra b").let { it.outcome to it.reason })
+        assertEquals(listOf("a"), refreshed.toList())
+        assertEquals("SOURCE_LIMITED", context.pending().getValue("Obra a").code)
+        assertTrue(context.errors.waitingInterventions().isEmpty())
+        context.coordinator.close()
+    }
+
+    @Test
     fun `the works of a run are listed page by page in check order`() {
         val context = Context()
         context.coordinator.saveSettings(unfollowed)

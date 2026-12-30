@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { CatalogApi } from '../../../core/api/catalog-api.js';
-import { errorMessage } from '../../../core/api/api-errors.js';
+import { errorMessage, pausedUntil } from '../../../core/api/api-errors.js';
 import type { Definition, Manga } from '../../../core/api/catalog.models.js';
 import type { ChapterStatus } from '../../../core/api/chapter-status.models.js';
 import { LibraryApi } from '../../../core/api/library-api.js';
@@ -34,7 +34,7 @@ export interface SearchGroup {
   error: string;
   /** Public error code of the last failure, used to offer recovery entries. */
   errorCode: string;
-  /** For `SERVER_BLOCKED`: when the source's pause of verifications ends (epoch milliseconds). */
+  /** When the source answers again after `SERVER_BLOCKED` or `SOURCE_LIMITED` (epoch milliseconds). */
   pausedUntil?: number | null;
   /** True once the row received at least one answer for the current search. */
   answered: boolean;
@@ -47,12 +47,6 @@ interface GroupRequest {
   token: number;
   reads: AbortController;
   requestId: string;
-}
-
-function pausedUntil(error: unknown): number | null {
-  const body: unknown = error instanceof HttpErrorResponse ? error.error : null;
-
-  return body && typeof body === 'object' && 'pausedUntil' in body && typeof body.pausedUntil === 'number' ? body.pausedUntil : null;
 }
 
 function errorCode(error: unknown): string {

@@ -9129,6 +9129,7 @@
           "splitTargetHeightPx": 100,
           "status": "COMPLETED",
           "updatedAt": 1004,
+          "waitsUntil": null,
           "warning": null
         },
         {
@@ -9160,6 +9161,7 @@
           "splitTargetHeightPx": 100,
           "status": "COMPLETED",
           "updatedAt": 1002,
+          "waitsUntil": null,
           "warning": null
         }
       ],

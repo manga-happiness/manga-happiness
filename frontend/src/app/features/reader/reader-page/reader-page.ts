@@ -4,6 +4,7 @@ import { Component, DestroyRef, ElementRef, computed, effect, inject, linkedSign
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
+import { UiDate } from '../../../shared/presentation/ui-date.js';
 import { map } from 'rxjs';
 import type { ChapterIdentity, ReaderChapterRef } from '../../../core/api/reader.models.js';
 import { AuthSession } from '../../../core/auth/auth-session.js';
@@ -43,6 +44,7 @@ export const REVEAL_EDGE_PX = 88;
   imports: [
     LucideArrowLeft,
     TranslatePipe,
+    UiDate,
     ChapterTransition,
     PagedViewer,
     ReaderControls,

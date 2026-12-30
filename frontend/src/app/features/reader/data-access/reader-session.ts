@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
-import { errorMessage } from '../../../core/api/api-errors.js';
+import { errorCodeMessage, errorMessage, pausedUntil } from '../../../core/api/api-errors.js';
 import { ReaderApi } from '../../../core/api/reader-api.js';
 import { ReaderPreferencesApi } from '../../../core/api/reader-preferences-api.js';
 import { DEFAULT_READER_OPTIONS } from '../../../core/api/reader.models.js';
@@ -37,6 +37,7 @@ export class ReaderSession {
   private readonly chapterState = signal<ReaderChapter | null>(null);
   private readonly statusState = signal<ReaderStatus>('idle');
   private readonly errorState = signal('');
+  private readonly limitedUntilState = signal<number | null>(null);
   private readonly reasonState = signal<string | null>(null);
   private readonly verificationState = signal<ReaderVerification | null>(null);
   private readonly optionsState = signal<ReaderOptions>(DEFAULT_READER_OPTIONS);
@@ -55,6 +56,8 @@ export class ReaderSession {
   readonly status = this.statusState.asReadonly();
   /** Translation key of the last failure. */
   readonly error = this.errorState.asReadonly();
+  /** When the site accepts another attempt, while it makes its visitors wait (epoch milliseconds). */
+  readonly limitedUntil = this.limitedUntilState.asReadonly();
   /** Why the chapter cannot be read (`SOURCE_UNAVAILABLE`, `CATALOG_EXPIRED`...). */
   readonly unavailableReason = this.reasonState.asReadonly();
   readonly verification = this.verificationState.asReadonly();
@@ -139,6 +142,7 @@ export class ReaderSession {
     this.verificationState.set(null);
     this.reasonState.set(null);
     this.errorState.set('');
+    this.limitedUntilState.set(null);
     this.statusState.set('loading');
     this.reloads = 0;
     this.preferencesLoading = this.loadPreferences(identity, token);
@@ -438,6 +442,7 @@ export class ReaderSession {
     const token = this.visit;
 
     this.errorState.set('');
+    this.limitedUntilState.set(null);
 
     if (!this.chapterState()) {
       this.statusState.set('loading');
@@ -543,8 +548,11 @@ export class ReaderSession {
         return;
       }
 
+      const limited = body?.code === 'SOURCE_LIMITED';
+
       this.failedState.update((failed) => new Set(failed).add(index));
-      this.errorState.set(errorMessage(error));
+      this.errorState.set(limited ? errorCodeMessage(body.code) : errorMessage(error));
+      this.limitedUntilState.set(limited ? (body.pausedUntil ?? null) : null);
     } finally {
       if (this.inFlight.get(index) === transfer) {
         this.inFlight.delete(index);
@@ -587,6 +595,7 @@ export class ReaderSession {
       this.statusState.set('unavailable');
     } else {
       this.errorState.set(errorMessage(error));
+      this.limitedUntilState.set(body?.code === 'SOURCE_LIMITED' ? pausedUntil(error) : null);
       this.statusState.set('error');
     }
   }

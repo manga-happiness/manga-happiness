@@ -82,6 +82,7 @@ data class JobViewBody(
     val outputRemoved: Boolean,
     val origin: String,
     val nsfw: Boolean,
+    val waitsUntil: Long?,
 ) {
     companion object {
         fun of(value: JobView) =
@@ -115,6 +116,7 @@ data class JobViewBody(
                 value.outputRemoved,
                 value.origin,
                 value.nsfw,
+                value.waitsUntil,
             )
     }
 }

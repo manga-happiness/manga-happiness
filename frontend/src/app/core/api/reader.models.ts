@@ -83,4 +83,6 @@ export interface ReaderErrorBody {
   code: string;
   reason?: string | null;
   verification?: ReaderVerification | null;
+  /** For `SOURCE_LIMITED`: when the site accepts another attempt (epoch milliseconds). */
+  pausedUntil?: number | null;
 }

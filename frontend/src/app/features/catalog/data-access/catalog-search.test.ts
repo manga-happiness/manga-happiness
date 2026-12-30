@@ -395,6 +395,7 @@ describe('global search', () => {
 
     expect(html).toContain("@if (group().errorCode === 'SERVER_BLOCKED' && group().pausedUntil; as until)");
     expect(html).toContain("'search.global.serverBlockedUntil' | translate: { time: (until | uiDate: 'time') }");
+    expect(html).toContain("@if (group().errorCode === 'SOURCE_LIMITED' && group().pausedUntil; as until)");
     expect(html).toMatch(/@if \(group\(\)\.errorCode === 'INTERVENTION_REQUIRED' && curator\(\)\)/);
   });
 

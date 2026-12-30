@@ -450,7 +450,7 @@ class ChapterCheckCoordinator(
             // What skips the rest of the source, and this work too while a person can solve its verification.
             val reason =
                 when (failure.code) {
-                    SERVER_BLOCKED, CHALLENGE_SOLVER_TIMEOUT -> failure.code
+                    SERVER_BLOCKED, CHALLENGE_SOLVER_TIMEOUT, SOURCE_LIMITED -> failure.code
                     else -> INTERVENTION_REQUIRED
                 }
             if (waiting != null) {
@@ -525,15 +525,16 @@ class ChapterCheckCoordinator(
         const val INTERVENTION_REQUIRED = "INTERVENTION_REQUIRED"
         const val SERVER_BLOCKED = "SERVER_BLOCKED"
         const val CHALLENGE_SOLVER_TIMEOUT = "CHALLENGE_SOLVER_TIMEOUT"
+        const val SOURCE_LIMITED = "SOURCE_LIMITED"
         const val HTTP_ERROR = "HTTP_ERROR"
         const val LIBRARY_NOT_FOUND = "LIBRARY_NOT_FOUND"
         const val UNKNOWN_SOURCE = "unknown"
 
         /**
          * Failures that mean the source needs a human (or a solver) before it answers again, or that it refuses the
-         * server for now.
+         * server or makes it wait for now.
          */
-        val BLOCKING = setOf(INTERVENTION_REQUIRED, "CHALLENGE", CHALLENGE_SOLVER_TIMEOUT, SERVER_BLOCKED)
+        val BLOCKING = setOf(INTERVENTION_REQUIRED, "CHALLENGE", CHALLENGE_SOLVER_TIMEOUT, SERVER_BLOCKED, SOURCE_LIMITED)
         const val UNEXPECTED = "UNEXPECTED_FAILURE"
     }
 }

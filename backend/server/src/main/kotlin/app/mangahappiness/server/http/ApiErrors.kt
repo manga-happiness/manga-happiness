@@ -286,6 +286,10 @@ object ApiErrors {
                 HttpStatusCode.BadRequest
             }
 
+            code == "SOURCE_LIMITED" -> {
+                HttpStatusCode.TooManyRequests
+            }
+
             code in setOf("TIMEOUT", "CHALLENGE_SOLVER_TIMEOUT") -> {
                 HttpStatusCode.GatewayTimeout
             }

@@ -100,7 +100,15 @@ object DownloadBusinessService {
     ): DownloadJob? {
         require(target in setOf(JobStatus.PAUSED, JobStatus.QUEUED, JobStatus.CANCELLED))
         if (job.status.terminal || job.status == target || (target == JobStatus.QUEUED && job.status != JobStatus.PAUSED)) return null
-        val changed = transition(job, target, now)
-        return if (target == JobStatus.QUEUED) changed.copy(errorCode = null, interventionId = null) else changed
+        return if (target == JobStatus.QUEUED) resume(job, now).copy(interventionId = null) else transition(job, target, now)
     }
+
+    /** A paused [job] back in the queue; one that waits for its site goes on waiting, with the reason. */
+    fun resume(
+        job: DownloadJob,
+        now: Long,
+    ): DownloadJob =
+        transition(job, JobStatus.QUEUED, now).copy(
+            errorCode = job.errorCode.takeIf { DownloadRetryBusinessService.waitsForSite(job, now) },
+        )
 }

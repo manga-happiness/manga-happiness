@@ -139,7 +139,11 @@
             {{ job.warning }}
           </details>
         }
-        @if (job.errorCode) {
+        @if (job.waitsUntil; as until) {
+          <p class="inline-warning" data-job="waits-for-site">
+            {{ 'downloads.waitsForSite' | translate: { time: (until | uiDate: 'dateTime') } }}
+          </p>
+        } @else if (job.errorCode) {
           <p class="inline-error">
             {{ 'downloads.text18' | translate }}
             @if (failureReason(job); as reason) {
@@ -173,6 +177,17 @@
           >
             <svg lucideBookOpen class="size-4 shrink-0" aria-hidden="true"></svg>{{ 'reader.read' | translate }}
           </a>
+        }
+        @if (job.waitsUntil && job.status === 'QUEUED') {
+          <button
+            type="button"
+            class="button subtle"
+            [disabled]="history.busy() === job.id"
+            [attr.aria-label]="'downloads.tryNowChapter' | translate: { name: job.chapterName }"
+            (click)="action(job, 'retry')"
+          >
+            {{ 'downloads.tryNow' | translate }}
+          </button>
         }
         @if (pausable(job)) {
           <button type="button" class="button subtle" [disabled]="history.busy() === job.id" (click)="action(job, 'pause')">

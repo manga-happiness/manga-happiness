@@ -50,6 +50,9 @@
         @if (group().errorCode === 'SERVER_BLOCKED' && group().pausedUntil; as until) {
           <p>{{ 'search.global.serverBlockedUntil' | translate: { time: (until | uiDate: 'time') } }}</p>
         }
+        @if (group().errorCode === 'SOURCE_LIMITED' && group().pausedUntil; as until) {
+          <p>{{ 'errors.limitedUntil' | translate: { time: (until | uiDate: 'dateTime') } }}</p>
+        }
         <div class="flex flex-wrap items-center justify-center gap-3">
           <button type="button" class="button subtle" (click)="retried.emit()">
             {{ 'search.global.retry' | translate }}

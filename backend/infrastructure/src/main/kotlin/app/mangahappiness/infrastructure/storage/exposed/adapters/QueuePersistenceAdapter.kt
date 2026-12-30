@@ -252,7 +252,9 @@ internal class QueuePersistenceAdapter(
             if (activeJob(job)?.get(JobsTable.externalId)?.let { it != job.id } == true) return@write false
             val priorRow = jobRow(job.id) ?: return@write false
             val prior = downloadJob(priorRow)
-            if (advance(job.id, job.revision, JobStatus.FAILED) != 1) return@write false
+            // A failed job, or one that is queued only until the time its site imposed.
+            if (prior.status !in setOf(JobStatus.FAILED, JobStatus.QUEUED)) return@write false
+            if (advance(job.id, job.revision, prior.status) != 1) return@write false
             val saved = job.copy(revision = job.revision + 1, libraryId = prior.libraryId, chapterKey = keyOf(prior))
             JobsTable.update({ JobsTable.id eq priorRow[JobsTable.id] }) { writeJob(it, saved) }
             PagesTable.update({ (PagesTable.jobId eq job.id) and (PagesTable.status neq PageStatus.COMPLETE.name) }) {

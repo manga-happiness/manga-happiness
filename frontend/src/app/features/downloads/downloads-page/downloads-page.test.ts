@@ -115,13 +115,34 @@ it('names the history actions in both languages and confirms only the clearing',
   expect(catalog('en-us')['downloads.clearHistoryConsequence']).toContain('{{count}}');
 });
 
+it('shows until when a chapter waits for its site, not as a failure, and lets a person try before', () => {
+  const html = read('./downloads-page.html');
+
+  expect(html).toMatch(/@if \(job\.waitsUntil; as until\) \{[^}]*data-job="waits-for-site"/);
+  expect(html).toMatch(/@else if \(job\.errorCode\)/);
+  expect(html).toMatch(/@if \(job\.waitsUntil && job\.status === 'QUEUED'\)[\s\S]{0,400}action\(job, 'retry'\)/);
+
+  for (const language of ['pt-br', 'en-us']) {
+    expect(catalog(language)['downloads.waitsForSite'], language).toContain('{{time}}');
+    expect(catalog(language)['downloads.tryNowChapter'], language).toContain('{{name}}');
+  }
+});
+
 it('explains the failure codes it knows and always shows the code', () => {
   const html = read('./downloads-page.html');
 
   expect(html).toContain('@if (failureReason(job); as reason)');
   expect(html).toContain('{{ job.errorCode }}');
 
-  for (const code of ['BROWSER_FAILED', 'BROWSER_LOST', 'SERVER_BLOCKED', 'INTERVENTION_EXPIRED', 'CANCELLED', 'INVALID_RESPONSE']) {
+  for (const code of [
+    'BROWSER_FAILED',
+    'BROWSER_LOST',
+    'SERVER_BLOCKED',
+    'SOURCE_LIMITED',
+    'INTERVENTION_EXPIRED',
+    'CANCELLED',
+    'INVALID_RESPONSE',
+  ]) {
     const key = errorCodeMessage(code);
 
     expect(key, code).not.toBe('errors.generic');

@@ -26,7 +26,10 @@ class SourceFailure(
     val retryable: Boolean = false,
     val work: SourceWork? = null,
     val httpStatus: Int? = null,
-    /** For `SERVER_BLOCKED`: when the source's pause of verifications ends (epoch milliseconds). */
+    /**
+     * For `SERVER_BLOCKED`, when the source's pause of verifications ends; for `SOURCE_LIMITED`, when the site accepts
+     * another attempt (epoch milliseconds).
+     */
     val pausedUntil: Long? = work?.pausedUntil,
 ) : RuntimeException("Source operation failed: $code")
 

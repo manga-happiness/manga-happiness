@@ -185,6 +185,7 @@ const codes: Record<string, string> = {
   QUERY_REQUIRED: 'search.queryRequired',
   CHALLENGE_SOLVER_TIMEOUT: 'errors.CHALLENGE_SOLVER_TIMEOUT',
   SERVER_BLOCKED: 'errors.SERVER_BLOCKED',
+  SOURCE_LIMITED: 'errors.SOURCE_LIMITED',
   CHALLENGE_REPLAY_BLOCKED: 'errors.CHALLENGE_REPLAY_BLOCKED',
   TIMEOUT: 'errors.TIMEOUT',
   INVALID_IMAGE: 'errors.INVALID_IMAGE',
@@ -317,6 +318,16 @@ export function errorCode(error: unknown): string | undefined {
   const body: unknown = error instanceof HttpErrorResponse ? error.error : undefined;
 
   return body && typeof body === 'object' && 'code' in body && typeof body.code === 'string' ? body.code : undefined;
+}
+
+/**
+ * When the source of a failed request answers again, if it says so (epoch milliseconds): the end of its pause of
+ * verifications for `SERVER_BLOCKED`, or of the wait its site imposed for `SOURCE_LIMITED`.
+ */
+export function pausedUntil(error: unknown): number | null {
+  const body: unknown = error instanceof HttpErrorResponse ? error.error : null;
+
+  return body && typeof body === 'object' && 'pausedUntil' in body && typeof body.pausedUntil === 'number' ? body.pausedUntil : null;
 }
 
 /** A translated message: its key and interpolation parameters. */

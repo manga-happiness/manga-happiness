@@ -366,6 +366,7 @@ describe('reader session', () => {
       failure(404, { code: 'CHAPTER_UNAVAILABLE', reason: 'SOURCE_UNAVAILABLE' }),
       failure(502, { code: 'TIMEOUT' }),
       new HttpErrorResponse({ status: 0 }),
+      failure(429, { code: 'SOURCE_LIMITED', pausedUntil: 1_800_000_000_000 }),
     ];
     const { session, injector } = harness({
       chapter: vi.fn(async () => {
@@ -382,6 +383,34 @@ describe('reader session', () => {
       expect(session.error()).toBe('errors.TIMEOUT');
       await session.open(identity('3'));
       expect(session.error()).toBe('errors.connection');
+      expect(session.limitedUntil()).toBeNull();
+      await session.open(identity('4'));
+      expect([session.error(), session.limitedUntil()]).toEqual(['errors.SOURCE_LIMITED', 1_800_000_000_000]);
+    } finally {
+      injector.destroy();
+    }
+  });
+
+  it('says until when the site makes its visitors wait for an image, and forgets it on another attempt', async () => {
+    let limited = true;
+    const image = vi.fn(async () => {
+      if (limited) {
+        throw failure(429, { code: 'SOURCE_LIMITED', pausedUntil: 1_800_000_000_000 }, true);
+      }
+
+      return new Blob(['image']);
+    });
+    const { session, injector } = harness({ chapter: vi.fn(async () => chapter('r')), image });
+
+    try {
+      await session.open(identity('1'));
+      session.want([0]);
+      await settle();
+      await settle();
+      expect([session.error(), session.limitedUntil()]).toEqual(['errors.SOURCE_LIMITED', 1_800_000_000_000]);
+      limited = false;
+      await session.retry();
+      expect([session.error(), session.limitedUntil()]).toEqual(['', null]);
     } finally {
       injector.destroy();
     }

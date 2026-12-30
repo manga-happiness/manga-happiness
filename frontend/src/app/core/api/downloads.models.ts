@@ -43,6 +43,8 @@ export interface Job {
   sourcePageCount: number;
   outputFileCount: number;
   errorCode: string | null;
+  /** When the site accepts another attempt, while the job waits for it (epoch milliseconds). */
+  waitsUntil?: number | null;
   warning: string | null;
   interventionId: string | null;
   /** Where the downloaded chapter of this job's id is, relative to the download folder. */

@@ -3,6 +3,7 @@ import { errorCodeMessage } from './api-errors.js';
 const KNOWN_REASONS = new Set([
   'INTERVENTION_REQUIRED',
   'SERVER_BLOCKED',
+  'SOURCE_LIMITED',
   'NO_CHAPTERS',
   'TIMEOUT',
   'SOURCE_UNAVAILABLE',
@@ -161,5 +162,10 @@ export function checkFailure(code: string, httpStatus: number | null): CheckFail
     };
   }
 
-  return { title: checkReasonKey(code), params: {}, explanation: null, verification: false };
+  return {
+    title: checkReasonKey(code),
+    params: {},
+    explanation: code === 'SOURCE_LIMITED' ? 'errors.SOURCE_LIMITED' : null,
+    verification: false,
+  };
 }

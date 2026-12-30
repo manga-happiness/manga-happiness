@@ -26,6 +26,7 @@ import { ChapterStatusFilter } from '../../../shared/ui/chapter-status-filter/ch
 import { NsfwToggle } from '../../../shared/ui/nsfw-toggle/nsfw-toggle.js';
 import { SourceAvailability } from '../../../core/source-availability/source-availability.js';
 import { statusLabel } from '../../../shared/presentation/status-label.js';
+import { UiDate } from '../../../shared/presentation/ui-date.js';
 import { UiNumber } from '../../../shared/presentation/ui-number.js';
 import { Confirmation } from '../../../shared/ui/confirmation.js';
 import { MangaCover } from '../../../shared/ui/manga-cover/manga-cover.js';
@@ -46,6 +47,7 @@ import { DownloadHistory, HISTORY_PAGE_SIZES, canRedo, originChoice } from '../d
     LucideRotateCcw,
     LucideTrash2,
     TranslatePipe,
+    UiDate,
     UiNumber,
     RouterLink,
     ButtonModule,
