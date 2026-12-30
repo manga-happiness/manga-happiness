@@ -39,6 +39,39 @@ class SettingsPageApiTest {
     }
 
     @Test
+    fun `the runner page saves a new solver placed before the ones already saved`() {
+        TestServer.start(directory).use { app ->
+            val admin = TestSessions.cookie(app)
+            val path = "/settings/pages/runner"
+            val flareSolverr = """"name":"FlareSolverr","url":"http://flaresolverr:8191","enabled":true,"timeoutSeconds":60"""
+            val trawl = """"name":"Trawl","url":"http://trawl:8191","enabled":true,"timeoutSeconds":60"""
+
+            fun page(vararg solvers: String) =
+                """{"runner":{"idleMinutes":10,"recycleMegabytes":null,"workers":1,"solverIdleMinutes":5,""" +
+                    """"solvers":[${solvers.joinToString(",") { "{$it}" }}],"imageOverflowEnabled":true,""" +
+                    """"imageOverflowQuotaMegabytes":512,"stalledClientSeconds":60,"updatePolicy":"NOTIFY",""" +
+                    """"onlineImagesPerReading":4},"solver":{"maxConcurrent":1}}"""
+
+            val first = app.call(path, admin, page(""""id":null,$flareSolverr"""))
+            assertEquals(200, first.statusCode(), first.body())
+            val id =
+                TestJson
+                    .readTree(first.body())
+                    .path("runner")
+                    .path("solvers")
+                    .single()
+                    .path("id")
+                    .asString()
+
+            val moved = app.call(path, admin, page(""""id":null,$trawl""", """"id":"$id",$flareSolverr"""))
+            assertEquals(200, moved.statusCode(), moved.body())
+            val solvers = TestJson.readTree(app.call("/settings/runner", admin).body()).path("solvers")
+            assertEquals(listOf("Trawl", "FlareSolverr"), solvers.map { it.path("name").asString() })
+            assertEquals(id, solvers.last().path("id").asString())
+        }
+    }
+
+    @Test
     fun `downloads saves several sections and rolls every write back if the import limit is invalid`() {
         TestServer.start(directory).use { app ->
             val admin = TestSessions.cookie(app)

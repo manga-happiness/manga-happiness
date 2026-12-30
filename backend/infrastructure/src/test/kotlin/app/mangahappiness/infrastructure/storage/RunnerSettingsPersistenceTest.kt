@@ -35,10 +35,14 @@ class RunnerSettingsPersistenceTest {
     @Test
     fun `the single FlareSolverr of an earlier version becomes the first solver`() {
         val locations = listOf(BusinessPersistence.MIGRATIONS, "classpath:db/single-solver")
-        val settings = PersistenceFixture(directory.resolve("upgraded.sqlite"), locations).bean<RunnerSettingsStore>().runnerSettings()
+        val store = PersistenceFixture(directory.resolve("upgraded.sqlite"), locations).bean<RunnerSettingsStore>()
+        val settings = store.runnerSettings()
         val solver = settings.solvers.single()
         assertEquals(flareSolverr.copy(id = solver.id), solver)
         assertEquals(3, settings.workers)
+
+        store.saveRunnerSettings(settings.copy(solvers = listOf(trawl, solver)))
+        assertEquals(listOf(trawl, solver), store.runnerSettings().solvers)
     }
 
     @Test
