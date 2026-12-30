@@ -17,6 +17,11 @@
   @if (olderRunner()) {
     <p class="notice warning m-0" role="status" data-solvers="older-runner">{{ 'runner.solvers.olderRunner' | translate }}</p>
   }
+  @if (checksUnavailable()) {
+    <p class="notice warning m-0" role="status" data-solvers="older-runner-checks">
+      {{ 'runner.solvers.olderRunnerChecks' | translate }}
+    </p>
+  }
 
   <div
     class="solver-list"
@@ -71,6 +76,19 @@
               />
             </div>
             <div class="field">
+              <label [for]="solver.key + '-service'">{{ 'runner.solvers.service' | translate }}</label>
+              <select
+                [id]="solver.key + '-service'"
+                [ngModelOptions]="{ standalone: true }"
+                [ngModel]="solver.service"
+                (ngModelChange)="changeService(solver, $event)"
+              >
+                @for (service of services; track service) {
+                  <option [ngValue]="service">{{ 'runner.solvers.services.' + service | translate }}</option>
+                }
+              </select>
+            </div>
+            <div class="field">
               <label [for]="solver.key + '-timeout'">{{ 'runner.solvers.timeout' | translate }}</label>
               <input
                 [id]="solver.key + '-timeout'"
@@ -97,6 +115,22 @@
               (ngModelChange)="update(solver.key, { url: $event })"
             />
           </div>
+          <fieldset class="solver-scopes" [attr.aria-describedby]="solver.key + '-scopes-hint'">
+            <legend>{{ 'runner.solvers.scope' | translate }}</legend>
+            @for (scope of scopes[solver.service]; track scope) {
+              <label class="flex items-center gap-2">
+                <input
+                  #used
+                  type="checkbox"
+                  [checked]="solver.scopes.includes(scope)"
+                  [disabled]="scope === 'PAGES' && !solver.scopes.includes('CHALLENGES')"
+                  (change)="use(solver, scope, used.checked)"
+                />
+                {{ 'runner.solvers.scopes.' + scope | translate }}
+              </label>
+            }
+          </fieldset>
+          <small class="muted" [id]="solver.key + '-scopes-hint'">{{ 'runner.solvers.scopeHints.' + solver.service | translate }}</small>
           <label class="flex items-center gap-2">
             <input #enabled type="checkbox" [checked]="solver.enabled" (change)="update(solver.key, { enabled: enabled.checked })" />
             {{ 'runner.solvers.enabled' | translate }}

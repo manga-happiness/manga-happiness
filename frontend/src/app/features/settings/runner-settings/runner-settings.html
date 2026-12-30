@@ -198,7 +198,12 @@
             />
           </div>
         </div>
-        <app-challenge-solver-list [(solvers)]="solvers" [refused]="refused()" [severalSolvers]="process()?.severalSolvers ?? null" />
+        <app-challenge-solver-list
+          [(solvers)]="solvers"
+          [refused]="refused()"
+          [severalSolvers]="process()?.severalSolvers ?? null"
+          [siteChecks]="process()?.siteChecks ?? null"
+        />
         <dl class="runner-facts mt-4 grid gap-4">
           <div>
             <dt>{{ 'runner.solver.userAgent' | translate }}</dt>

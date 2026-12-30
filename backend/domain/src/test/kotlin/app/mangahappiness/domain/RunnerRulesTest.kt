@@ -5,6 +5,8 @@ import app.mangahappiness.domain.models.runner.RunnerRuleViolation
 import app.mangahappiness.domain.models.runner.RunnerSettings
 import app.mangahappiness.domain.models.runner.RunnerVersion
 import app.mangahappiness.domain.models.runner.RunnerVersionRange
+import app.mangahappiness.domain.models.runner.SolverScope
+import app.mangahappiness.domain.models.runner.SolverService
 import app.mangahappiness.domain.services.ChallengeSolverBusinessService
 import app.mangahappiness.domain.services.RunnerReleaseBusinessService
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -101,14 +103,45 @@ class RunnerRulesTest {
                 ChallengeSolver("b", "B", "http://b", enabled = false),
                 ChallengeSolver("c", "C", "http://c", timeoutSeconds = 20),
             )
-        val all = ChallengeSolverBusinessService.remaining(solvers, emptySet())
+        val challenges = SolverScope.CHALLENGES
+        val all = ChallengeSolverBusinessService.remaining(solvers, emptySet(), challenges)
         assertEquals(listOf("a", "c"), all.map { it.id })
         assertEquals(60_000, ChallengeSolverBusinessService.attemptMillis(all, null))
         assertEquals(45_000, ChallengeSolverBusinessService.attemptMillis(all, 90_000))
-        val last = ChallengeSolverBusinessService.remaining(solvers, setOf("a"))
+        val last = ChallengeSolverBusinessService.remaining(solvers, setOf("a"), challenges)
         assertEquals(20_000, ChallengeSolverBusinessService.attemptMillis(last, 45_000))
         assertEquals(5_000, ChallengeSolverBusinessService.attemptMillis(last, 5_000))
-        assertTrue(ChallengeSolverBusinessService.remaining(solvers, setOf("a", "c")).isEmpty())
+        assertTrue(ChallengeSolverBusinessService.remaining(solvers, setOf("a", "c"), challenges).isEmpty())
+
+        // A solver without the scope is neither tried nor counted in the share.
+        val checks = ChallengeSolver("d", "D", "http://d", service = SolverService.TRAWL, scopes = setOf(SolverScope.SITE_CHECKS))
+        assertEquals(all, ChallengeSolverBusinessService.remaining(solvers + checks, emptySet(), challenges))
+        assertEquals(listOf(checks), ChallengeSolverBusinessService.remaining(solvers + checks, emptySet(), SolverScope.SITE_CHECKS))
+    }
+
+    @Test
+    fun `a solver has at least one of the scopes of its type, and pages only with challenges`() {
+        fun solver(
+            service: SolverService,
+            vararg scopes: SolverScope,
+        ) = ChallengeSolver("a", "A", "http://a", service = service, scopes = scopes.toSet())
+        for (accepted in listOf(
+            solver(SolverService.TRAWL, *SolverScope.entries.toTypedArray()),
+            solver(SolverService.TRAWL, SolverScope.SITE_CHECKS),
+            solver(SolverService.TRAWL, SolverScope.CHALLENGES, SolverScope.SITE_CHECKS),
+            solver(SolverService.FLARESOLVERR, SolverScope.CHALLENGES),
+        )) {
+            assertEquals(listOf(accepted), RunnerSettings(solvers = listOf(accepted)).solvers)
+        }
+        for (refused in listOf(
+            solver(SolverService.TRAWL),
+            solver(SolverService.TRAWL, SolverScope.PAGES),
+            solver(SolverService.TRAWL, SolverScope.PAGES, SolverScope.SITE_CHECKS),
+            solver(SolverService.FLARESOLVERR, SolverScope.CHALLENGES, SolverScope.SITE_CHECKS),
+        )) {
+            val violation = assertThrows(RunnerRuleViolation::class.java) { RunnerSettings(solvers = listOf(refused)) }
+            assertEquals(RunnerRuleViolation.INVALID_SOLVER_SCOPE to 0, violation.code to violation.item, refused.toString())
+        }
     }
 
     @Test

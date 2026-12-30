@@ -44,6 +44,7 @@ const status: RunnerStatus = {
     lastEnd: null,
     failure: null,
     severalSolvers: null,
+    siteChecks: null,
   },
   releases,
 };

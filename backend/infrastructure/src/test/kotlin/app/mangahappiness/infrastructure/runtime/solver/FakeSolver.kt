@@ -36,6 +36,8 @@ class FakeSolver(
     private val exitCode: Int? = null,
     /** The contract level this solver offers and validates by. */
     private val level: String = "1.0",
+    /** Whether every browser fails to open. */
+    private val refusesBrowsers: Boolean = false,
 ) : RunnerProcess {
     private val up = Pipe.open()
     private val down = Pipe.open()
@@ -181,12 +183,14 @@ class FakeSolver(
         val of = (request["of"] as JsonPrimitive).content
         when (of) {
             "open-browser" -> {
+                if (refusesBrowsers) return refuse(rid)
                 reply(
                     rid,
                     of,
                     buildJsonObject {
                         put("browser", request["browser"]!!)
                         put("vnc", vnc)
+                        if ("service" in request) put("userAgent", "Solver browser/1")
                     },
                 )
             }

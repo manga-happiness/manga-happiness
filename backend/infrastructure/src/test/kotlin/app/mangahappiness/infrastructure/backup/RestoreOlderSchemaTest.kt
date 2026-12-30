@@ -14,6 +14,7 @@ import app.mangahappiness.domain.models.backup.BackupGroup
 import app.mangahappiness.domain.models.progress.ChapterStatus
 import app.mangahappiness.domain.models.runner.ChallengeSolver
 import app.mangahappiness.domain.models.runner.RunnerSettings
+import app.mangahappiness.domain.models.runner.SolverService
 import app.mangahappiness.domain.models.user.User
 import app.mangahappiness.domain.models.user.UserRole
 import app.mangahappiness.domain.models.user.Username
@@ -79,7 +80,7 @@ class RestoreOlderSchemaTest {
         val store = fixture.bean<RunnerSettingsStore>()
         val solvers =
             listOf(
-                ChallengeSolver("trawl", "trawl", "http://trawl:8191"),
+                ChallengeSolver("trawl", "trawl", "http://trawl:8191", service = SolverService.TRAWL),
                 ChallengeSolver("flare", "FlareSolverr", "http://flaresolverr:8191", timeoutSeconds = 30),
             )
         store.saveRunnerSettings(RunnerSettings(workers = 2, solvers = solvers))
@@ -99,13 +100,16 @@ class RestoreOlderSchemaTest {
 
         fun list(database: Path) =
             SqliteBackupDatabase
-                .rows(database, "challenge_solvers", listOf("position", "name", "url", "enabled", "timeout_seconds"))
-                .sortedBy { it[0] }
+                .rows(
+                    database,
+                    "challenge_solvers",
+                    listOf("position", "name", "url", "enabled", "timeout_seconds", "service", "passes_site_checks"),
+                ).sortedBy { it[0] }
         val restored = restore(fixture, snapshot, schema, groups.map { it.id }.toSet(), "current-restore")
         assertEquals(
             listOf(
-                listOf("0", "trawl", "http://trawl:8191", "1", "60"),
-                listOf("1", "FlareSolverr", "http://flaresolverr:8191", "1", "30"),
+                listOf("0", "trawl", "http://trawl:8191", "1", "60", "TRAWL", "1"),
+                listOf("1", "FlareSolverr", "http://flaresolverr:8191", "1", "30", "FLARESOLVERR", "0"),
             ),
             list(restored),
         )
@@ -119,7 +123,7 @@ class RestoreOlderSchemaTest {
             .load()
             .migrate()
         val upgraded = restore(fixture, old, "20.1", groups.map { it.id }.toSet(), "old-restore")
-        assertEquals(listOf(listOf("0", "FlareSolverr", "http://flaresolverr:8191/v1", "1", "90")), list(upgraded))
+        assertEquals(listOf(listOf("0", "FlareSolverr", "http://flaresolverr:8191/v1", "1", "90", "FLARESOLVERR", "0")), list(upgraded))
     }
 
     @Test

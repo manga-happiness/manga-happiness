@@ -4,6 +4,8 @@ import app.mangahappiness.application.stores.RunnerSettingsStore
 import app.mangahappiness.domain.models.runner.ChallengeSolver
 import app.mangahappiness.domain.models.runner.RunnerSettings
 import app.mangahappiness.domain.models.runner.RunnerUpdatePolicy
+import app.mangahappiness.domain.models.runner.SolverScope
+import app.mangahappiness.domain.models.runner.SolverService
 import app.mangahappiness.infrastructure.storage.exposed.BusinessDatabase
 import app.mangahappiness.infrastructure.storage.exposed.tables.ChallengeSolversTable
 import app.mangahappiness.infrastructure.storage.exposed.tables.RunnerSettingsTable
@@ -58,6 +60,8 @@ internal class RunnerSettingsPersistenceAdapter(
                 it[ChallengeSolversTable.url],
                 it[ChallengeSolversTable.enabled],
                 it[ChallengeSolversTable.timeoutSeconds],
+                SolverService.valueOf(it[ChallengeSolversTable.service]),
+                SCOPES.filterValues { column -> it[column] }.keys,
             )
         }
 
@@ -91,6 +95,8 @@ internal class RunnerSettingsPersistenceAdapter(
         this[ChallengeSolversTable.url] = solver.url
         this[ChallengeSolversTable.enabled] = solver.enabled
         this[ChallengeSolversTable.timeoutSeconds] = solver.timeoutSeconds
+        this[ChallengeSolversTable.service] = solver.service.name
+        SCOPES.forEach { (scope, column) -> this[column] = scope in solver.scopes }
     }
 
     private fun UpdateBuilder<*>.fill(settings: RunnerSettings) {
@@ -103,5 +109,14 @@ internal class RunnerSettingsPersistenceAdapter(
         this[RunnerSettingsTable.stalledClientSeconds] = settings.stalledClientSeconds
         this[RunnerSettingsTable.updatePolicy] = settings.updatePolicy.name
         this[RunnerSettingsTable.onlineImagesPerReading] = settings.onlineImagesPerReading
+    }
+
+    private companion object {
+        val SCOPES =
+            mapOf(
+                SolverScope.CHALLENGES to ChallengeSolversTable.solvesChallenges,
+                SolverScope.PAGES to ChallengeSolversTable.deliversPages,
+                SolverScope.SITE_CHECKS to ChallengeSolversTable.passesSiteChecks,
+            )
     }
 }

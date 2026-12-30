@@ -447,7 +447,33 @@ try {
   await solverEntry(2).getByText('Já existe um solver com esse nome ou endereço.', { exact: true }).waitFor();
   assert.deepEqual(await savedSolvers(), []);
   await solverEntry(2).getByLabel('Endereço', { exact: true }).fill('http://trawl:8191');
+  // A new solver is a trawl for everything; the other type offers no checks of the site itself.
+  const uses = (position) => solverEntry(position).getByRole('group', { name: 'Usar para', exact: true }).getByRole('checkbox');
+
+  assert.equal(await uses(1).count(), 3);
+  await solverEntry(1).getByLabel('Tipo', { exact: true }).selectOption({ label: 'Compatível com FlareSolverr' });
+  assert.equal(await uses(1).count(), 2);
+  await solverEntry(1).getByText('Este tipo não passa por verificações do próprio site', { exact: false }).waitFor();
+  // Pages depend on the challenges, and a solver needs at least one use.
+  await solverEntry(1).getByLabel('Desafios do Cloudflare', { exact: true }).focus();
+  await page.keyboard.press('Space');
+  await page.waitForFunction(
+    (element) => element.disabled && !element.checked,
+    await solverEntry(1).getByLabel('Entregar páginas', { exact: true }).elementHandle(),
+  );
+  await saveSolver.click();
+  await solverEntry(1).getByText('Marque ao menos um uso que este tipo atende.', { exact: false }).waitFor();
+  assert.deepEqual(await savedSolvers(), []);
+  await solverEntry(1).getByLabel('Desafios do Cloudflare', { exact: true }).check();
+  await solverEntry(1).getByLabel('Entregar páginas', { exact: true }).check();
   await saveRunner();
+  assert.deepEqual(
+    (await (await api(`/api/settings/runner`)).json()).solvers.map(({ service, scopes }) => [service, scopes]),
+    [
+      ['FLARESOLVERR', ['CHALLENGES', 'PAGES']],
+      ['TRAWL', ['CHALLENGES', 'PAGES', 'SITE_CHECKS']],
+    ],
+  );
   assert.deepEqual(await savedSolvers(), [
     ['FlareSolverr', true],
     ['trawl', true],

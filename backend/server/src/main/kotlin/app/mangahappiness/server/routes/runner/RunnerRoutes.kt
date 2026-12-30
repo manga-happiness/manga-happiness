@@ -107,6 +107,8 @@ private data class RunnerProcessBody(
     val failure: String?,
     /** Whether it tries several solvers and delivers their pages, which an older release does not; null while stopped. */
     val severalSolvers: Boolean?,
+    /** Whether it passes the checks of a site in the browser of a solver; null while stopped. */
+    val siteChecks: Boolean?,
 ) {
     companion object {
         fun of(status: RunnerProcessStatus) =
@@ -120,6 +122,7 @@ private data class RunnerProcessBody(
                 status.lastEnd,
                 status.failure,
                 status.severalSolvers,
+                status.siteChecks,
             )
     }
 }

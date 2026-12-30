@@ -1,14 +1,16 @@
 package app.mangahappiness.domain.services
 
 import app.mangahappiness.domain.models.runner.ChallengeSolver
+import app.mangahappiness.domain.models.runner.SolverScope
 
 /** Which challenge solver a verification tries next, and for how long. */
 object ChallengeSolverBusinessService {
-    /** The solvers a verification that already tried [exclude] may still use, in order. */
+    /** The solvers with [scope] a verification that already tried [exclude] may still use, in order. */
     fun remaining(
         solvers: List<ChallengeSolver>,
         exclude: Set<String>,
-    ): List<ChallengeSolver> = solvers.filter { it.enabled && it.id !in exclude }
+        scope: SolverScope,
+    ): List<ChallengeSolver> = solvers.filter { it.enabled && scope in it.scopes && it.id !in exclude }
 
     /**
      * The longest an attempt with the first of [remaining] may take, in milliseconds: its own limit and, when someone

@@ -348,6 +348,7 @@ class RunnerSupervisor(
             lastEnd = lastEnd,
             failure = failure,
             severalSolvers = running?.let(::severalSolvers),
+            siteChecks = running?.let { ContractLevels.atLeast(it.agreedLevel, ContractLevels.LEVEL_1_5) },
         )
     }
 

@@ -11,6 +11,10 @@ internal object ChallengeSolversTable : Table("challenge_solvers") {
     val enabled = bool("enabled")
     val url = text("url")
     val timeoutSeconds = integer("timeout_seconds")
+    val service = text("service")
+    val solvesChallenges = bool("solves_challenges")
+    val deliversPages = bool("delivers_pages")
+    val passesSiteChecks = bool("passes_site_checks")
 
     override val primaryKey = PrimaryKey(id)
 

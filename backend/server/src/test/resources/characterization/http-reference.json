@@ -11245,6 +11245,7 @@
         "release": false,
         "residentBytes": null,
         "severalSolvers": null,
+        "siteChecks": null,
         "state": "STOPPED",
         "version": null
       },

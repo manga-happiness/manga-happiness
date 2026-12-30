@@ -4,6 +4,8 @@ import app.mangahappiness.application.stores.RunnerSettingsStore
 import app.mangahappiness.domain.models.runner.ChallengeSolver
 import app.mangahappiness.domain.models.runner.RunnerSettings
 import app.mangahappiness.domain.models.runner.RunnerUpdatePolicy
+import app.mangahappiness.domain.models.runner.SolverScope
+import app.mangahappiness.domain.models.runner.SolverService
 import app.mangahappiness.infrastructure.storage.exposed.BusinessPersistence
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -15,7 +17,7 @@ class RunnerSettingsPersistenceTest {
     @TempDir lateinit var directory: Path
 
     private val flareSolverr = ChallengeSolver("flare", "FlareSolverr", "http://flaresolverr:8191/v1", timeoutSeconds = 90)
-    private val trawl = ChallengeSolver("trawl", "trawl", "http://trawl:8191", enabled = false)
+    private val trawl = ChallengeSolver("trawl", "trawl", "http://trawl:8191", enabled = false, service = SolverService.TRAWL)
 
     @Test
     fun `the list of solvers keeps its order through moves, edits and removals`() {
@@ -24,7 +26,8 @@ class RunnerSettingsPersistenceTest {
         for (solvers in listOf(
             listOf(flareSolverr, trawl),
             listOf(trawl.copy(enabled = true), third, flareSolverr.copy(name = "First")),
-            listOf(third, trawl),
+            listOf(third, trawl.copy(scopes = setOf(SolverScope.SITE_CHECKS))),
+            listOf(third, trawl.copy(service = SolverService.FLARESOLVERR, scopes = setOf(SolverScope.CHALLENGES))),
             emptyList(),
         )) {
             store.saveRunnerSettings(RunnerSettings(solvers = solvers))
@@ -38,6 +41,8 @@ class RunnerSettingsPersistenceTest {
         val store = PersistenceFixture(directory.resolve("upgraded.sqlite"), locations).bean<RunnerSettingsStore>()
         val settings = store.runnerSettings()
         val solver = settings.solvers.single()
+        // It keeps doing what it did: challenges and pages, and no check of a site.
+        assertEquals(SolverService.FLARESOLVERR to setOf(SolverScope.CHALLENGES, SolverScope.PAGES), solver.service to solver.scopes)
         assertEquals(flareSolverr.copy(id = solver.id), solver)
         assertEquals(3, settings.workers)
 

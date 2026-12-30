@@ -4,9 +4,9 @@ import java.net.URI
 import java.net.URISyntaxException
 
 /**
- * A service that solves site challenges with a browser of its own, reached through the FlareSolverr protocol. Solvers
- * are tried in the order of their list; [id] stays the same when one is edited or moved, and [timeoutSeconds] is the
- * longest one attempt may take.
+ * A service that gets through a site's challenges and checks with a browser of its own: [service] says what API it
+ * speaks and [scopes] what it is used for. Solvers are tried in the order of their list within a scope; [id] stays the
+ * same when one is edited or moved, and [timeoutSeconds] is the longest one attempt may take.
  */
 data class ChallengeSolver(
     val id: String,
@@ -14,6 +14,8 @@ data class ChallengeSolver(
     val url: String,
     val enabled: Boolean = true,
     val timeoutSeconds: Int = DEFAULT_TIMEOUT_SECONDS,
+    val service: SolverService = SolverService.FLARESOLVERR,
+    val scopes: Set<SolverScope> = service.scopes,
 ) {
     companion object {
         const val DEFAULT_TIMEOUT_SECONDS = 60
@@ -44,11 +46,16 @@ data class ChallengeSolver(
                     solver.timeoutSeconds in MIN_TIMEOUT_SECONDS..MAX_TIMEOUT_SECONDS,
                     RunnerRuleViolation.INVALID_SOLVER_TIMEOUT,
                 )
+                rule(validScopes(solver), RunnerRuleViolation.INVALID_SOLVER_SCOPE)
                 rule(ID.matches(solver.id) && ids.add(solver.id), RunnerRuleViolation.DUPLICATE_SOLVER)
                 rule(names.add(solver.name.lowercase()), RunnerRuleViolation.DUPLICATE_SOLVER)
                 rule(servers.add(checkNotNull(server)), RunnerRuleViolation.DUPLICATE_SOLVER)
             }
         }
+
+        private fun validScopes(solver: ChallengeSolver): Boolean =
+            solver.scopes.isNotEmpty() && solver.service.scopes.containsAll(solver.scopes) &&
+                (SolverScope.PAGES !in solver.scopes || SolverScope.CHALLENGES in solver.scopes)
 
         private fun validName(name: String): Boolean =
             name.isNotBlank() && name.length <= MAX_NAME_LENGTH && name.none { it.isISOControl() }

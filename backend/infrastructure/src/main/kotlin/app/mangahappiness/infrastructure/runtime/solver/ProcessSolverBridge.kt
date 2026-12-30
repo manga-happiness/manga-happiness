@@ -1,6 +1,7 @@
 package app.mangahappiness.infrastructure.runtime.solver
 
 import app.mangahappiness.domain.models.runner.ChallengeSolver
+import app.mangahappiness.domain.models.runner.SolverScope
 import app.mangahappiness.domain.models.source.ChallengeSolverSettings
 import app.mangahappiness.domain.services.ChallengeSolverBusinessService
 import app.mangahappiness.infrastructure.runtime.browser.VncBrowserTransport
@@ -58,8 +59,10 @@ import kotlin.concurrent.withLock
  * browser lost.
  *
  * The bridge owns the order of the challenge solvers. A `need-solver` names the ones its verification already tried, and
- * the first enabled one left answers, as saved when its slot is granted; a `need-page` names the solver that delivers
- * the page. A runner from before level 1.4 names none, always gets the first one and never learns which it was.
+ * the first enabled one left with the scope of the request answers, as saved when its slot is granted; a `need-page` names
+ * the solver that delivers the page. A runner from before level 1.4 names none, always gets the first one and never learns
+ * which it was. The browser of a site check (`siteCheck` of `open-browser`, level 1.5) is chosen the same way, holds its slot
+ * for at most the time of one attempt and always closes naming its solver, unless none was left.
  */
 class ProcessSolverBridge(
     /** The runner's launch source: solvers run the same command (bundled, release or development) plus `solver`. */
@@ -105,6 +108,12 @@ class ProcessSolverBridge(
         /** The solver that serves the entry, once it holds a slot. */
         var solver: ChallengeSolver? = null
 
+        /** Whether the attempt of a site check used all its time. */
+        var overran = false
+
+        /** Closes the browser of a site check at the end of its attempt. */
+        @Volatile var limit: ScheduledFuture<*>? = null
+
         /** Whether the runner knows the list of solvers (level 1.4), and so learns which one answered. */
         val ordered: Boolean get() = kind == Kind.PAGE || "exclude" in header
 
@@ -112,8 +121,20 @@ class ProcessSolverBridge(
         val excluded: Set<String>
             get() = (header["exclude"] as? JsonArray)?.mapTo(HashSet()) { (it as JsonPrimitive).content }.orEmpty()
 
-        /** The browser of a source's automatic task (level 1.2): no intervention, display or person. */
+        /** The browser of a source's automatic task (level 1.2) or site check: no intervention, display or person. */
         val automatic: Boolean get() = kind == Kind.BROWSER && "interventionId" !in header
+
+        /** A browser of a challenge solver, in which the source passes a check of its site (level 1.5). */
+        val siteCheck: Boolean get() = kind == Kind.BROWSER && "siteCheck" in header
+
+        /** What the entry uses a solver for. */
+        val scope: SolverScope
+            get() =
+                when (kind) {
+                    Kind.SOLVE -> SolverScope.CHALLENGES
+                    Kind.PAGE -> SolverScope.PAGES
+                    Kind.BROWSER -> SolverScope.SITE_CHECKS
+                }
     }
 
     private class Slot(
@@ -289,7 +310,7 @@ class ProcessSolverBridge(
                 browsers[browser]?.takeIf { it.slot?.process === process }?.also { browsers.remove(browser) }
             } ?: return
         closeConnections(entry)
-        finish(entry, browserClosed(browser, null, lost = true))
+        finish(entry, browserClosed(entry, null, lost = true))
         release(entry)
     }
 
@@ -315,7 +336,7 @@ class ProcessSolverBridge(
 
                 Kind.BROWSER -> {
                     closeConnections(entry)
-                    finish(entry, browserClosed(entry.key, null, lost = true))
+                    finish(entry, browserClosed(entry, null, lost = true))
                 }
             }
         }
@@ -388,7 +409,7 @@ class ProcessSolverBridge(
 
     /** The solver [entry] uses now: the one it names, or the first enabled one its verification did not try. */
     private fun candidates(entry: Entry): List<ChallengeSolver> {
-        val solvers = ChallengeSolverBusinessService.remaining(settings().solvers, entry.excluded)
+        val solvers = ChallengeSolverBusinessService.remaining(settings().solvers, entry.excluded, entry.scope)
         return if (entry.kind == Kind.PAGE) solvers.filter { it.id == entry.text("solver") } else solvers
     }
 
@@ -439,7 +460,8 @@ class ProcessSolverBridge(
     /**
      * A browser of an intervention waits as interactive work. The browser of an automatic task (no
      * `interventionId`) waits by its operation's wait class, and an interactive one only until its
-     * deadline, like a resolution: it then closes with `CHALLENGE_SOLVER_TIMEOUT` without opening.
+     * deadline, like a resolution: it then closes with `CHALLENGE_SOLVER_TIMEOUT` without opening. The one of a site check
+     * waits the same way, and never without a solver for it.
      */
     private fun openBrowser(
         generation: Long,
@@ -452,6 +474,12 @@ class ProcessSolverBridge(
         val deadline = if (automatic && interactive) (header["deadline"] as? JsonPrimitive)?.longOrNull else null
         if (deadline != null && deadline - clock() < MIN_TIMEOUT_MILLIS && lock.withLock { browser !in browsers }) {
             write(generation, reply, browserClosed(browser, null, lost = true, timedOut().error))
+            return
+        }
+        if ("siteCheck" in header &&
+            candidates(Entry(Kind.BROWSER, browser, generation, header, reply, interactive, deadline, 0)).isEmpty()
+        ) {
+            write(generation, reply, browserClosed(browser, null, lost = true, unavailable().error))
             return
         }
         val duplicate =
@@ -595,7 +623,7 @@ class ProcessSolverBridge(
         }
         when (entry.kind) {
             Kind.SOLVE, Kind.PAGE -> solve(entry, process)
-            Kind.BROWSER -> open(entry, process)
+            Kind.BROWSER -> if (entry.siteCheck) openCheck(entry, process) else open(entry, process)
         }
     }
 
@@ -603,7 +631,8 @@ class ProcessSolverBridge(
     private fun several(process: SolverProcess): Boolean =
         process.agreedLevel?.let { ContractLevels.atLeast(it, ContractLevels.LEVEL_1_4) } ?: false
 
-    private fun first(config: SolverProcessSettings): ChallengeSolver? = config.solvers.firstOrNull { it.enabled }
+    private fun first(config: SolverProcessSettings): ChallengeSolver? =
+        ChallengeSolverBusinessService.remaining(config.solvers, emptySet(), SolverScope.CHALLENGES).firstOrNull()
 
     /** Starts the solver process of [slot] and waits for its handshake; null (after failing the slot's entry) when it cannot start. */
     private fun start(slot: Slot): SolverProcess? {
@@ -766,10 +795,52 @@ class ProcessSolverBridge(
         }
         // The wait class and deadline are the queue's: the solver gets the browser session only.
         val session = JsonObject(entry.header - "t" - "wait" - "deadline")
-        val fields = level?.let { ContractLevels.browserSession(session, it) } ?: session
+        openWith(entry, process, level?.let { ContractLevels.browserSession(session, it) } ?: session, OPEN_TIMEOUT.toMillis())
+    }
+
+    /**
+     * Opens the browser of a site check in the first solver left for it. The whole attempt has the time a resolution would:
+     * past it the browser closes, whatever the source is doing in it.
+     */
+    private fun openCheck(
+        entry: Entry,
+        process: SolverProcess,
+    ) {
+        val candidates = candidates(entry)
+        val solver = candidates.firstOrNull()
+        val left = entry.deadline?.takeIf { entry.interactive }?.let { it - clock() }
+        val late = left != null && left < MIN_TIMEOUT_MILLIS
+        if (solver == null || late || process.agreedLevel?.let { ContractLevels.atLeast(it, ContractLevels.LEVEL_1_5) } != true) {
+            lock.withLock { browsers.remove(entry.key) }
+            finish(entry, browserClosed(entry.key, null, lost = true, (if (late) timedOut() else unavailable()).error))
+            release(entry)
+            return
+        }
+        entry.solver = solver
+        val asked = (entry.header["timeoutMs"] as JsonPrimitive).longOrNull ?: Long.MAX_VALUE
+        val timeout = minOf(asked, ChallengeSolverBusinessService.attemptMillis(candidates, left)).coerceAtLeast(MIN_TIMEOUT_MILLIS)
+        val fields =
+            buildJsonObject {
+                (entry.header - "t" - "wait" - "deadline" - "siteCheck" - "exclude" - "timeoutMs").forEach { (name, value) ->
+                    put(name, value)
+                }
+                put("timeoutMs", timeout)
+                put("service", solver.service.name)
+                put("endpoint", solver.url)
+            }
+        entry.limit = schedule(timeout) { endAttempt(entry) }
+        openWith(entry, process, fields, timeout + GRACE_MILLIS)
+    }
+
+    private fun openWith(
+        entry: Entry,
+        process: SolverProcess,
+        fields: JsonObject,
+        timeout: Long,
+    ) {
         process
             .request("open-browser", fields)
-            .orTimeout(OPEN_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+            .orTimeout(timeout, TimeUnit.MILLISECONDS)
             .whenComplete { data, error ->
                 if (data != null) {
                     val close =
@@ -787,16 +858,29 @@ class ProcessSolverBridge(
                             buildJsonObject {
                                 put("t", "browser-opened")
                                 put("browser", entry.key)
+                                entry.solver?.let { put("solver", reference(it)) }
+                                if (entry.siteCheck) data["userAgent"]?.let { put("userAgent", it) }
                             },
                         )
                     }
                 } else {
                     lock.withLock { browsers.remove(entry.key) }
                     val reason = failure(error, unavailable()).error.takeIf { entry.automatic }
-                    finish(entry, browserClosed(entry.key, null, lost = true, reason))
+                    finish(entry, browserClosed(entry, null, lost = true, reason))
                     release(entry)
                 }
             }
+    }
+
+    /** The attempt of a site check used all its time: its browser closes now, or as soon as it finishes opening. */
+    private fun endAttempt(entry: Entry) {
+        val opened =
+            lock.withLock {
+                entry.overran = true
+                entry.closeRequested = true
+                entry.opened
+            }
+        if (opened) closeInSolver(entry)
     }
 
     private fun closeInSolver(entry: Entry) {
@@ -809,7 +893,7 @@ class ProcessSolverBridge(
         closeConnections(entry)
         if (process == null) {
             lock.withLock { browsers.remove(entry.key) }
-            finish(entry, browserClosed(entry.key, null, lost = true))
+            finish(entry, browserClosed(entry, null, lost = true))
             release(entry)
             return
         }
@@ -823,7 +907,9 @@ class ProcessSolverBridge(
             ).orTimeout(CLOSE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
             .whenComplete { data, error ->
                 lock.withLock { browsers.remove(entry.key) }
-                finish(entry, browserClosed(entry.key, data?.get("delivery")?.takeIf { it is JsonPrimitive }, lost = error != null))
+                val delivery = data?.get("delivery")?.takeIf { it is JsonPrimitive }
+                val reason = timedOut().error.takeIf { entry.overran }
+                finish(entry, browserClosed(entry, delivery, lost = error != null || reason != null, reason))
                 release(entry)
             }
     }
@@ -850,6 +936,7 @@ class ProcessSolverBridge(
 
     /** Frees the slot [entry] held (the process stays for the next grant) and grants the next waiting entries. */
     private fun release(entry: Entry) {
+        entry.limit?.cancel(false)
         lock.withLock {
             val slot = entry.slot
             if (slot != null && slot.entry === entry) {
@@ -950,18 +1037,31 @@ class ProcessSolverBridge(
         }
     }
 
-    /** [error] (level 1.2, automatic browsers only) says why the browser never opened. */
+    /** The end of the browser of [entry], which names its solver in a site check. */
+    private fun browserClosed(
+        entry: Entry,
+        delivery: JsonElement?,
+        lost: Boolean,
+        error: JsonObject? = null,
+    ) = browserClosed(entry.key, delivery, lost, error, entry.solver)
+
+    /**
+     * [error] (level 1.2, automatic browsers only) says why the browser never opened or closed by itself, and [solver]
+     * (level 1.5, site checks only) is the one that had it.
+     */
     private fun browserClosed(
         browser: String,
         delivery: JsonElement?,
         lost: Boolean,
         error: JsonObject? = null,
+        solver: ChallengeSolver? = null,
     ) = buildJsonObject {
         put("t", "browser-closed")
         put("browser", browser)
         put("delivery", delivery ?: JsonNull)
         put("lost", lost)
         error?.let { put("error", it) }
+        solver?.let { put("solver", reference(it)) }
     }
 
     private fun browserError(

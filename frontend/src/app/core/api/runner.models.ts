@@ -3,6 +3,20 @@ export type RunnerUpdatePolicy = 'OFF' | 'NOTIFY' | 'AUTOMATIC';
 
 export const RUNNER_UPDATE_POLICIES: readonly RunnerUpdatePolicy[] = ['OFF', 'NOTIFY', 'AUTOMATIC'];
 
+/** What API a challenge solver speaks: trawl's own beside FlareSolverr's, or only FlareSolverr's. */
+export type SolverService = 'TRAWL' | 'FLARESOLVERR';
+
+/** What a challenge solver is used for. */
+export type SolverScope = 'CHALLENGES' | 'PAGES' | 'SITE_CHECKS';
+
+export const SOLVER_SERVICES: readonly SolverService[] = ['TRAWL', 'FLARESOLVERR'];
+
+/** The uses each type can have, in the order they are shown. */
+export const SOLVER_SCOPES: Readonly<Record<SolverService, readonly SolverScope[]>> = {
+  TRAWL: ['CHALLENGES', 'PAGES', 'SITE_CHECKS'],
+  FLARESOLVERR: ['CHALLENGES', 'PAGES'],
+};
+
 /** One challenge solver of the ordered list; [id] is null until it is saved. */
 export interface ChallengeSolver {
   id: string | null;
@@ -10,6 +24,8 @@ export interface ChallengeSolver {
   url: string;
   enabled: boolean;
   timeoutSeconds: number;
+  service: SolverService;
+  scopes: SolverScope[];
 }
 
 /** Runner settings as saved; [recycleMegabytes] null turns that feature off. */
@@ -68,6 +84,8 @@ export interface RunnerProcess {
   failure: string | null;
   /** Whether it tries several solvers and delivers their pages, which an older release does not; null while stopped. */
   severalSolvers: boolean | null;
+  /** Whether it passes the checks of a site in the browser of a solver, which an older release does not; null while stopped. */
+  siteChecks: boolean | null;
 }
 
 /** A published release found by the last check; [reason] is a stable code when it is not eligible. */

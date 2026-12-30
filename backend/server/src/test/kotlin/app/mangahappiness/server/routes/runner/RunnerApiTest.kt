@@ -85,6 +85,30 @@ class RunnerApiTest {
             assertEquals(1, url.tree().path("item").asInt(), "the position of the refused solver")
             val omitted = app.call("/api/settings/runner", "PUT", settings(1).replace(""""solvers":$SOLVERS,""", ""))
             assertEquals(400, omitted.statusCode(), "an omitted list never erases the saved solvers")
+            val scopes = """"scopes":["SITE_CHECKS","CHALLENGES"]"""
+            for (refused in listOf(
+                scopes to """"scopes":[]""",
+                scopes to """"scopes":["PAGES"]""",
+                ",$scopes" to "",
+                """"service":"TRAWL"""" to """"service":"FLARESOLVERR"""",
+            )) {
+                val answer = app.call("/api/settings/runner", "PUT", settings(1, solvers = SOLVERS.replace(refused.first, refused.second)))
+                assertEquals(400, answer.statusCode(), refused.toString())
+                assertEquals("INVALID_SOLVER_SCOPE", answer.tree().path("code").asString(), refused.toString())
+                assertEquals(1, answer.tree().path("item").asInt(), refused.toString())
+            }
+            for (unknown in listOf("TRAWL" to "OTHER", "SITE_CHECKS" to "EVERYTHING")) {
+                val answer = app.call("/api/settings/runner", "PUT", settings(1, solvers = SOLVERS.replace(unknown.first, unknown.second)))
+                assertEquals(400, answer.statusCode(), unknown.toString())
+            }
+            assertTrue(
+                app
+                    .call("/api/settings/runner")
+                    .tree()
+                    .path("solvers")
+                    .isEmpty(),
+                "nothing of a refused page is saved",
+            )
             val policy = app.call("/api/settings/runner", "PUT", settings(1, policy = "SOMETIMES"))
             assertEquals(400, policy.statusCode())
             for (count in listOf(0, 11)) {
@@ -121,6 +145,11 @@ class RunnerApiTest {
                 assertEquals(listOf("FlareSolverr", "trawl"), path("solvers").map { it.path("name").asString() })
                 assertEquals(listOf(true, false), path("solvers").map { it.path("enabled").asBoolean() })
                 assertEquals(listOf(90, 60), path("solvers").map { it.path("timeoutSeconds").asInt() })
+                assertEquals(listOf("FLARESOLVERR", "TRAWL"), path("solvers").map { it.path("service").asString() })
+                assertEquals(
+                    listOf(listOf("CHALLENGES", "PAGES"), listOf("CHALLENGES", "SITE_CHECKS")),
+                    path("solvers").map { solver -> solver.path("scopes").map { it.asString() } },
+                )
                 assertTrue(path("solvers").all { it.path("id").asString().isNotBlank() })
                 assertTrue(path("browserUserAgent").asString().contains("Chrome/"))
                 assertFalse(path("imageOverflowEnabled").asBoolean())
@@ -212,7 +241,9 @@ class RunnerApiTest {
 
     private companion object {
         const val SOLVERS =
-            """[{"name":"FlareSolverr","url":"http://flaresolverr:8191/v1","timeoutSeconds":90},""" +
-                """{"name":" trawl ","url":"http://trawl:8191","enabled":false,"timeoutSeconds":60}]"""
+            """[{"name":"FlareSolverr","url":"http://flaresolverr:8191/v1","timeoutSeconds":90,""" +
+                """"service":"FLARESOLVERR","scopes":["CHALLENGES","PAGES"]},""" +
+                """{"name":" trawl ","url":"http://trawl:8191","enabled":false,"timeoutSeconds":60,""" +
+                """"service":"TRAWL","scopes":["SITE_CHECKS","CHALLENGES"]}]"""
     }
 }

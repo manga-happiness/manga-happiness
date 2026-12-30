@@ -9,13 +9,17 @@ import { ChallengeSolverList } from './challenge-solver-list.js';
 interface List {
   solvers: ModelSignal<ChallengeSolverDraft[]>;
   severalSolvers: InputSignal<boolean | null>;
+  siteChecks: InputSignal<boolean | null>;
   full(): boolean;
   unused(): boolean;
   olderRunner(): boolean;
+  checksUnavailable(): boolean;
   add(): void;
   move(from: number, to: number): void;
   remove(key: string): void;
   update(key: string, patch: Partial<ChallengeSolverDraft>): void;
+  changeService(solver: ChallengeSolverDraft, service: 'TRAWL' | 'FLARESOLVERR'): void;
+  use(solver: ChallengeSolverDraft, scope: 'CHALLENGES' | 'PAGES' | 'SITE_CHECKS', used: boolean): void;
 }
 
 interface InputNode {
@@ -29,6 +33,8 @@ const solver = (id: string, enabled = true): ChallengeSolverDraft => ({
   url: `http://${id}:8191`,
   enabled,
   timeoutSeconds: 60,
+  service: 'TRAWL',
+  scopes: ['CHALLENGES', 'PAGES', 'SITE_CHECKS'],
 });
 
 function list(...solvers: ChallengeSolverDraft[]): List {
@@ -84,6 +90,40 @@ it('warns about an older runner only when it would leave a solver out', () => {
   expect(component.olderRunner()).toBe(true);
   component.update('trawl', { enabled: false });
   expect(component.olderRunner()).toBe(false);
+});
+
+it('adds a trawl for everything and changes the type and the uses of one entry', () => {
+  const component = list(solver('first'));
+  const of = (index: number) => ({ service: component.solvers()[index]!.service, scopes: component.solvers()[index]!.scopes });
+
+  component.add();
+  expect(of(1)).toEqual({ service: 'TRAWL', scopes: ['CHALLENGES', 'PAGES', 'SITE_CHECKS'] });
+  component.changeService(component.solvers()[1]!, 'FLARESOLVERR');
+  expect(of(1)).toEqual({ service: 'FLARESOLVERR', scopes: ['CHALLENGES', 'PAGES'] });
+  component.use(component.solvers()[0]!, 'CHALLENGES', false);
+  expect(of(0)).toEqual({ service: 'TRAWL', scopes: ['SITE_CHECKS'] });
+});
+
+it('warns about an older runner while an enabled solver is used for the checks of a site', () => {
+  const component = list(solver('trawl'));
+  const node = (component.siteChecks as unknown as Record<symbol, InputNode>)[SIGNAL]!;
+  const running = (checks: boolean | null) => node.applyValueToInputSignal(node, checks);
+
+  expect(component.checksUnavailable()).toBe(false);
+  running(true);
+  expect(component.checksUnavailable()).toBe(false);
+  running(false);
+  expect(component.checksUnavailable()).toBe(true);
+  component.use(component.solvers()[0]!, 'SITE_CHECKS', false);
+  expect(component.checksUnavailable()).toBe(false);
+});
+
+it('offers the type and the uses with native controls, and only the uses the type has', () => {
+  const template = readFileSync(new URL('./challenge-solver-list.html', import.meta.url), 'utf8');
+
+  expect(template).toContain('@for (scope of scopes[solver.service]; track scope)');
+  expect(template).toMatch(/<select\s+\[id\]="solver\.key \+ '-service'"/);
+  expect(template).toContain(`[disabled]="scope === 'PAGES' && !solver.scopes.includes('CHALLENGES')"`);
 });
 
 it('moves solvers by keyboard buttons and shows the reason next to the refused one', () => {

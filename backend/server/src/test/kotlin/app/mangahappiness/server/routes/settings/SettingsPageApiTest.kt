@@ -43,8 +43,9 @@ class SettingsPageApiTest {
         TestServer.start(directory).use { app ->
             val admin = TestSessions.cookie(app)
             val path = "/settings/pages/runner"
-            val flareSolverr = """"name":"FlareSolverr","url":"http://flaresolverr:8191","enabled":true,"timeoutSeconds":60"""
-            val trawl = """"name":"Trawl","url":"http://trawl:8191","enabled":true,"timeoutSeconds":60"""
+            val scopes = """"service":"FLARESOLVERR","scopes":["CHALLENGES","PAGES"]"""
+            val flareSolverr = """"name":"FlareSolverr","url":"http://flaresolverr:8191","enabled":true,"timeoutSeconds":60,$scopes"""
+            val trawl = """"name":"Trawl","url":"http://trawl:8191","enabled":true,"timeoutSeconds":60,$scopes"""
 
             fun page(vararg solvers: String) =
                 """{"runner":{"idleMinutes":10,"recycleMegabytes":null,"workers":1,"solverIdleMinutes":5,""" +

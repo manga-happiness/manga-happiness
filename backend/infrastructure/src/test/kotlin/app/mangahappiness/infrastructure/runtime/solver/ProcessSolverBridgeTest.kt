@@ -1,6 +1,8 @@
 package app.mangahappiness.infrastructure.runtime.solver
 
 import app.mangahappiness.domain.models.runner.ChallengeSolver
+import app.mangahappiness.domain.models.runner.SolverScope
+import app.mangahappiness.domain.models.runner.SolverService
 import app.mangahappiness.infrastructure.runtime.channel.ProcessContract
 import app.mangahappiness.infrastructure.runtime.channel.ProcessDirection
 import app.mangahappiness.infrastructure.runtime.channel.ProcessMessage
@@ -789,5 +791,161 @@ class ProcessSolverBridgeTest {
                 .requests("deliver-page")
                 .isEmpty(),
         )
+    }
+
+    private val checker = trawl.copy(service = SolverService.TRAWL, scopes = SolverScope.entries.toSet())
+
+    /** A runner and solver processes that pass the checks of a site in the browser of a solver. */
+    private fun checking(
+        vararg solvers: ChallengeSolver,
+        refuses: Boolean = false,
+    ): FakeSolverLauncher {
+        runnerLevel = "1.5"
+        settings = settings.copy(solvers = solvers.toList())
+        return FakeSolverLauncher { FakeSolver(level = "1.5", refusesBrowsers = refuses) }
+    }
+
+    private fun siteCheck(
+        browser: String,
+        exclude: List<String> = emptyList(),
+        wait: String = "background",
+        deadline: Long? = null,
+    ) = JsonObject(
+        automaticBrowser(browser, wait, deadline) +
+            buildJsonObject {
+                put("siteCheck", true)
+                putJsonArray("exclude") { exclude.forEach { add(JsonPrimitive(it)) } }
+                put("timeoutMs", 120_000)
+            },
+    )
+
+    private fun close(browser: String) =
+        buildJsonObject {
+            put("t", "close-browser")
+            put("browser", browser)
+        }
+
+    private fun opened(launcher: FakeSolverLauncher) = launcher.started.flatMap { it.requests("open-browser") }
+
+    private fun solverId(answer: JsonObject) = ((answer["solver"] as? JsonObject)?.get("id") as? JsonPrimitive)?.content
+
+    private fun errorCode(answer: JsonObject) = ((answer["error"] as? JsonObject)?.get("code") as? JsonPrimitive)?.content
+
+    @Test
+    fun `each request uses only the solvers with its scope`() {
+        val challenges = flareSolverr.copy(scopes = setOf(SolverScope.CHALLENGES))
+        val checksOnly = checker.copy(id = "checks", name = "Checks", url = "http://checks:8191", scopes = setOf(SolverScope.SITE_CHECKS))
+        val launcher = checking(checksOnly, challenges)
+        val bridge = bridge(launcher, limit = 3)
+        bridge.receive(need("r1", exclude = emptyList()))
+        eventually { solves(launcher).size == 1 }
+        assertEquals(challenges.url, endpoint(solves(launcher).single()))
+        bridge.receive(needPage("p1", challenges))
+        eventually { answers("solver-failed").size == 1 }
+        assertFalse("solver" in answers("solver-failed").single(), "a solver without the pages scope delivers none")
+
+        bridge.receive(siteCheck("b1"))
+        eventually { opened(launcher).size == 1 }
+        assertEquals(checksOnly.url, endpoint(opened(launcher).single()))
+
+        // The scope of the next attempt is the saved one, without any restart.
+        settings = settings.copy(solvers = listOf(checker, challenges))
+        bridge.receive(needPage("p2", checker))
+        eventually { launcher.started.flatMap { it.requests("deliver-page") }.size == 1 }
+    }
+
+    @Test
+    fun `the browser of a site check opens in its solver and names it`() {
+        val launcher = checking(flareSolverr, checker)
+        val bridge = bridge(launcher)
+        bridge.receive(siteCheck("b1"))
+        eventually { answers("browser-opened").size == 1 }
+        val asked = opened(launcher).single()
+        assertEquals(JsonPrimitive("TRAWL"), asked["service"])
+        assertEquals(checker.url, endpoint(asked))
+        assertEquals(60_000, millis(asked))
+        assertTrue(listOf("siteCheck", "exclude", "wait", "deadline").none { it in asked })
+        val answer = answers("browser-opened").single()
+        assertEquals("trawl", solverId(answer))
+        assertEquals(JsonPrimitive("Solver browser/1"), answer["userAgent"])
+        assertFalse(answer.toString().contains(checker.url))
+
+        bridge.receive(close("b1"))
+        eventually { answers("browser-closed").size == 1 && bridge.busy() == 0 }
+        assertEquals(JsonPrimitive(false), answers("browser-closed").single()["lost"])
+    }
+
+    @Test
+    fun `a site check without a solver left never takes a slot`() {
+        val launcher = checking(flareSolverr, checker.copy(enabled = false))
+        val bridge = bridge(launcher)
+        bridge.receive(siteCheck("b1"))
+        eventually { answers("browser-closed").size == 1 }
+        settings = settings.copy(solvers = listOf(checker))
+        bridge.receive(siteCheck("b2", exclude = listOf("trawl")))
+        eventually { answers("browser-closed").size == 2 }
+        for (answer in answers("browser-closed")) {
+            assertEquals("CHALLENGE_SOLVER_UNAVAILABLE", errorCode(answer))
+            assertEquals(null, solverId(answer))
+        }
+        assertTrue(launcher.started.isEmpty())
+    }
+
+    @Test
+    fun `a solver that cannot open the browser of a site check is named`() {
+        val launcher = checking(checker, refuses = true)
+        val bridge = bridge(launcher)
+        bridge.receive(siteCheck("b1"))
+        eventually { answers("browser-closed").size == 1 }
+        assertEquals("trawl", solverId(answers("browser-closed").single()))
+        assertEquals("CHALLENGE_SOLVER_FAILED", errorCode(answers("browser-closed").single()))
+        eventually { bridge.busy() == 0 }
+    }
+
+    @Test
+    fun `a site check has the time of one attempt, shared only among the solvers for it`() {
+        val launcher = checking(flareSolverr, checker, checker.copy(id = "second", name = "Second", url = "http://second:8191"))
+        val bridge = bridge(launcher, limit = 2)
+        bridge.receive(siteCheck("b1", wait = "interactive", deadline = clock.get() + 80_000))
+        eventually { opened(launcher).size == 1 }
+        assertEquals(40_000, millis(opened(launcher).single()))
+
+        // Someone who waits until almost now gets its browser closed when the time ends, with the reason and the solver.
+        bridge.receive(siteCheck("b2", exclude = listOf("trawl"), wait = "interactive", deadline = clock.get() + 1_000))
+        eventually { answers("browser-closed").size == 1 }
+        val closed = answers("browser-closed").single()
+        assertEquals("second", solverId(closed))
+        assertEquals("CHALLENGE_SOLVER_TIMEOUT", errorCode(closed))
+        assertEquals(1, launcher.started.flatMap { it.requests("close-browser") }.size)
+        eventually { bridge.busy() == 1 }
+    }
+
+    @Test
+    fun `a reader is served before a download that waits for a site check`() {
+        val launcher = checking(checker)
+        val bridge = bridge(launcher)
+        bridge.receive(siteCheck("running"))
+        eventually { opened(launcher).size == 1 }
+        bridge.receive(siteCheck("download"))
+        bridge.receive(siteCheck("reader", wait = "interactive", deadline = clock.get() + 60_000))
+        bridge.receive(siteCheck("left"))
+        eventually { bridge.waiting() == 3 }
+        bridge.receive(close("left"))
+        eventually { bridge.waiting() == 2 }
+        bridge.receive(close("running"))
+        eventually { opened(launcher).size == 2 }
+        assertEquals(JsonPrimitive("reader"), opened(launcher).last()["browser"])
+    }
+
+    @Test
+    fun `the end of the solver process names the solver of the site check it held`() {
+        val launcher = checking(checker)
+        val bridge = bridge(launcher)
+        bridge.receive(siteCheck("b1"))
+        eventually { answers("browser-opened").size == 1 }
+        launcher.started.single().exit(1)
+        eventually { answers("browser-closed").size == 1 }
+        assertEquals("trawl", solverId(answers("browser-closed").single()))
+        assertEquals(JsonPrimitive(true), answers("browser-closed").single()["lost"])
     }
 }
