@@ -263,6 +263,11 @@ add APK execution or Suwayomi.
   become the session's together, as a solution's do, before the source gets the result, and the worker learns the new
   generation before that answer. A solver that fails before `pass` leads to the next one; after `pass`, only to a
   person, because sites count the checks left unfinished. Whatever ends it closes the browser session.
+- Operations that name the same private reference of a source run its code one at a time, in any worker, each from what
+  the previous one left, also when it failed (`ReferenceTurns`); the images themselves still go out together. A site may
+  give the address of one page at a time, good for one request, and then only opening the chapter again, with another
+  check, gets back from an address used twice. A download opens a chapter again at most twice for pages it can no longer
+  fetch, spending the attempts of the chapter and not of each page.
 - `SOURCE_LIMITED` is a wait the site imposes on its visitors, with `pausedUntil` when the site says until when (at
   most 24 hours ahead). It never opens a verification and is never retried before that time by itself: the download
   returns to the queue until then, spending one of its attempts, across restarts, and fails without a time; the later

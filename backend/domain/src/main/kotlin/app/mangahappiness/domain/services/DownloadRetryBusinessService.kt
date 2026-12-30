@@ -94,7 +94,9 @@ object DownloadRetryBusinessService {
     ): DownloadJobTransition? =
         when {
             page.status == PageStatus.FAILED -> {
-                DownloadJobTransition(job.copy(errorCode = page.errorCode), JobStatus.FAILED)
+                // A new attempt of a person opens the chapter again when its pages can no longer be fetched as they are.
+                val refresh = job.refreshPages || page.errorCode in refreshErrors
+                DownloadJobTransition(job.copy(errorCode = page.errorCode, refreshPages = refresh), JobStatus.FAILED)
             }
 
             page.errorCode == SOURCE_LIMITED -> {
@@ -103,8 +105,7 @@ object DownloadRetryBusinessService {
             }
 
             page.errorCode in refreshErrors -> {
-                val code = if (waitsForSite(job, now)) job.errorCode else page.errorCode
-                DownloadJobTransition(job.copy(operationId = null, refreshPages = true, errorCode = code), JobStatus.QUEUED)
+                afterLostReferences(job, page.errorCode, now)
             }
 
             job.status == JobStatus.WAITING_FOR_HUMAN && job.operationId == null -> {
@@ -115,6 +116,34 @@ object DownloadRetryBusinessService {
                 null
             }
         }
+
+    /**
+     * Queued again to open the chapter once more, because its pages can no longer be fetched as they were resolved. Each
+     * time spends an attempt of the chapter, whatever each page still has: a site may ask for a check every time a
+     * chapter opens and make a visitor who opens too many wait for hours.
+     */
+    private fun afterLostReferences(
+        job: DownloadJob,
+        code: String?,
+        now: Long,
+    ): DownloadJobTransition {
+        if (job.refreshPages) {
+            // Another page of the same attempt: the chapter already opens again.
+            val kept = if (waitsForSite(job, now)) job.errorCode else code
+            return DownloadJobTransition(job.copy(operationId = null, errorCode = kept), JobStatus.QUEUED)
+        }
+        val failures = job.failures + 1
+        return DownloadJobTransition(
+            job.copy(
+                failures = failures,
+                errorCode = code,
+                operationId = null,
+                refreshPages = true,
+                nextAttemptAt = now + backoff(failures),
+            ),
+            if (failures < MAX_FAILURES) JobStatus.QUEUED else JobStatus.FAILED,
+        )
+    }
 
     /** Queued again for when the site accepts it, up to the usual attempts; without that time there is nothing to wait for. */
     private fun afterSiteWait(

@@ -511,6 +511,33 @@ class DownloadCoordinatorTest {
     }
 
     @Test
+    fun `a chapter whose pages keep expiring opens at most three times, however many pages it has`() {
+        val job = submit()
+        runtime.pageCount = 12
+        // As a site that gives the address of one page at a time: one page of each opening arrives.
+        var served = 0
+        runtime.imageFailure = { page ->
+            if (page.index > served) throw SourceFailure("OPERATION_RESULT_EXPIRED")
+            served = maxOf(served, runtime.metadataCalls)
+        }
+        coordinator().use { coordinator ->
+            pump(coordinator) {
+                clock += 5_000
+                repository.job(job.id)!!.status == JobStatus.FAILED
+            }
+            assertEquals(3, runtime.metadataCalls)
+            assertEquals("OPERATION_RESULT_EXPIRED", repository.job(job.id)!!.errorCode)
+            runtime.imageFailure = {}
+            service.retry(job.id)
+            pump(coordinator) {
+                clock += 5_000
+                repository.job(job.id)!!.status == JobStatus.PROCESSING
+            }
+            assertEquals(4, runtime.metadataCalls)
+        }
+    }
+
+    @Test
     fun `restart discards partials ignores old leases and reuses checksummed complete bytes`() {
         val job = submit()
         runtime.pageCount = 2

@@ -1189,6 +1189,7 @@
   "errors.SERVER_BLOCKED": "The site refuses the server's requests, although it lets a browser in. Solving a verification does not help; try again later.",
   "errors.SOURCE_LIMITED": "The site is making its visitors wait before another attempt. Insisting may make the wait longer.",
   "errors.limitedUntil": "It accepts another attempt from {{time}}.",
+  "errors.OPERATION_RESULT_EXPIRED": "The site stopped accepting the addresses of the pages before the chapter finished. Try again later.",
   "errors.CHALLENGE_REPLAY_BLOCKED": "Automatic verification passed in the browser, but the source blocked the server's request again.",
   "errors.TIMEOUT": "The source took too long to respond. Try again.",
   "settings.solver.title": "Automatic verification",

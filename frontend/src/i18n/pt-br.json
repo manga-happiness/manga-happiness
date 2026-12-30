@@ -1189,6 +1189,7 @@
   "errors.SERVER_BLOCKED": "O site recusa as requisições do servidor, embora deixe um navegador entrar. Resolver uma verificação não adianta; tente novamente mais tarde.",
   "errors.SOURCE_LIMITED": "O site está fazendo seus visitantes esperarem antes de outra tentativa. Insistir pode aumentar a espera.",
   "errors.limitedUntil": "Ele aceita outra tentativa a partir de {{time}}.",
+  "errors.OPERATION_RESULT_EXPIRED": "O site deixou de aceitar os endereços das páginas antes de o capítulo terminar. Tente novamente mais tarde.",
   "errors.CHALLENGE_REPLAY_BLOCKED": "A verificação automática passou no navegador, mas a fonte voltou a bloquear a requisição do servidor.",
   "errors.TIMEOUT": "A fonte demorou demais para responder. Tente novamente.",
   "settings.solver.title": "Verificação automática",

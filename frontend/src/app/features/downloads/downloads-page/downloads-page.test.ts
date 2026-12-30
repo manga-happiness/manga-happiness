@@ -139,6 +139,7 @@ it('explains the failure codes it knows and always shows the code', () => {
     'BROWSER_LOST',
     'SERVER_BLOCKED',
     'SOURCE_LIMITED',
+    'OPERATION_RESULT_EXPIRED',
     'INTERVENTION_EXPIRED',
     'CANCELLED',
     'INVALID_RESPONSE',
