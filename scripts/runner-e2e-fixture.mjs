@@ -7,7 +7,8 @@
 // - /site/<key>/...: the "site" those sources scrape: search, work details, page lists and PNG
 //   images streamed slowly, a Cloudflare-like challenge (403 with `cf-mitigated: challenge`) that
 //   the solver cookie unlocks, a browser verification that only a real browser passes, and a reader
-//   (`check-*` chapters) whose own check a fake trawl or a person passes;
+//   (`check-*` chapters) whose own check a fake trawl or a person passes, and whose pages give the
+//   address of the next one, each good for a single request;
 // - POST /v1: a fake FlareSolverr that returns the unlocking cookie and a user agent, and fails
 //   for the browser verification;
 // - /sessions/...: a fake trawl, whose browser runs no page: it passes the check of `check-1`, fails
@@ -37,7 +38,7 @@ const origin = `http://127.0.0.1:${port}`;
 const siteOrigin = process.env.MANGA_E2E_SITE_ORIGIN ?? origin;
 const sources = ['alpha', 'beta'];
 /** Pages per chapter: `long-1` is the slow download, `read-1` the online reading, `human-1` needs a browser, `check-*` pass a check of the site. */
-const chapters = { 'read-1': 4, 'long-1': 8, 'human-1': 2, 'plain-1': 2, 'check-1': 2, 'check-2': 2, 'check-3': 2 };
+const chapters = { 'read-1': 4, 'long-1': 8, 'human-1': 2, 'plain-1': 2, 'check-1': 12, 'check-2': 12, 'check-3': 12 };
 const TRAWL_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0';
 /** Browser sessions of the fake trawl, each with the last chapter it opened and the cookies it was given. */
 const trawlSessions = new Map();
@@ -52,7 +53,10 @@ const stats = {
   humanPageLoads: 0,
   trawl: [],
   limited: 0,
+  reusedAddresses: 0,
 };
+/** The addresses of the pages of each `check-*` chapter already used since its check. */
+const usedAddresses = new Map();
 
 function png(width, height, seed) {
   const chunk = (type, body) => {
@@ -131,7 +135,7 @@ const passReader = (context, chapter, options) => context.browser.resolve({
   async collect(page, signal) {
     await page.goto(site + '/reader/' + chapter.id, signal);
     while (!(await page.imageUrls()).length) await context.clock.sleep(500, signal);
-    return { pages: 2, by: 'person' };
+    return { pages: ${chapters['check-1']}, by: 'person' };
   },
   automatic: {
     checks: ['turnstile'],
@@ -164,7 +168,8 @@ export const createSource = defineSource(manifest, (context) => ({
     if (chapter.id.startsWith('check-')) {
       const { pages } = await passReader(context, chapter, options);
       const { generation } = context.sessionScope;
-      return Array.from({ length: pages }, (_, index) => ({ sourceId: manifest.id, id: chapter.id + ':' + index, chapterId: chapter.id, index, url: site + '/images/' + chapter.id + '/' + index + '.png', metadata: { generation } }));
+      const chain = context.references.put({ next: 0, images: {} });
+      return Array.from({ length: pages }, (_, index) => ({ sourceId: manifest.id, id: chapter.id + ':' + index, chapterId: chapter.id, index, url: site + '/images/' + chapter.id + '/' + index + '.png', metadata: { generation, chain } }));
     }
     const response = await context.http.request({ url: site + '/chapters/' + encodeURIComponent(chapter.id) + '/pages', ...signalOf(options) });
     const body = await response.json();
@@ -173,6 +178,21 @@ export const createSource = defineSource(manifest, (context) => ({
   async getImage(page, options) {
     // What the check authorized only works in the session as it was left.
     if (page.metadata.generation !== undefined && page.metadata.generation !== context.sessionScope.generation) throw new SourceError('STALE_SESSION', 'Authorized for another session');
+    if (page.metadata.chain) {
+      const chain = context.references.get(page.metadata.chain);
+      while (!chain.images[page.index]) {
+        const answer = await context.http.request({ url: site + '/addresses/' + page.chapterId + '/' + chain.next, ...signalOf(options) });
+        if (!answer.ok) {
+          await answer.body?.cancel();
+          throw new SourceError('OPERATION_RESULT_EXPIRED', 'The address was used before', { status: answer.status });
+        }
+        const { image, next } = await answer.json();
+        chain.images[chain.next] = image;
+        chain.next = next;
+        context.references.update(page.metadata.chain, chain);
+      }
+      return readImageResponse(await context.http.request({ url: site + chain.images[page.index], timeoutMs: 120000, ...signalOf(options) }), page.url);
+    }
     return readImageResponse(await context.http.request({ url: page.url, timeoutMs: 120000, ...signalOf(options) }), page.url);
   },
 }));
@@ -292,12 +312,17 @@ async function trawl(request, response, path) {
     const limited = script.includes('reader-state') && chapter === 'check-3' && !stats.limited++;
 
     return json(response, {
-      value: { text: JSON.stringify(script.includes('reader-state') ? (limited ? { limitedFor: 20000 } : {}) : { pages: 2, by: 'trawl' }) },
+      value: {
+        text: JSON.stringify(
+          script.includes('reader-state') ? (limited ? { limitedFor: 20000 } : {}) : { pages: chapters['check-1'], by: 'trawl' },
+        ),
+      },
     });
   }
 
   if (action === 'solveCaptchas') {
     stats.trawl.push({ chapter, at: Date.now() });
+    usedAddresses.delete(chapter);
 
     return json(response, { attempted: ['turnstile'], solved: chapter === 'check-2' ? [] : ['turnstile'] });
   }
@@ -401,7 +426,25 @@ async function site(request, response, url, key) {
     return readerCheck(response, key, reader[1]);
   }
 
+  const address = /^\/addresses\/(check-\d)\/(\d+)$/.exec(path);
+
+  if (address) {
+    const used = usedAddresses.get(address[1]) ?? new Set();
+    const number = Number(address[2]);
+
+    if (used.has(number)) {
+      stats.reusedAddresses++;
+
+      return json(response, { error: 'The address was used before' }, 404);
+    }
+
+    usedAddresses.set(address[1], used.add(number));
+
+    return json(response, { image: `/images/${address[1]}/${number}.png`, next: number + 1 });
+  }
+
   if (path === '/reader/authorize' && request.method === 'POST') {
+    usedAddresses.clear();
     response.writeHead(200, { 'set-cookie': 'e2e_reader=1; Path=/; SameSite=Lax', 'content-type': 'text/plain' });
 
     return response.end('ok');

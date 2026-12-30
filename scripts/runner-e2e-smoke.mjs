@@ -501,6 +501,11 @@ try {
     ['check-1', 'check-2', 'check-3'],
   );
   assert.equal(checkStats.trawlSessions, 0, 'no browser session is left in trawl');
+  assert.equal(checkStats.reusedAddresses, 0, 'no address of a page is used twice');
+  assert.ok(
+    [passed, byPerson, afterWait].every((job) => job.completedPages === 12),
+    'every page of the chapters came from a single check each',
+  );
   results.siteChecks = { passed: passed.status, byPerson: byPerson.status, afterWait: afterWait.status, trawl: checkStats.trawl.length };
   log('3b-site-checks', results.siteChecks);
 
