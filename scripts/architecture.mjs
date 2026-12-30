@@ -335,7 +335,7 @@ export function runnerBrowserViolations(file, sourceText) {
   const errors = new Set();
 
   function visit(node) {
-    if (ts.isIdentifier(node) && /^(PlaywrightBrowserController|FlareSolverrClient|chromium)$/.test(node.text)) {
+    if (ts.isIdentifier(node) && /^(PlaywrightBrowserController|FlareSolverrClient|TrawlClient|chromium)$/.test(node.text)) {
       errors.add(`the runner process cannot use ${node.text}; it belongs to the solver process`);
     }
 

@@ -461,6 +461,7 @@ export class RevisionRegistry implements SourceBindings {
       solverQueue: this.solverQueue,
       ...(this.options.waitOf ? { waitOf: this.options.waitOf } : {}),
       ...(this.options.solver ? { solver: this.options.solver } : {}),
+      ...(this.options.siteChecks ? { siteChecks: this.options.siteChecks } : {}),
       pageDelivery: () => this.pageDeliverySources.has(sourceId),
       onSolver: (report) => this.options.log.write(solverRecord(report)),
       onSolversSkipped: (skip) => this.options.log.write(solverSkipRecord(skip)),

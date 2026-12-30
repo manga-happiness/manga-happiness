@@ -1,7 +1,8 @@
 import type { SolverReference } from '../solver/solver-reference.js';
 
 interface DeliveryWindow {
-  solver: SolverReference;
+  /** The solvers that opened the site, in order; the first one left delivers its pages. */
+  solvers: SolverReference[];
   until: number;
   generation: number;
   challenged: boolean;
@@ -34,7 +35,7 @@ export class PageDelivery {
 
   /** The solver that delivers the pages of [origin] now. */
   solver(origin: string): SolverReference | undefined {
-    return this.suspended.get(origin) ? undefined : this.window(origin)?.solver;
+    return this.suspended.get(origin) ? undefined : this.window(origin)?.solvers[0];
   }
 
   /** Whether every solver was already refused by [origin], and whether any of them met a challenge there. */
@@ -44,8 +45,21 @@ export class PageDelivery {
     return window && { challenged: window.challenged };
   }
 
-  start(origin: string, solver: SolverReference, challenged: boolean): void {
-    this.windows.set(origin, { solver, challenged, generation: this.session.generation, until: this.now() + WINDOW_MS });
+  start(origin: string, solvers: readonly SolverReference[], challenged: boolean): void {
+    this.windows.set(origin, { solvers: [...solvers], challenged, generation: this.session.generation, until: this.now() + WINDOW_MS });
+  }
+
+  /** [solver] left the list or is not used for pages: the next one that opened [origin] delivers them, if any. */
+  withdraw(origin: string, solver: string): void {
+    const window = this.window(origin);
+
+    if (window) {
+      window.solvers = window.solvers.filter(({ id }) => id !== solver);
+
+      if (!window.solvers.length) {
+        this.windows.delete(origin);
+      }
+    }
   }
 
   /** Ends the delivery of [origin], or of every site without it. */
@@ -76,7 +90,7 @@ export class PageDelivery {
   current(): { solver: SolverReference; until: number } | undefined {
     const live = [...this.windows.keys()].flatMap((origin) => this.window(origin) ?? []).sort((left, right) => right.until - left.until);
 
-    return live[0] && { solver: live[0].solver, until: live[0].until };
+    return live[0] && { solver: live[0].solvers[0]!, until: live[0].until };
   }
 
   private window(origin: string): DeliveryWindow | undefined {

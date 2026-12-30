@@ -8,9 +8,16 @@ import type { SolverRequest } from '../../domain/models/solver/solver-request.js
 import type { SolverClient } from '../../application/ports/solver-client.js';
 import type { FlareSolverrClient } from './flare-solverr-client.js';
 
+/** A solver of a standalone tool; one with [pages] off only solves challenges. */
+interface ChainedSolver {
+  solver: SolverReference;
+  client: FlareSolverrClient;
+  pages?: boolean;
+}
+
 /** The solvers of a standalone tool, in the order they are tried. In the application the backend owns this list. */
 export class SolverChain implements SolverClient {
-  constructor(private readonly solvers: readonly { solver: SolverReference; client: FlareSolverrClient }[]) {}
+  constructor(private readonly solvers: readonly ChainedSolver[]) {}
 
   async solve(session: RuntimeSession, request: SolverRequest): Promise<SolverIdentityResult> {
     const left = this.solvers.filter(({ solver }) => !request.exclude?.includes(solver.id));
@@ -36,7 +43,7 @@ export class SolverChain implements SolverClient {
   }
 
   async deliver(session: RuntimeSession, request: SolverPageRequest): Promise<SolverPage> {
-    const entry = this.solvers.find(({ solver }) => solver.id === request.solver);
+    const entry = this.solvers.find(({ solver, pages }) => solver.id === request.solver && pages !== false);
 
     if (!entry) {
       throw new SolverAttemptError(undefined);

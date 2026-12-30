@@ -9,6 +9,8 @@ import type { SolverReference } from '../../domain/models/solver/solver-referenc
 import { pageRequest } from '../../domain/services/page-requests.js';
 import { isClearanceCookie } from '../../domain/services/solver-cookies.js';
 
+type DeliverablePage = NonNullable<ReturnType<typeof pageRequest>>;
+
 /**
  * Answers with a page a solver requested when the site challenges the server's own request and a solver delivers that
  * site's pages. The server always asks first, so a site that stops refusing it is used directly again. Only requests
@@ -42,41 +44,61 @@ export class PageDeliveryTransport implements HttpTransport {
         throw error;
       }
 
-      const startedAt = this.now();
+      return this.deliverFrom(origin, solver, request, page, generation, error);
+    }
+  }
 
-      this.delivery.pending++;
+  /** The page from [first] or, when it is not used for pages, from the next solver that opened the site. */
+  private async deliverFrom(
+    origin: string,
+    first: SolverReference,
+    request: HttpRequest,
+    page: DeliverablePage,
+    generation: number,
+    refusal: SourceError,
+  ): Promise<Response> {
+    this.delivery.pending++;
 
-      try {
-        const delivered = await this.deliver({
-          ...page,
-          solver: solver.id,
-          priority: request.priority ?? 'background',
-          ...(request.signal ? { signal: request.signal } : {}),
-        });
-        const response = await this.respond(request, delivered, generation);
+    try {
+      for (let solver: SolverReference | undefined = first; solver; solver = this.delivery.solver(origin)) {
+        const startedAt = this.now();
 
-        this.report(solver, true, this.now() - startedAt);
+        try {
+          const delivered = await this.deliver({
+            ...page,
+            solver: solver.id,
+            priority: request.priority ?? 'background',
+            ...(request.signal ? { signal: request.signal } : {}),
+          });
+          const response = await this.respond(request, delivered, generation);
 
-        return response;
-      } catch (failure) {
-        request.signal?.throwIfAborted();
+          this.report(solver, true, this.now() - startedAt);
 
-        if (failure instanceof SourceError && failure.code === 'STALE_SESSION') {
-          throw failure;
+          return response;
+        } catch (failure) {
+          request.signal?.throwIfAborted();
+
+          if (failure instanceof SourceError && failure.code === 'STALE_SESSION') {
+            throw failure;
+          }
+
+          // Nobody asked this solver: it left the list or does not deliver pages.
+          if (failure instanceof SolverAttemptError && !failure.solver) {
+            this.delivery.withdraw(origin, solver.id);
+            continue;
+          }
+
+          this.report(solver, false, this.now() - startedAt);
+
+          // Still the site's refusal, never an empty page; the recovery learns that the delivery cannot help it.
+          throw new SourceError('CHALLENGE', refusal.message, { ...refusal.details, pageDelivery: 'FAILED' }, { cause: failure });
         }
-
-        // The solver left the list: nobody delivers these pages anymore.
-        if (failure instanceof SolverAttemptError && !failure.solver) {
-          this.delivery.end(origin);
-        }
-
-        this.report(solver, false, this.now() - startedAt);
-
-        // Still the site's refusal, never an empty page; the recovery learns that the delivery cannot help it.
-        throw new SourceError('CHALLENGE', error.message, { ...error.details, pageDelivery: 'FAILED' }, { cause: failure });
-      } finally {
-        this.delivery.pending--;
       }
+
+      // None of the solvers that opened the site delivers pages: it is the site's refusal alone.
+      throw refusal;
+    } finally {
+      this.delivery.pending--;
     }
   }
 

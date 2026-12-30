@@ -169,7 +169,7 @@ describe('stdio composition', () => {
     expect(runner.headers[0]).toMatchObject({
       t: 'hello',
       role: 'runner',
-      contract: ['1.0', '1.1', '1.2', '1.3', '1.4'],
+      contract: ['1.0', '1.1', '1.2', '1.3', '1.4', '1.5'],
       manifestVersions: [1],
     });
     runner.welcome();

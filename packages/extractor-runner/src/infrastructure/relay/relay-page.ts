@@ -6,8 +6,9 @@ import type {
   BrowserResponseObservation,
   JsonValue,
 } from '@manga-happiness/extractor-sdk';
+import type { SiteCheck } from '@manga-happiness/extractor-sdk';
 import { EVALUATE_ARGUMENT_MAX_BYTES, EVALUATE_SCRIPT_MAX_BYTES, LEVEL_1_2 } from '@manga-happiness/runtime-protocol';
-import type { BrowserObservationMessage } from '@manga-happiness/runtime-protocol';
+import type { BrowserObservationMessage, SiteCheckName } from '@manga-happiness/runtime-protocol';
 import type { BackendRelay } from './backend-relay.js';
 
 type ResourceListener = (resource: BrowserObservation, decision?: string) => boolean | void;
@@ -76,6 +77,20 @@ export class RelayPage implements BrowserPage {
     }
 
     return (result.value ?? null) as T;
+  }
+
+  /** Since level 1.5, only in the browser of a site check: whether its browser passed the [check] the page shows. */
+  async pass(check: SiteCheck, signal?: AbortSignal): Promise<boolean> {
+    const known: SiteCheckName = check;
+    const remaining = this.deadline - this.now();
+
+    if (remaining < 1) {
+      throw new SourceError('CHALLENGE_SOLVER_TIMEOUT', 'No time is left for the check of the site');
+    }
+
+    const request = { action: 'pass' as const, check: known, timeoutMs: Math.min(3600000, Math.ceil(remaining)) };
+
+    return (await this.relay.call(this.browser, request, signal)).passed === true;
   }
 
   observeResources(listener: ResourceListener): () => void {

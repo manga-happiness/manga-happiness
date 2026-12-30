@@ -2,6 +2,7 @@ import type {
   BrowserController,
   BrowserIdentityBinding,
   OperationWait,
+  SiteCheckBrowsers,
   SolverClient,
   StandaloneContext,
 } from '@manga-happiness/source-runtime';
@@ -19,6 +20,8 @@ export interface RegistryOptions {
   /** Intervention browsers and automatic resolution, relayed to solver processes by the backend. */
   browser: BrowserController & BrowserIdentityBinding;
   solver?: SolverClient;
+  /** Browsers of the challenge solvers that pass the checks of a site. */
+  siteChecks?: SiteCheckBrowsers;
   /** Opens the main-thread session context of a revision; tests inject their own. */
   openContext?: (sourceId: string, stateDirectory: string) => Promise<StandaloneContext>;
   onBinding?: (binding: SourceBinding) => void;

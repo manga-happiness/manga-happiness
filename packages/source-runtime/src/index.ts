@@ -44,6 +44,11 @@ export type { SolverPageRequest } from './domain/models/solver/solver-page-reque
 export type { SolverReference } from './domain/models/solver/solver-reference.js';
 export type { SolverReport } from './domain/models/solver/solver-report.js';
 export type { SolverSkip } from './domain/models/solver/solver-skip.js';
+export type { SolverUse } from './domain/models/solver/solver-use.js';
+export type { SiteCheckBrowser } from './application/ports/site-check-browser.js';
+export type { SiteCheckBrowsers } from './application/ports/site-check-browsers.js';
+export type { SiteCheckOpening } from './application/models/site-check-opening.js';
+export { TrawlClient } from './infrastructure/solver/trawl-client.js';
 export type { SolverRequest } from './domain/models/solver/solver-request.js';
 export type { SolverWaitClass } from './domain/models/solver/solver-wait-class.js';
 export { AtomicFileSessionStore } from './infrastructure/sessions/atomic-file-session-store.js';

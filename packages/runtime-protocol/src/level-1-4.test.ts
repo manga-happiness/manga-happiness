@@ -179,7 +179,7 @@ describe('contract level 1.4', () => {
   });
 
   it('changes only the messages of solvers, pages, sessions and settings', () => {
-    expect(CONTRACT_LEVELS).toEqual(['1.0', '1.1', '1.2', '1.3', '1.4']);
+    expect(CONTRACT_LEVELS.slice(0, 5)).toEqual(['1.0', '1.1', '1.2', '1.3', '1.4']);
 
     const changed = (role: 'runner' | 'solver', direction: 'up' | 'down') => {
       const before: Record<string, string> = messages['1.3'][role][direction];

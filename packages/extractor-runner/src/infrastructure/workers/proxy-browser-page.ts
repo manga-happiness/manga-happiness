@@ -4,6 +4,7 @@ import type {
   BrowserResponseFilter,
   BrowserResponseObservation,
   JsonValue,
+  SiteCheck,
 } from '@manga-happiness/extractor-sdk';
 import type { RpcPort } from './rpc-port.js';
 import type { WorkerCallbacks } from './worker-callbacks.js';
@@ -39,6 +40,13 @@ export class ProxyBrowserPage implements BrowserPage {
     );
 
     return result.value as T;
+  }
+
+  /** Only the browser of a site check can. */
+  async pass(check: SiteCheck, signal?: AbortSignal): Promise<boolean> {
+    const result = await this.rpc.call<{ passed: boolean }>('page.call', { page: this.page, call: { action: 'pass', check } }, signal);
+
+    return result.passed;
   }
 
   observeResources(listener: (resource: BrowserObservation) => boolean | void): () => void {

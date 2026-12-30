@@ -11,10 +11,14 @@ describe('solver records', () => {
     ['failed', 'warn'],
     ['delivered', 'info'],
     ['undelivered', 'warn'],
-  ] as const)('names the source, the solver, the time and the outcome (%s)', (outcome, level) => {
+    ['passed', 'info'],
+    ['unpassed', 'warn'],
+    ['limited', 'warn'],
+  ] as const)('names the source, the solver, its use, the time and the outcome (%s)', (outcome, level) => {
     const report: SolverReport = {
       sourceId: 'test.source',
       solver: { id: 'private-id', name: 'My solver' },
+      use: 'site-check',
       outcome,
       durationMs: 1250,
     };
@@ -23,13 +27,14 @@ describe('solver records', () => {
       JSON.parse(processLogLine(solverRecord(report))),
     );
 
-    expect(line).toMatchObject({ l: level, ctx: { source: 'test.source' }, tags: { solver: 'My solver', outcome } });
+    expect(line).toMatchObject({ l: level, ctx: { source: 'test.source' }, tags: { solver: 'My solver', use: 'site-check', outcome } });
     expect(line.m).toMatch(/^Challenge solver My solver .+ in 1250 ms$/);
     expect(JSON.stringify(line)).not.toContain('private-id');
   });
 
   it.each([
-    ['BROWSER_CHECK', /Turnstile.+verification browser$/],
+    ['NEEDS_PERSON', /only a person/],
+    ['NO_SITE_CHECK_SOLVER', /Turnstile/],
     ['OWN_USER_AGENT', /User-Agent of its own/],
   ] as const)('explains why no solver was asked (%s)', (reason, text) => {
     const line = validate<{ l: string; m: string; ctx: object; tags: object }>(

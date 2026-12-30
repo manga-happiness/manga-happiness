@@ -150,6 +150,7 @@ test('installation and execution preserve the standalone archive path', () => {
     /solver process/,
   );
   assert.match(runnerBrowserViolations(runner, "await import('playwright');").join(), /solver process/);
+  assert.match(runnerBrowserViolations(runner, "import { TrawlClient } from '@manga-happiness/source-runtime';").join(), /solver process/);
   assert.deepEqual(
     runnerBrowserViolations(
       resolve(root, 'packages/extractor-runner/src/composition/solver/solver-host.ts'),

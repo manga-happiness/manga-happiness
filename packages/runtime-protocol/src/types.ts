@@ -1,7 +1,7 @@
 /** Major version of the private process contract; levels refine it inside the major. */
 export const PROTOCOL_MAJOR = 1 as const;
 /** Contract levels this definition declares, oldest first. The handshake picks one of them. */
-export const CONTRACT_LEVELS = ['1.0', '1.1', '1.2', '1.3', '1.4'] as const;
+export const CONTRACT_LEVELS = ['1.0', '1.1', '1.2', '1.3', '1.4', '1.5'] as const;
 export type ContractLevel = (typeof CONTRACT_LEVELS)[number];
 /**
  * First level of the chapter thumbnail (`Chapter.thumbnailUrl`, `getChapterThumbnail`), the automatic
@@ -12,6 +12,8 @@ export const LEVEL_1_2 = '1.2' as const satisfies ContractLevel;
 export const LEVEL_1_3 = '1.3' as const satisfies ContractLevel;
 /** First level with several challenge solvers (`exclude`, `solver`, `endpoint`) and pages delivered by one of them. */
 export const LEVEL_1_4 = '1.4' as const satisfies ContractLevel;
+/** Automatic browsers that pass a check of the site for a source. */
+export const LEVEL_1_5 = '1.5' as const satisfies ContractLevel;
 /** Largest binary payload a single `chunk` frame may carry. */
 export const CHUNK_MAX_BYTES = 256 * 1024;
 /** Largest frame, header and payload together. */
@@ -30,6 +32,12 @@ export const REQUEST_KINDS = [
   'configure-network',
 ] as const;
 export type RequestKind = (typeof REQUEST_KINDS)[number];
+/** Checks of a site an automatic browser may pass (since level 1.5). */
+export const SITE_CHECKS = ['turnstile'] as const;
+export type SiteCheckName = (typeof SITE_CHECKS)[number];
+/** The services with an API that passes them, as a request to the solver process names them. */
+export const SITE_CHECK_SERVICES = ['TRAWL'] as const;
+export type SiteCheckService = (typeof SITE_CHECK_SERVICES)[number];
 /** `deliver-page` exists since level 1.4. */
 export const SOLVER_REQUEST_KINDS = ['solve', 'open-browser', 'close-browser', 'browser', 'user-agent', 'deliver-page'] as const;
 /**
@@ -124,7 +132,10 @@ export interface WireError {
   message: string;
   retryable: boolean;
   httpStatus?: number;
-  /** For `SERVER_BLOCKED`: when the source's pause of verifications ends (epoch milliseconds). */
+  /**
+   * For `SERVER_BLOCKED`, when the source's pause of verifications ends; for `SOURCE_LIMITED`, when the site accepts the
+   * action again (epoch milliseconds).
+   */
   pausedUntil?: number;
 }
 export interface OperationSnapshot {
@@ -275,14 +286,17 @@ export type BrowserCall =
   /** Whether the open page shows a challenge: the Cloudflare interstitial or a Turnstile widget. */
   | { action: 'challenge' }
   /** Since level 1.2: evaluates a function expression in the page's main world with an optional JSON argument. */
-  | { action: 'evaluate'; script: string; argument?: JsonValue; timeoutMs: number };
-/** What a browser call answers; `value` and `failure` answer `evaluate` (since level 1.2). */
+  | { action: 'evaluate'; script: string; argument?: JsonValue; timeoutMs: number }
+  /** Since level 1.5: passes the check the open page shows, only in the browser of a site check. */
+  | { action: 'pass'; check: SiteCheckName; timeoutMs: number };
+/** What a browser call answers; `value` and `failure` answer `evaluate` (since level 1.2), `passed` answers `pass`. */
 export type BrowserCallResult = {
   urls?: string[];
   delivery?: string;
   challenge?: boolean;
   value?: JsonValue;
   failure?: EvaluateFailure;
+  passed?: boolean;
 };
 export type BrowserObservationMessage =
   | { kind: 'resource'; url: string; resourceType: string }
@@ -328,6 +342,17 @@ export interface AutomaticBrowserRequest {
   /** Since level 1.3, as in an intervention's browser. */
   language?: string;
 }
+/** Since level 1.5: the automatic browser of a challenge solver, in which a source passes a check of its site. */
+export interface SiteCheckBrowserRequest extends AutomaticBrowserRequest {
+  siteCheck: true;
+  /** The solvers this verification already tried. */
+  exclude: string[];
+}
+/** The same browser as the solver process opens it: the service that has it, by its API and address. */
+export interface ServiceBrowserRequest extends AutomaticBrowserRequest {
+  service: SiteCheckService;
+  endpoint: string;
+}
 export type BrowserSessionRequest = InterventionBrowserRequest | AutomaticBrowserRequest;
 
 /** Backend → runner requests, answered by one `reply` or `error` frame with the same `rid`. */
@@ -359,7 +384,7 @@ export type SolverRequestMessage = { t: 'request'; rid: number } &
   (
     | { of: 'solve'; sourceId: string; url: string; identity: SolverIdentity; timeoutMs: number; seed?: string; endpoint?: string }
     | ({ of: 'deliver-page'; sourceId: string; identity: SolverIdentity; timeoutMs: number; seed?: string; endpoint: string } & PageRequest)
-    | ({ of: 'open-browser' } & BrowserSessionRequest)
+    | ({ of: 'open-browser' } & (BrowserSessionRequest | ServiceBrowserRequest))
     | { of: 'close-browser'; browser: string; collectCookies: boolean }
     | { of: 'browser'; browser: string; request: BrowserCall }
     | { of: 'user-agent' }
@@ -381,12 +406,16 @@ export type RunnerDownMessage =
   | { t: 'solver-failed'; request: string; error: WireError; solver?: SolverReference }
   /** Since level 1.4: one-use delivery files with the page (`page`) and its cookies (`delivery`). */
   | { t: 'page-ready'; request: string; page: string; delivery: string }
-  | { t: 'browser-opened'; browser: string }
+  /** Since level 1.5 the browser of a site check names its solver and the User-Agent it presents. */
+  | { t: 'browser-opened'; browser: string; solver?: SolverReference; userAgent?: string }
   | { t: 'browser-result'; call: string; result: BrowserCallResult }
   | { t: 'browser-error'; call: string; error: WireError }
   | { t: 'browser-observation'; browser: string; observer: string; observation: BrowserObservationMessage; decision?: string }
-  /** `error` (since level 1.2) says why an automatic browser never opened: no slot in time or no solver. */
-  | { t: 'browser-closed'; browser: string; delivery: string | null; lost: boolean; error?: WireError };
+  /**
+   * `error` (since level 1.2) says why an automatic browser never opened: no slot in time or no solver. In a site check
+   * `solver` (since level 1.5) is the one that failed; without it no solver was left to try.
+   */
+  | { t: 'browser-closed'; browser: string; delivery: string | null; lost: boolean; error?: WireError; solver?: SolverReference };
 
 /** Every JSON frame header the runner writes to the backend. */
 export type RunnerUpMessage =
@@ -432,6 +461,8 @@ export type RunnerUpMessage =
   | ({ t: 'open-browser' } & InterventionBrowserRequest)
   /** Since level 1.2; `deadline` bounds an interactive wait for the slot (epoch milliseconds). */
   | ({ t: 'open-browser' } & AutomaticBrowserRequest & { wait: WaitClass; deadline?: number })
+  /** Since level 1.5. */
+  | ({ t: 'open-browser' } & SiteCheckBrowserRequest & { wait: WaitClass; deadline?: number })
   | { t: 'browser-call'; call: string; browser: string; request: BrowserCall }
   | { t: 'close-browser'; browser: string }
   | { t: 'browser-decision'; browser: string; decision: string; abort: boolean };

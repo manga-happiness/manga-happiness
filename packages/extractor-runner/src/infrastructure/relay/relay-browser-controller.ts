@@ -45,7 +45,7 @@ export class RelayBrowserController implements BrowserController, BrowserIdentit
     const seed = await this.seed(session);
     const deadline = this.now() + opening.timeoutMs;
     const opened: { browser?: RelayBrowser; page?: RelayPage } = {};
-    const id = await this.relay
+    const { browser: id } = await this.relay
       .openBrowser(
         {
           sourceId: session.scope.sourceId,
@@ -93,7 +93,7 @@ export class RelayBrowserController implements BrowserController, BrowserIdentit
     const seed = await this.seed(session);
     // Events can arrive while the open call is still answering, before both objects exist.
     const opened: { browser?: RelayBrowser; page?: RelayPage } = {};
-    const id = await this.relay
+    const { browser: id } = await this.relay
       .openBrowser(
         {
           sourceId: session.scope.sourceId,

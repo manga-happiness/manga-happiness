@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SourceError } from '@manga-happiness/extractor-sdk';
+import type { BrowserRequest } from '@manga-happiness/extractor-sdk';
 import { toThreadError } from '../../domain/services/wire-errors.js';
 import type { SourceBinding } from '../../application/models/source-binding.js';
 import type { RpcPort } from './rpc-port.js';
@@ -108,5 +109,60 @@ describe('the session after a verification on the main thread', () => {
       'BROWSER_FAILED',
     ]);
     workers.close();
+  });
+});
+
+describe('the pages a source collects from', () => {
+  // The pages of a relayed browser have the methods of both kinds, whoever drives the browser.
+  const relayed = { imageUrls: async () => ['https://source.test/1.png'], pass: async () => true, goto: async () => {} };
+  const collect = async (asked: 'collect' | 'automatic', action: string) => {
+    const handlers = new Map<string, (value: unknown, signal: AbortSignal) => Promise<unknown>>();
+    const binding = {
+      key: 'b',
+      sourceId: 'test.source',
+      worker: { manifest: { capabilities: {} } },
+      context: {
+        session: { id: 's', generation: 1 },
+        browser: {
+          resolve: (request: BrowserRequest) => {
+            const run = asked === 'collect' ? request.collect : request.automatic!.collect;
+
+            return run(relayed as never, new AbortController().signal);
+          },
+        },
+      },
+    } as unknown as SourceBinding;
+    const workers = new SourceWorkerHost(() => binding, { write: () => {} });
+    const { signal } = new AbortController();
+
+    workers.attach(1, {
+      handle: (method: string, handler: (value: unknown, signal: AbortSignal) => Promise<unknown>) => handlers.set(method, handler),
+      // The worker drives the page it was given with one action.
+      call: (_method: string, { args }: { args: unknown[] }) =>
+        handlers.get('page.call')!({ page: args[0], call: { action, check: 'turnstile' } }, signal),
+      notify: () => {},
+    } as unknown as RpcPort);
+
+    try {
+      return await handlers.get('browser.resolve')!(
+        {
+          binding: 'b',
+          request: { url: 'https://source.test/', origin: 'https://source.test', reason: 'reader', reference: {}, timeoutMs: 1000 },
+          collect: 1,
+          validate: 2,
+          automatic: { checks: ['turnstile'], collect: 3 },
+        },
+        signal,
+      );
+    } finally {
+      workers.close();
+    }
+  };
+
+  it('observes in the browser of a person and passes checks only in an automatic one', async () => {
+    await expect(collect('collect', 'imageUrls')).resolves.toEqual({ urls: ['https://source.test/1.png'] });
+    await expect(collect('collect', 'pass')).rejects.toMatchObject({ code: 'UNSUPPORTED_CAPABILITY' });
+    await expect(collect('automatic', 'pass')).resolves.toEqual({ passed: true });
+    await expect(collect('automatic', 'imageUrls')).rejects.toMatchObject({ code: 'UNSUPPORTED_CAPABILITY' });
   });
 });

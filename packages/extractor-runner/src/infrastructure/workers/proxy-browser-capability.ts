@@ -66,6 +66,12 @@ export class ProxyBrowserCapability implements BrowserCapability {
       }
     });
     const validate = this.callbacks.register((args) => request.validate(args[0] as T));
+    const { automatic } = request;
+    const collectAutomatic = automatic
+      ? this.callbacks.register((args, signal) =>
+          automatic.collect(new ProxyBrowserPage(this.rpc, this.callbacks, args[0] as number), signal),
+        )
+      : undefined;
 
     try {
       return await this.rpc.call<T>(
@@ -82,12 +88,19 @@ export class ProxyBrowserCapability implements BrowserCapability {
           },
           collect,
           validate,
+          ...(automatic && collectAutomatic !== undefined
+            ? { automatic: { checks: [...automatic.checks], collect: collectAutomatic } }
+            : {}),
         },
         request.signal,
       );
     } finally {
       this.callbacks.release(collect);
       this.callbacks.release(validate);
+
+      if (collectAutomatic !== undefined) {
+        this.callbacks.release(collectAutomatic);
+      }
     }
   }
 }

@@ -292,7 +292,7 @@ describe('challenge solvers in order', () => {
     ).resolves.toBe('reader data');
     expect(solvers.solved).toEqual([]);
     expect(browsers.opened).toHaveLength(1);
-    expect(skips).toEqual([{ sourceId: 'test.fallback', reason: 'BROWSER_CHECK' }]);
+    expect(skips).toEqual([{ sourceId: 'test.fallback', reason: 'NEEDS_PERSON' }]);
 
     await expect(get(`${SITE}/search`)).resolves.toBe('direct /search');
     expect(solvers.solved).toEqual(['s1']);
@@ -417,6 +417,40 @@ describe('challenge solvers in order', () => {
     expect(solvers.asked.length).toBe(asked + 1);
     expect(outcomes().at(-1)).toBe('s1:undelivered');
     expect(solvers.solved).toEqual(['s1']);
+  });
+
+  it('takes the pages from the next solver that opened the site when the first does not deliver them', async () => {
+    await open(['offline', 'refused', 'clear'], true);
+    const deliver = solvers.page;
+
+    solvers.page = (request) => {
+      if (request.solver === 's2') {
+        throw new SolverAttemptError(undefined);
+      }
+
+      return deliver(request);
+    };
+    await expect(get(`${SITE}/work`)).resolves.toBe('delivered /work');
+    await expect(get(`${SITE}/chapters`)).resolves.toBe('delivered /chapters');
+    // Asked once for the site, not for each of its pages, and never reported as a failure of its own.
+    expect(solvers.asked.map(({ solver }) => solver)).toEqual(['s2', 's3', 's3']);
+    expect(outcomes()).toEqual(['s1:failed', 's2:refused', 's3:refused', 's3:delivered', 's3:delivered']);
+    expect(context.controls.pageDelivery()).toMatchObject({ solver: { id: 's3' } });
+  });
+
+  it.each([
+    ['clear', 'SERVER_BLOCKED', 0],
+    ['refused', 'INTERVENTION_EXPIRED', 1],
+  ] as const)('ends as usual when no solver that opened the site delivers pages (%s)', async (outcome, code, people) => {
+    await open([outcome], true);
+    solvers.page = () => {
+      throw new SolverAttemptError(undefined);
+    };
+    await expect(get(`${SITE}/work`)).rejects.toMatchObject({ code });
+    expect(browsers.opened).toHaveLength(people);
+    expect(solvers.asked).toHaveLength(1);
+    expect(context.controls.pageDelivery()).toBeUndefined();
+    expect(outcomes()).toEqual(['s1:refused']);
   });
 
   it('stops delivering when the solver leaves the list', async () => {

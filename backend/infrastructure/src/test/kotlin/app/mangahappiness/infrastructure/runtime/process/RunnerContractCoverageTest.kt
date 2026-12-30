@@ -17,7 +17,7 @@ class RunnerContractCoverageTest {
 
     @Test
     fun `the contract declares every supported level`() {
-        assertEquals(listOf("1.0", "1.1", "1.2", "1.3", "1.4"), contract.levels)
+        assertEquals(listOf("1.0", "1.1", "1.2", "1.3", "1.4", "1.5"), contract.levels)
     }
 
     @Test

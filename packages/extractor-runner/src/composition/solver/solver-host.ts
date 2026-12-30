@@ -20,8 +20,9 @@ import {
   networkKeyForProxy,
   PlaywrightBrowserController,
   SessionManager,
+  TrawlClient,
 } from '@manga-happiness/source-runtime';
-import type { RuntimeBrowser, RuntimeSession } from '@manga-happiness/source-runtime';
+import type { RuntimeBrowser, RuntimeSession, SiteCheckBrowser } from '@manga-happiness/source-runtime';
 import { FrameDecoder } from '../stdio/frame-decoder.js';
 import type { ProtocolOutput } from '../stdio/protocol-output.js';
 import { DeliveryFiles } from '../../infrastructure/deliveries/delivery-files.js';
@@ -37,11 +38,17 @@ interface OpenBrowser {
   observers: Map<string, () => void>;
 }
 
+/** A request for the browser of a challenge solver, which this process drives instead of a Chromium of its own. */
+type ServiceBrowser = Extract<SolverRequestMessage, { of: 'open-browser'; service: string }>;
+
 /** How long a held browser request waits for the source's decision before it continues. */
 const DECISION_TIMEOUT_MS = 5000;
+/** How long closing the browser of a solver holds its slot. */
+const CHECK_CLOSE_MS = 3000;
 
 /**
- * The solver process: the client of the challenge solvers, Chromium, the virtual display and human recovery. It
+ * The solver process: the client of the challenge solvers and of their browsers, Chromium, the virtual display and human
+ * recovery. It
  * never loads source code; the backend relays the runner's page calls to it, and cookies and delivered pages come in
  * and go out only as one-use delivery files of the runtime volume.
  */
@@ -51,6 +58,8 @@ export class SolverHost {
   private level?: ContractLevel;
   private settings?: SolverSettings;
   private browsers = new Map<string, OpenBrowser>();
+  /** Browsers of challenge solvers, in which a source passes a check of its site (since level 1.5). */
+  private checks = new Map<string, SiteCheckBrowser>();
   private decisions = new Map<string, (abort: boolean) => void>();
   private heartbeat?: ReturnType<typeof setInterval>;
   private ended = false;
@@ -114,7 +123,13 @@ export class SolverHost {
         }
 
         this.heartbeat = setInterval(
-          () => this.send({ t: 'heartbeat', at: Date.now(), rss: process.memoryUsage.rss(), operations: this.browsers.size }),
+          () =>
+            this.send({
+              t: 'heartbeat',
+              at: Date.now(),
+              rss: process.memoryUsage.rss(),
+              operations: this.browsers.size + this.checks.size,
+            }),
           1000,
         );
         this.send({ t: 'ready' });
@@ -141,7 +156,7 @@ export class SolverHost {
       case 'solve':
         return this.solve(message);
       case 'open-browser':
-        return this.open(message);
+        return 'service' in message ? this.openCheck(message) : this.open(message);
       case 'browser':
         return this.call(message.browser, message.request);
       case 'close-browser':
@@ -228,7 +243,45 @@ export class SolverHost {
     };
   }
 
-  private async open(message: Extract<SolverRequestMessage, { of: 'open-browser' }>) {
+  /** The browser starts with the cookies of the source's session that work with it, and closes at the end of its time. */
+  private async openCheck(message: ServiceBrowser) {
+    const session = await this.session(message.sourceId, message.identity, message.seed);
+    const browser = await new TrawlClient({ endpoint: message.endpoint }).open(session, {
+      url: message.url,
+      timeoutMs: message.timeoutMs,
+    });
+
+    this.checks.set(message.browser, browser);
+    browser.onLost(() => {
+      if (this.checks.delete(message.browser)) {
+        void browser.close();
+        this.send({ t: 'browser-lost', browser: message.browser });
+      }
+    });
+
+    return { browser: message.browser, vnc: false, userAgent: browser.userAgent };
+  }
+
+  private async callCheck(browser: SiteCheckBrowser, call: BrowserCall): Promise<BrowserCallResult> {
+    const { page } = browser;
+
+    switch (call.action) {
+      case 'goto':
+        await page.goto(call.url);
+
+        return {};
+      case 'evaluate':
+        return this.evaluate(page, call);
+      case 'pass':
+        return { passed: await page.pass(call.check, AbortSignal.timeout(call.timeoutMs)) };
+      case 'cookies':
+        return { delivery: await this.deliveries.write(await browser.cookies()) };
+      default:
+        throw new RunnerError('UNSUPPORTED_CAPABILITY', 422, 'The browser of a solver cannot do it');
+    }
+  }
+
+  private async open(message: Exclude<Extract<SolverRequestMessage, { of: 'open-browser' }>, ServiceBrowser>) {
     const display =
       message.human && !this.options.headless
         ? await VirtualDisplay.start(this.options.runtimeDirectory, message.browser, this.options.log)
@@ -268,6 +321,12 @@ export class SolverHost {
   }
 
   private async call(id: string, call: BrowserCall): Promise<BrowserCallResult> {
+    const check = this.checks.get(id);
+
+    if (check) {
+      return this.callCheck(check, call);
+    }
+
     const browser = this.browsers.get(id);
 
     if (!browser) {
@@ -318,6 +377,8 @@ export class SolverHost {
         return { challenge: await browser.handle.showsChallenge() };
       case 'evaluate':
         return this.evaluate(page, call);
+      case 'pass':
+        throw new RunnerError('UNSUPPORTED_CAPABILITY', 422, 'Only the browser of a solver passes checks of a site');
     }
   }
 
@@ -325,7 +386,10 @@ export class SolverHost {
    * Evaluates a source script in the page's main world within [call]'s time. A failure of the script answers
    * its reason only: the page's own error text never leaves this process.
    */
-  private async evaluate(page: RuntimeBrowser['page'], call: Extract<BrowserCall, { action: 'evaluate' }>): Promise<BrowserCallResult> {
+  private async evaluate(
+    page: Pick<RuntimeBrowser['page'], 'evaluate'>,
+    call: Extract<BrowserCall, { action: 'evaluate' }>,
+  ): Promise<BrowserCallResult> {
     if (!page.evaluate) {
       throw new RunnerError('UNSUPPORTED_CAPABILITY', 422, 'Page scripts are unavailable');
     }
@@ -361,6 +425,16 @@ export class SolverHost {
   }
 
   private async close(id: string, collectCookies: boolean) {
+    const check = this.checks.get(id);
+
+    if (check) {
+      this.checks.delete(id);
+      // A call nobody waits for may hold the session a while longer: it closes on its own, without holding the slot.
+      await Promise.race([check.close(), new Promise((resolve) => setTimeout(resolve, CHECK_CLOSE_MS).unref())]);
+
+      return { browser: id, delivery: null };
+    }
+
     const browser = this.browsers.get(id);
 
     this.browsers.delete(id);
@@ -397,9 +471,7 @@ export class SolverHost {
     this.ended = true;
     clearInterval(this.heartbeat);
 
-    for (const id of [...this.browsers.keys()]) {
-      await this.close(id, false).catch(() => {});
-    }
+    await Promise.all([...this.checks.keys(), ...this.browsers.keys()].map((id) => this.close(id, false).catch(() => {})));
 
     this.options.exit(code);
   }

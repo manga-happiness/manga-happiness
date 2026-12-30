@@ -7,6 +7,7 @@ import type { ProcessLog } from '../application/ports/process-log.js';
 import { RevisionRegistry } from '../infrastructure/sources/revision-registry.js';
 import { DeliveryFiles } from '../infrastructure/deliveries/delivery-files.js';
 import { RelayBrowserController } from '../infrastructure/relay/relay-browser-controller.js';
+import { RelaySiteCheckBrowsers } from '../infrastructure/relay/relay-site-check-browsers.js';
 import { RelaySolverClient } from '../infrastructure/relay/relay-solver-client.js';
 import { UnavailableBrowserController } from '../infrastructure/relay/unavailable-browser-controller.js';
 import { WorkerPool } from '../infrastructure/workers/worker-pool.js';
@@ -51,7 +52,12 @@ export class Runner {
       executor: this.pool,
       log,
       browser: options.relay ? new RelayBrowserController(options.relay, deliveries) : new UnavailableBrowserController(),
-      ...(options.relay ? { solver: new RelaySolverClient(options.relay, deliveries, now) } : {}),
+      ...(options.relay
+        ? {
+            solver: new RelaySolverClient(options.relay, deliveries, now),
+            siteChecks: new RelaySiteCheckBrowsers(options.relay, deliveries, now),
+          }
+        : {}),
       ...(options.openContext ? { openContext: options.openContext } : {}),
       waitOf: (operationId) => this.operations.waitOf(operationId),
       ...(options.userAgent ? { userAgent: options.userAgent } : {}),

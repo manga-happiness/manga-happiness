@@ -87,6 +87,12 @@ describe('standalone solver chain', () => {
     await expect(chain.deliver(target, { solver: 'gone', url: URL_, method: 'GET', priority: 'interactive' })).rejects.toMatchObject({
       solver: undefined,
     });
+
+    const challenges = new SolverChain([{ ...page.entry, pages: false }]);
+
+    await expect(challenges.deliver(target, { solver: 'page', url: URL_, method: 'GET', priority: 'interactive' })).rejects.toMatchObject({
+      solver: undefined,
+    });
   });
 
   it.each([
@@ -143,6 +149,22 @@ describe('standalone solver chain', () => {
     ];
 
     expect(parseStandaloneConfig({ ...base, solvers, pageDelivery: true })).toMatchObject({ solvers, pageDelivery: true });
+    const trawl = { endpoint: 'http://a:8191', service: 'TRAWL' };
+
+    for (const scopes of [undefined, ['SITE_CHECKS'], ['CHALLENGES', 'PAGES', 'SITE_CHECKS']]) {
+      expect(() => parseStandaloneConfig({ ...base, solvers: [{ ...trawl, ...(scopes ? { scopes } : {}) }] })).not.toThrow();
+    }
+
+    for (const refused of [
+      { ...trawl, service: 'OTHER' },
+      { ...trawl, scopes: [] },
+      { ...trawl, scopes: ['PAGES'] },
+      { ...trawl, scopes: ['EVERYTHING'] },
+      { endpoint: 'http://a:8191', scopes: ['SITE_CHECKS'] },
+    ]) {
+      expect(() => parseStandaloneConfig({ ...base, solvers: [refused] }), JSON.stringify(refused)).toThrow('scopes');
+    }
+
     expect(() => parseStandaloneConfig({ ...base, solvers, flareSolverr: { endpoint: 'http://c:8191' } })).toThrow('not both');
     expect(() => parseStandaloneConfig({ ...base, solvers: [{ name: 'without an endpoint' }] })).toThrow();
     expect(() => parseStandaloneConfig({ ...base, pageDelivery: 'yes' })).toThrow();

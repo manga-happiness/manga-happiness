@@ -5,15 +5,43 @@ import { assertJson, SourceError } from '@manga-happiness/extractor-sdk';
 import type { JsonValue } from '@manga-happiness/extractor-sdk';
 import type { StandaloneConfig } from './standalone-config.js';
 import type { BrowserAdmission } from '../domain/models/browser/browser-admission.js';
-import type { SolverQueue } from '../domain/models/solver/solver-queue.js';
+import { SolverQueue } from '../domain/models/solver/solver-queue.js';
 import type { OperationWait } from '../application/models/operation-wait.js';
 import type { StandaloneContext } from './standalone-context.js';
 import { PlaywrightBrowserController } from '../infrastructure/browser/playwright-browser-controller.js';
 import { createStandaloneContext, networkKeyForProxy } from './standalone.js';
 import { FlareSolverrClient } from '../infrastructure/solver/flare-solverr-client.js';
+import { SiteCheckChain } from '../infrastructure/solver/site-check-chain.js';
 import { SolverChain } from '../infrastructure/solver/solver-chain.js';
+import { TrawlClient } from '../infrastructure/solver/trawl-client.js';
 import { AtomicFileSessionStore } from '../infrastructure/sessions/atomic-file-session-store.js';
 import type { EphemeralStandaloneContext } from './ephemeral-standalone-context.js';
+
+type StandaloneSolver = NonNullable<StandaloneConfig['solvers']>[number];
+
+const SERVICE_SCOPES: Readonly<Record<string, NonNullable<StandaloneSolver['scopes']>>> = {
+  TRAWL: ['CHALLENGES', 'PAGES', 'SITE_CHECKS'],
+  FLARESOLVERR: ['CHALLENGES', 'PAGES'],
+};
+const DEFAULT_TIMEOUT_MS = 60000;
+
+const servicesOf = ({ service = 'FLARESOLVERR' }: StandaloneSolver) => SERVICE_SCOPES[service];
+
+/** What [solver] is used for: what it says or, without it, everything its service does. */
+const scopesOf = (solver: StandaloneSolver) => solver.scopes ?? servicesOf(solver) ?? [];
+
+function validScopes(solver: StandaloneSolver): boolean {
+  const offered = servicesOf(solver);
+  const scopes: unknown = scopesOf(solver);
+
+  return (
+    offered !== undefined &&
+    Array.isArray(scopes) &&
+    scopes.length > 0 &&
+    scopes.every((scope) => offered.includes(scope)) &&
+    (scopes.includes('CHALLENGES') || !scopes.includes('PAGES'))
+  );
+}
 
 export function parseStandaloneConfig(value: unknown): StandaloneConfig {
   assertJson(value);
@@ -112,6 +140,13 @@ export function parseStandaloneConfig(value: unknown): StandaloneConfig {
     throw new SourceError('INVALID_RESPONSE', 'solvers must be a list of endpoints, in the order to try them');
   }
 
+  if (config.solvers && !config.solvers.every(validScopes)) {
+    throw new SourceError(
+      'INVALID_RESPONSE',
+      'Every solver needs a known service and at least one of its scopes; PAGES also needs CHALLENGES',
+    );
+  }
+
   if (config.solvers && config.flareSolverr) {
     throw new SourceError('INVALID_RESPONSE', 'Use either flareSolverr or solvers, not both');
   }
@@ -162,15 +197,15 @@ export async function createStandaloneContextFromFile(
     ...(config.browser?.executablePath ? { executablePath: resolve(base, config.browser.executablePath) } : {}),
   });
   const networkKey = config.networkKey ?? networkKeyForProxy(config.identity?.proxy);
-  const solvers = config.solvers ?? (config.flareSolverr ? [{ name: 'FlareSolverr', ...config.flareSolverr }] : []);
-  const solver = solvers.length
-    ? new SolverChain(
-        solvers.map(({ name, ...options }, index) => ({
-          solver: { id: `solver-${index + 1}`, name: name ?? new URL(options.endpoint).host },
-          client: new FlareSolverrClient({ ...options, networkKey: options.networkKey ?? networkKey }),
-        })),
-      )
-    : undefined;
+  const configured: StandaloneSolver[] = config.solvers ?? (config.flareSolverr ? [{ name: 'FlareSolverr', ...config.flareSolverr }] : []);
+  const solvers = configured.map((solver, index) => ({
+    ...solver,
+    scopes: scopesOf(solver),
+    reference: { id: `solver-${index + 1}`, name: solver.name ?? new URL(solver.endpoint).host },
+  }));
+  const challengeSolvers = solvers.filter(({ scopes }) => scopes.includes('CHALLENGES'));
+  const checkSolvers = solvers.filter(({ scopes }) => scopes.includes('SITE_CHECKS'));
+  const solverQueue = runtimeOptions.solverQueue ?? new SolverQueue();
   const context = await createStandaloneContext({
     sourceId: config.sourceId,
     ...(config.language ? { language: config.language } : {}),
@@ -182,9 +217,35 @@ export async function createStandaloneContextFromFile(
     preferences: { ...config.preferences, ...preferenceOverrides },
     browser,
     ...(runtimeOptions.browserAdmission ? { browserAdmission: runtimeOptions.browserAdmission } : {}),
-    ...(solver ? { solver } : {}),
+    ...(challengeSolvers.length
+      ? {
+          solver: new SolverChain(
+            challengeSolvers.map(({ reference, scopes, endpoint, timeoutMs, ...solver }) => ({
+              solver: reference,
+              client: new FlareSolverrClient({
+                endpoint,
+                networkKey: solver.networkKey ?? networkKey,
+                ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+              }),
+              pages: scopes.includes('PAGES'),
+            })),
+          ),
+        }
+      : {}),
+    ...(checkSolvers.length
+      ? {
+          siteChecks: new SiteCheckChain(
+            checkSolvers.map(({ reference, endpoint, timeoutMs = DEFAULT_TIMEOUT_MS }) => ({
+              solver: reference,
+              client: new TrawlClient({ endpoint }),
+              timeoutMs,
+            })),
+            solverQueue,
+          ),
+        }
+      : {}),
     ...(config.pageDelivery ? { pageDelivery: () => true } : {}),
-    ...(runtimeOptions.solverQueue ? { solverQueue: runtimeOptions.solverQueue } : {}),
+    solverQueue,
     ...(runtimeOptions.waitOf ? { waitOf: runtimeOptions.waitOf } : {}),
     ...(config.requestsPerSecond !== undefined ? { requestsPerSecond: config.requestsPerSecond } : {}),
     ...(config.maxConcurrent !== undefined ? { maxConcurrent: config.maxConcurrent } : {}),

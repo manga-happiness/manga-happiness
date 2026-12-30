@@ -43,6 +43,9 @@
     "SessionStatus": "type",
     "SessionStore": "type",
     "sharedWithBrowser": "value",
+    "SiteCheckBrowser": "type",
+    "SiteCheckBrowsers": "type",
+    "SiteCheckOpening": "type",
     "SOLVER_QUEUE_MAX_LIMIT": "value",
     "SolverAttemptError": "value",
     "SolverClient": "type",
@@ -57,11 +60,13 @@
     "SolverRequest": "type",
     "SolverSkip": "type",
     "SolverTicket": "type",
+    "SolverUse": "type",
     "SolverWaitClass": "type",
     "StandaloneConfig": "type",
     "StandaloneContext": "type",
     "StandaloneRecovery": "value",
     "StoredSession": "type",
+    "TrawlClient": "value",
     "UserAgentOrigin": "type"
   }
 }

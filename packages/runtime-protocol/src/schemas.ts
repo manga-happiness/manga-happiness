@@ -18,6 +18,8 @@ import {
   PAGE_FORM_MAX_LENGTH,
   PROTOCOL_MAJOR,
   REQUEST_KINDS,
+  SITE_CHECK_SERVICES,
+  SITE_CHECKS,
   SOLVER_REQUEST_KINDS,
   USER_AGENT_ORIGINS,
   WAIT_CLASSES,
@@ -188,7 +190,10 @@ const error = object(
     message: { ...text, maxLength: 256 },
     retryable: boolean,
     httpStatus: { type: 'integer', minimum: 100, maximum: 599 },
-    /** For `SERVER_BLOCKED`: when the source's pause of verifications ends (epoch milliseconds). */
+    /**
+     * For `SERVER_BLOCKED`, when the source's pause of verifications ends; for `SOURCE_LIMITED`, when the site accepts
+     * the action again (epoch milliseconds).
+     */
     pausedUntil: uint,
   },
   ['code', 'message', 'retryable'],
@@ -396,8 +401,8 @@ const solverSettings = object(
   },
   ['flareSolverrTimeoutMs'],
 );
-/** Since level 1.2 a page also evaluates a source script (`evaluate`). */
-const browserCallSchema = (next: Next) => ({
+/** Since level 1.2 a page also evaluates a source script (`evaluate`); [more] are the actions a later level adds. */
+const browserCallSchema = (next: Next, more: Schema[] = []) => ({
   oneOf: [
     object({ action: { const: 'goto' }, url }),
     object({ action: { const: 'imageUrls' } }),
@@ -436,6 +441,7 @@ const browserCallSchema = (next: Next) => ({
           ),
         ]
       : []),
+    ...more,
   ],
 });
 const browserCall = browserCallSchema(false);
@@ -798,7 +804,7 @@ const baseDefinitions: Record<string, Schema> = {
 /** Since level 1.3: the language tag (BCP 47) of the source whose browser opens. */
 const browserLanguage = { type: 'string', maxLength: 35, pattern: '^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$' };
 /** What the runner asks the backend from level 1.2; [added] are the fields a later level adds to every browser. */
-const openBrowser = (added: Record<string, Schema> = {}): Schema => ({
+const openBrowser = (added: Record<string, Schema> = {}, more: Schema[] = []): Schema => ({
   oneOf: [
     message('open-browser', { ...browserSession, ...added }, browserSessionRequired),
     message(
@@ -812,10 +818,19 @@ const openBrowser = (added: Record<string, Schema> = {}): Schema => ({
       },
       [...automaticBrowserSessionRequired, 'wait'],
     ),
+    ...more,
   ],
 });
-/** What the backend asks a solver process from level 1.2; [added] as in [openBrowser], [solve] the same for `solve`. */
-const solverRequest = (added: Record<string, Schema> = {}, solve: Record<string, Schema> = {}, more: Schema[] = []): Schema => ({
+/**
+ * What the backend asks a solver process from level 1.2; [added] as in [openBrowser], [solve] the same for `solve`, [calls]
+ * the page actions a later level adds and [more] its other requests.
+ */
+const solverRequest = (
+  added: Record<string, Schema> = {},
+  solve: Record<string, Schema> = {},
+  more: Schema[] = [],
+  calls: Schema[] = [],
+): Schema => ({
   oneOf: [
     message(
       'request',
@@ -838,7 +853,7 @@ const solverRequest = (added: Record<string, Schema> = {}, solve: Record<string,
       ...automaticBrowserSessionRequired,
     ]),
     message('request', { rid, of: { const: 'close-browser' }, browser: id, collectCookies: boolean }),
-    message('request', { rid, of: { const: 'browser' }, browser: id, request: browserCallSchema(true) }),
+    message('request', { rid, of: { const: 'browser' }, browser: id, request: browserCallSchema(true, calls) }),
     message('request', { rid, of: { const: 'user-agent' } }),
     ...more,
   ],
@@ -890,6 +905,24 @@ const pageRequests: { properties: Record<string, Schema>; required: string[] }[]
 const solverEndpoint = { ...url, maxLength: 2048 };
 /** One-use delivery files of a delivered page: its content and its cookies. */
 const deliveredPage = { page: delivery, delivery };
+
+/** What the backend asks the solver process for a delivered page. */
+const deliverPageRequests = pageRequests.map(({ properties, required }) =>
+  message(
+    'request',
+    {
+      rid,
+      of: { const: 'deliver-page' },
+      sourceId,
+      ...properties,
+      identity: solverIdentity,
+      timeoutMs: { type: 'integer', minimum: 1000, maximum: 600000 },
+      seed: delivery,
+      endpoint: solverEndpoint,
+    },
+    ['rid', 'of', 'sourceId', ...required, 'identity', 'timeoutMs', 'endpoint'],
+  ),
+);
 
 /** Definitions that level 1.4 adds: several challenge solvers, and pages delivered by one of them. */
 const levelOneFourDefinitions: Record<string, Schema> = {
@@ -943,26 +976,7 @@ const levelOneFourDefinitions: Record<string, Schema> = {
   PageReady14: message('page-ready', { request: id, ...deliveredPage }),
   /** Every request names its own solver, so the handshake carries no settings. */
   SolverWelcome14: message('welcome', { level }),
-  SolverRequest14: solverRequest(
-    { language: browserLanguage },
-    { endpoint: solverEndpoint },
-    pageRequests.map(({ properties, required }) =>
-      message(
-        'request',
-        {
-          rid,
-          of: { const: 'deliver-page' },
-          sourceId,
-          ...properties,
-          identity: solverIdentity,
-          timeoutMs: { type: 'integer', minimum: 1000, maximum: 600000 },
-          seed: delivery,
-          endpoint: solverEndpoint,
-        },
-        ['rid', 'of', 'sourceId', ...required, 'identity', 'timeoutMs', 'endpoint'],
-      ),
-    ),
-  ),
+  SolverRequest14: solverRequest({ language: browserLanguage }, { endpoint: solverEndpoint }, deliverPageRequests),
   SolverReply14: {
     oneOf: Object.entries({ ...solverRepliesOf(true), 'deliver-page': object(deliveredPage) }).map(([kind, data]) =>
       message('reply', { rid, of: { const: kind }, data }),
@@ -970,11 +984,83 @@ const levelOneFourDefinitions: Record<string, Schema> = {
   },
 };
 
+/** Passes the check the open page shows. `timeoutMs` is what is left of the verification that asks. */
+const passCheck = object({
+  action: { const: 'pass' },
+  check: { enum: [...SITE_CHECKS] },
+  timeoutMs: { type: 'integer', minimum: 1, maximum: 3600000 },
+});
+/** What a page call answers from level 1.5: `passed` answers `pass`. */
+const browserAnswer = object(
+  { ...(solverRepliesOf(true).browser as { properties: Record<string, Schema> }).properties, passed: boolean },
+  [],
+);
+
+/** Definitions that level 1.5 adds: automatic browsers of a challenge solver, in which a source passes a check of its site. */
+const levelOneFiveDefinitions: Record<string, Schema> = {
+  OpenBrowser15: openBrowser({ language: browserLanguage }, [
+    message(
+      'open-browser',
+      {
+        ...automaticBrowserSession,
+        language: browserLanguage,
+        siteCheck: { const: true },
+        /** The solvers this verification already tried. */
+        exclude: list(id, 64),
+        wait: { enum: WAIT_CLASSES },
+        deadline: uint,
+      },
+      [...automaticBrowserSessionRequired, 'siteCheck', 'exclude', 'wait'],
+    ),
+  ]),
+  BrowserCall15: message('browser-call', { call: id, browser: id, request: browserCallSchema(true, [passCheck]) }),
+  BrowserOpened15: message('browser-opened', { browser: id, solver: solverReference, userAgent: { ...text, maxLength: 1024 } }, [
+    'browser',
+  ]),
+  BrowserResult15: message('browser-result', { call: id, result: browserAnswer }),
+  /** `solver` is the one that failed in a site check; without it no solver was left to try. */
+  BrowserClosed15: message(
+    'browser-closed',
+    { browser: id, delivery: { anyOf: [delivery, { type: 'null' }] }, lost: boolean, error: ref('Error'), solver: solverReference },
+    ['browser', 'delivery', 'lost'],
+  ),
+  SolverRequest15: solverRequest(
+    { language: browserLanguage },
+    { endpoint: solverEndpoint },
+    [
+      ...deliverPageRequests,
+      message(
+        'request',
+        {
+          rid,
+          of: { const: 'open-browser' },
+          ...automaticBrowserSession,
+          language: browserLanguage,
+          service: { enum: [...SITE_CHECK_SERVICES] },
+          endpoint: solverEndpoint,
+        },
+        ['rid', 'of', ...automaticBrowserSessionRequired, 'service', 'endpoint'],
+      ),
+    ],
+    [passCheck],
+  ),
+  /** The browser of a site check answers with the User-Agent it presents. */
+  SolverReply15: {
+    oneOf: Object.entries({
+      ...solverRepliesOf(true),
+      browser: browserAnswer,
+      'open-browser': object({ browser: id, vnc: boolean, userAgent: { ...text, maxLength: 1024 } }, ['browser', 'vnc']),
+      'deliver-page': object(deliveredPage),
+    }).map(([kind, data]) => message('reply', { rid, of: { const: kind }, data })),
+  },
+};
+
 const definitionsUntilOneTwo: Record<string, Schema> = { ...baseDefinitions, ...levelOneTwoDefinitions };
 const definitionsUntilOneThree: Record<string, Schema> = { ...definitionsUntilOneTwo, ...levelOneThreeDefinitions };
+const definitionsUntilOneFour: Record<string, Schema> = { ...definitionsUntilOneThree, ...levelOneFourDefinitions };
 
 /** Every definition of every level, by schema name. */
-export const definitions: Record<string, Schema> = { ...definitionsUntilOneThree, ...levelOneFourDefinitions };
+export const definitions: Record<string, Schema> = { ...definitionsUntilOneFour, ...levelOneFiveDefinitions };
 
 /**
  * Message catalogue by contract level and direction: `up` is what a process writes, `down` what
@@ -1108,6 +1194,23 @@ const levelOneFour = {
   },
 } as const;
 
+/** Level 1.5: checks of a site passed in an automatic browser of a challenge solver. */
+const levelOneFive = {
+  runner: {
+    up: { ...levelOneFour.runner.up, 'open-browser': 'OpenBrowser15', 'browser-call': 'BrowserCall15' },
+    down: {
+      ...levelOneFour.runner.down,
+      'browser-opened': 'BrowserOpened15',
+      'browser-result': 'BrowserResult15',
+      'browser-closed': 'BrowserClosed15',
+    },
+  },
+  solver: {
+    up: { ...levelOneFour.solver.up, reply: 'SolverReply15' },
+    down: { ...levelOneFour.solver.down, request: 'SolverRequest15' },
+  },
+} as const;
+
 /**
  * Message catalogue by contract level and direction: `up` is what a process writes, `down` what
  * the backend writes to it. The backend validates every JSON header by its `t` against this table.
@@ -1118,6 +1221,7 @@ export const messages = {
   [CONTRACT_LEVELS[2]]: levelOneTwo,
   [CONTRACT_LEVELS[3]]: levelOneThree,
   [CONTRACT_LEVELS[4]]: levelOneFour,
+  [CONTRACT_LEVELS[5]]: levelOneFive,
 } as const satisfies Record<string, Record<'runner' | 'solver', Record<'up' | 'down', Record<string, string>>>>;
 
 /**
@@ -1135,7 +1239,8 @@ export const schemas = Object.fromEntries([
   ...Object.keys(baseDefinitions).map((name) => [name, document(name, baseDefinitions)]),
   ...Object.keys(levelOneTwoDefinitions).map((name) => [name, document(name, definitionsUntilOneTwo)]),
   ...Object.keys(levelOneThreeDefinitions).map((name) => [name, document(name, definitionsUntilOneThree)]),
-  ...Object.keys(levelOneFourDefinitions).map((name) => [name, document(name, definitions)]),
+  ...Object.keys(levelOneFourDefinitions).map((name) => [name, document(name, definitionsUntilOneFour)]),
+  ...Object.keys(levelOneFiveDefinitions).map((name) => [name, document(name, definitions)]),
 ]) as Record<string, Schema>;
 
 /** The properties of [value] without the session binding (`sessionId` and `generation`). */

@@ -11,6 +11,7 @@ import type {
   PageRequest,
   RunnerDownMessage,
   RunnerUpMessage,
+  SiteCheckBrowserRequest,
   SolverIdentity,
   SolverReference,
   WaitClass,
@@ -27,6 +28,13 @@ interface SolverGrant {
   solver?: SolverReference;
 }
 
+/** An open browser; the one of a site check names its solver and how it presents itself (since level 1.5). */
+interface OpenedBrowser {
+  browser: string;
+  solver?: SolverReference;
+  userAgent?: string;
+}
+
 type Deferred<T> = { resolve: (value: T) => void; reject: (error: Error) => void };
 
 /**
@@ -37,7 +45,9 @@ export class BackendRelay {
   private solves = new Map<string, Deferred<SolverGrant>>();
   /** Pages asked of a solver, answered with the names of their one-use files. */
   private pages = new Map<string, Deferred<{ page: string; delivery: string }>>();
-  private opening = new Map<string, Deferred<void>>();
+  private opening = new Map<string, Deferred<Omit<OpenedBrowser, 'browser'>>>();
+  /** Openings of a site check, whose failure names its solver. */
+  private checking = new Set<string>();
   private browsers = new Map<string, RelayedBrowserEvents>();
   private calls = new Map<string, Deferred<BrowserCallResult>>();
   /** The level agreed in the handshake; until then the newest. */
@@ -82,20 +92,27 @@ export class BackendRelay {
 
   /**
    * Opens a browser in a solver process: one of an intervention, or (since level 1.2) the browser of an
-   * automatic task, which waits for its slot by `wait` and closes with the reason when none comes in time.
+   * automatic task, which waits for its slot by `wait` and closes with the reason when none comes in time. The one
+   * of a site check (since level 1.5) waits the same way and fails with a `SolverAttemptError`.
    */
   async openBrowser(
     request:
-      Omit<InterventionBrowserRequest, 'browser'> | (Omit<AutomaticBrowserRequest, 'browser'> & { wait: WaitClass; deadline?: number }),
+      | Omit<InterventionBrowserRequest, 'browser'>
+      | (Omit<AutomaticBrowserRequest, 'browser'> & { wait: WaitClass; deadline?: number })
+      | (Omit<SiteCheckBrowserRequest, 'browser'> & { wait: WaitClass; deadline?: number }),
     events: RelayedBrowserEvents,
     signal?: AbortSignal,
-  ): Promise<string> {
+  ): Promise<OpenedBrowser> {
     const browser = randomUUID();
 
     this.browsers.set(browser, events);
 
+    if ('siteCheck' in request) {
+      this.checking.add(browser);
+    }
+
     try {
-      await this.pending(
+      const opened = await this.pending(
         this.opening,
         browser,
         signal,
@@ -104,13 +121,15 @@ export class BackendRelay {
           this.send({ t: 'close-browser', browser });
         },
       );
+
+      return { browser, ...opened };
     } catch (error) {
       this.browsers.delete(browser);
 
       throw error;
+    } finally {
+      this.checking.delete(browser);
     }
-
-    return browser;
   }
 
   /** Since level 1.4: asks a solver for a page, in the same queue, and resolves with its one-use files. */
@@ -184,7 +203,12 @@ export class BackendRelay {
         return true;
       }
       case 'browser-opened':
-        this.settle(this.opening, message.browser, (call) => call.resolve());
+        this.settle(this.opening, message.browser, (call) =>
+          call.resolve({
+            ...(message.solver ? { solver: message.solver } : {}),
+            ...(message.userAgent ? { userAgent: message.userAgent } : {}),
+          }),
+        );
 
         return true;
       case 'browser-result':
@@ -200,13 +224,16 @@ export class BackendRelay {
 
         return true;
       case 'browser-closed': {
-        this.settle(this.opening, message.browser, (call) =>
-          call.reject(message.error ? openingFailure(message.error) : new SourceError('BROWSER_LOST', 'Browser could not be opened')),
-        );
+        const reason = message.error ? openingFailure(message.error) : new SourceError('BROWSER_LOST', 'Browser could not be opened');
+        // Whoever ran out of time in the queue tries no other solver; any other failure names its solver, or none left.
+        const late = !message.solver && reason.code === 'CHALLENGE_SOLVER_TIMEOUT';
+        const failed = this.checking.has(message.browser) && !late ? new SolverAttemptError(message.solver, reason) : reason;
+
+        this.settle(this.opening, message.browser, (call) => call.reject(failed));
         const events = this.browsers.get(message.browser);
 
         this.browsers.delete(message.browser);
-        events?.closed(message.lost, message.delivery);
+        events?.closed(message.lost, message.delivery, message.error ? reason : undefined);
 
         return true;
       }

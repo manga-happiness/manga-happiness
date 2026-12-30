@@ -158,20 +158,37 @@ download queue. Lost/expired state requires explicit source re-resolution.
 
 ## Challenge solvers and transfer limits
 
-`solvers` is an optional list of services that speak the FlareSolverr protocol, in
-the order to try them. Each entry has an `endpoint` and an optional `name`,
-`timeoutMs` and `networkKey`; `flareSolverr` is the short form of a list with one
-entry, and the two cannot be used together. A recognized Cloudflare challenge gets
-one attempt per intervention and solver, including failures/timeouts. The next
-solver is tried when one fails and when the real operation stays challenged with its
-solution. Ordinary 403s do not start solving. Source-specific reader verification
-goes straight to its browser criterion. Human recovery follows the last solver.
+`solvers` is an optional list of challenge solvers, in the order to try them. Each entry
+has an `endpoint` and an optional `name`, `timeoutMs`, `networkKey`, `service` and
+`scopes`. `service` is what the address speaks: `TRAWL` for trawl 2.0.0 or newer, or
+`FLARESOLVERR`, the default, for any service with only the FlareSolverr protocol.
+`scopes` says what the solver is used for and defaults to everything its service does:
+
+- `CHALLENGES`: the page Cloudflare shows in place of a site.
+- `PAGES`: pages for `pageDelivery`; it needs `CHALLENGES`.
+- `SITE_CHECKS`, only with `TRAWL`: a check the site itself asks for one action.
+
+`flareSolverr` is the short form of a list with one `FLARESOLVERR` entry, and the two
+cannot be used together. A recognized Cloudflare challenge gets one attempt per
+intervention and solver, including failures/timeouts. The next solver is tried when one
+fails and when the real operation stays challenged with its solution. Ordinary 403s do
+not start solving. Human recovery follows the last solver.
+
+A source's own verification goes to the automatic way it declares
+(`BrowserRequest.automatic`) in the browser of the first solver with `SITE_CHECKS`, and
+otherwise straight to its browser criterion. One browser runs that way from start to
+end, with the cookies and proxy of the session. A solver that fails before the source
+asks to pass the check leads to the next one, and after it only to a person, because
+sites count the checks left unfinished. On success the session takes the browser's
+cookies and User-Agent before `resolve` answers. `SOURCE_LIMITED` and `HTTP_ERROR` from
+the source end the verification without a person. Other hosts pass their own
+`siteChecks` to `createStandaloneContext`.
 
 A session keeps the User-Agent of the solution it uses with its cookies. Browsers
 never present it: before one opens, the session returns to the User-Agent it had,
 without the Cloudflare cookies and with every other one.
 
-`pageDelivery: true` lets the first solver that opened a site request its pages while
+`pageDelivery: true` lets the first solver with `PAGES` that opened a site request its pages while
 the site refuses this machine with every solution, for 20 minutes at a time. Requests
 still leave directly first. Only a `GET` or a form `POST` the solver can make as the
 source did is delivered, never an image, and a page that does not arrive is a failure.

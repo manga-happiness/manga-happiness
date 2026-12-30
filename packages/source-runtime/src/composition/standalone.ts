@@ -8,6 +8,7 @@ import { PlaywrightBrowserController } from '../infrastructure/browser/playwrigh
 import type { BrowserAdmission } from '../domain/models/browser/browser-admission.js';
 import type { BrowserController } from '../application/ports/browser-controller.js';
 import type { BrowserIdentityBinding } from '../application/ports/browser-identity-binding.js';
+import type { SiteCheckBrowsers } from '../application/ports/site-check-browsers.js';
 import type { SolverClient } from '../application/ports/solver-client.js';
 import type { SolverQueue } from '../domain/models/solver/solver-queue.js';
 import type { SolverReport } from '../domain/models/solver/solver-report.js';
@@ -59,6 +60,8 @@ export async function createStandaloneContext(options: {
   browser?: BrowserController & BrowserIdentityBinding;
   browserAdmission?: BrowserAdmission;
   solver?: SolverClient;
+  /** The automatic browsers in which a source passes a check of its site. */
+  siteChecks?: SiteCheckBrowsers;
   /** Process-wide queue shared by every source; a private queue of one slot otherwise. */
   solverQueue?: SolverQueue;
   /** Whether a solver may deliver the source's pages while its site refuses the server; read at each use. Off by default. */
@@ -111,6 +114,7 @@ export async function createStandaloneContext(options: {
     delivery,
     ...(options.onSolver ? { onSolver: options.onSolver } : {}),
     ...(options.onSolversSkipped ? { onSolversSkipped: options.onSolversSkipped } : {}),
+    ...(options.siteChecks ? { siteChecks: options.siteChecks } : {}),
     ...(options.waitOf ? { waitOf: options.waitOf } : {}),
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.pollIntervalMs !== undefined ? { pollIntervalMs: options.pollIntervalMs } : {}),
@@ -145,7 +149,13 @@ export async function createStandaloneContext(options: {
           delivery,
           (request) => automatic.deliver(session, request),
           (solver, delivered, durationMs) =>
-            options.onSolver?.({ sourceId: options.sourceId, solver, outcome: delivered ? 'delivered' : 'undelivered', durationMs }),
+            options.onSolver?.({
+              sourceId: options.sourceId,
+              solver,
+              use: 'page',
+              outcome: delivered ? 'delivered' : 'undelivered',
+              durationMs,
+            }),
           () => clock.now(),
         ),
       ),

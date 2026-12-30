@@ -22,6 +22,12 @@ object ContractLevels {
      */
     const val LEVEL_1_4 = "1.4"
 
+    /**
+     * Automatic browsers of a challenge solver, in which a source passes a check of its site (`siteCheck` of
+     * `open-browser`, `solver` and `userAgent` of its answers, the `pass` action and `service` of the solver's browser).
+     */
+    const val LEVEL_1_5 = "1.5"
+
     /** Methods a level added after `1.0`, by the level that added them. */
     private val METHOD_LEVELS = mapOf("getChapterThumbnail" to LEVEL_1_2)
 

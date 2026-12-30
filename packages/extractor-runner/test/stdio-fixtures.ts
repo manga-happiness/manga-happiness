@@ -186,6 +186,57 @@ export const createSource = defineSource(manifest, (context) => ({
 export const sources = { [manifest.id]: { manifest, createSource } };`;
 }
 
+/**
+ * A source whose reader asks for a check of the site: it offers an automatic way through it beside the one of a person,
+ * binds what it authorizes to the session once the check answers and refuses it in any other generation, as real ones do.
+ */
+export function siteCheckModule(base: string): string {
+  return `
+import { defineSource, SourceError } from '@manga-happiness/extractor-sdk';
+export const manifest = ${JSON.stringify(browserManifest)};
+const base = ${JSON.stringify(base)};
+export const createSource = defineSource(manifest, (context) => ({
+  async getSearchManga() { return { page: 1, hasNextPage: false, items: [] }; },
+  async getMangaUpdate(input) { return { manga: input.manga }; },
+  async getPageList(chapter, options) {
+    const reader = await context.browser.resolve({
+      url: base + '/reader',
+      origin: base,
+      reason: 'Reader verification',
+      reference: { chapterId: chapter.id },
+      timeoutMs: 30000,
+      operationId: options?.operationId,
+      signal: options?.signal,
+      async collect(page, signal) {
+        await page.goto(base + '/page', signal);
+        return { by: 'person', pages: (await page.imageUrls()).length };
+      },
+      automatic: {
+        checks: ['turnstile'],
+        async collect(page, signal) {
+          await page.goto(base + '/reader', signal);
+          const state = await page.evaluate('() => "reader-state"', undefined, signal);
+          if (state.limited) throw new SourceError('SOURCE_LIMITED', 'The site makes its visitors wait', { pausedUntil: state.limited });
+          if (!(await page.pass('turnstile', signal))) throw new SourceError('BROWSER_FAILED', 'The check did not pass');
+          return page.evaluate('() => "reader-pages"', undefined, signal);
+        },
+      },
+      validate: (result) => result.pages > 0,
+    });
+    const { generation } = context.sessionScope;
+    return Array.from({ length: reader.pages }, (_, index) => ({
+      sourceId: manifest.id, id: chapter.id + ':' + index, chapterId: chapter.id, index, url: base + '/reader',
+      imageUrl: base + '/image.png', metadata: { generation, by: reader.by },
+    }));
+  },
+  async getImage(page) {
+    if (page.metadata.generation !== context.sessionScope.generation) throw new SourceError('STALE_SESSION', 'Authorized for another session');
+    throw new SourceError('HTTP_ERROR', 'Reached the image as ' + page.metadata.by, { status: 418 });
+  },
+}));
+export const sources = { [manifest.id]: { manifest, createSource } };`;
+}
+
 /** Writes a package into `<root>/<hash>/files` as the backend store does. */
 export async function storePackage(root: string, module: string, declared: PackageManifest = manifest): Promise<string> {
   const hash = createHash('sha256').update(module).update(JSON.stringify(declared)).digest('hex');

@@ -1,5 +1,5 @@
 import { SourceError, systemClock } from '@manga-happiness/extractor-sdk';
-import type { Clock } from '@manga-happiness/extractor-sdk';
+import type { Clock, SessionCookieInput } from '@manga-happiness/extractor-sdk';
 import type { AutomaticRecoveryResult } from '../models/automatic-recovery-result.js';
 import type { SolverClient } from '../ports/solver-client.js';
 import { IdentityService } from './identity-service.js';
@@ -50,6 +50,26 @@ export class AutomaticRecovery {
   /** Leaves the identity of a solver's solution, which the site refused or a browser cannot present. */
   async leaveSolution(session: RuntimeSession): Promise<void> {
     await this.identities.leaveSolution(session);
+  }
+
+  /**
+   * Gives [session] the User-Agent and cookies of a solver's browser that passed a check of the site, together, as those
+   * of a solution. Fails when someone configured the session meanwhile or its identity refuses them.
+   */
+  async adoptCheck(session: RuntimeSession, browser: { userAgent: string; cookies: SessionCookieInput[] }): Promise<void> {
+    const { proxy } = session.identity;
+    const { applied, reason } = await this.identities.applySolverResult(session, {
+      generation: session.generation,
+      ...browser,
+      networkKey: session.scope.networkKey,
+      ...(proxy ? { proxy } : {}),
+    });
+
+    if (!applied) {
+      throw new SourceError('IDENTITY_CONFLICT', 'The session cannot use the identity of the solver', {
+        reason: reason ?? 'INCOMPATIBLE_SOLUTION',
+      });
+    }
   }
 
   /** One attempt per verification and solver: the first solver in order that `request.exclude` does not name. */

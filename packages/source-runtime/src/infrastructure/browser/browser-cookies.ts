@@ -1,7 +1,7 @@
 import type { Cookie } from 'playwright';
 import type { SessionCookieInput } from '@manga-happiness/extractor-sdk';
 
-export function browserCookieInput(cookie: Cookie): SessionCookieInput {
+export function browserCookieInput(cookie: Omit<Cookie, 'sameSite'> & Partial<Pick<Cookie, 'sameSite'>>): SessionCookieInput {
   const host = cookie.domain.replace(/^\./, '');
   const attributes = [`${cookie.name}=${cookie.value}`, `Path=${cookie.path}`];
 

@@ -1,5 +1,5 @@
 import { SourceError, UnsupportedCapabilityError } from '@manga-happiness/extractor-sdk';
-import type { BrowserPage, FetchDestination, JsonObject, JsonValue } from '@manga-happiness/extractor-sdk';
+import type { AutomaticCheckPage, BrowserPage, FetchDestination, JsonObject, JsonValue, SiteCheck } from '@manga-happiness/extractor-sdk';
 import { RunnerError } from '../../domain/models/runtime/runner-error.js';
 import { fromThreadError } from '../../domain/services/wire-errors.js';
 import type { ThreadError } from '../../domain/models/runtime/thread-error.js';
@@ -16,11 +16,13 @@ interface OpenBody {
   usedAt: number;
 }
 
-interface OpenPage {
-  worker: number;
-  page: BrowserPage & { decide?(decision: string, abort: boolean): void };
-  observers: Map<string, () => void>;
-}
+/**
+ * A page a worker drives. The one of a site check is told apart by how it was opened, never by its methods: the pages of
+ * a relayed browser have those of both.
+ */
+type OpenPage = { worker: number; observers: Map<string, () => void> } & (
+  { check: false; page: BrowserPage & { decide?(decision: string, abort: boolean): void } } | { check: true; page: AutomaticCheckPage }
+);
 
 /** Bodies nobody reads for this long are cancelled, so an abandoned response never holds a socket. */
 const BODY_IDLE_MS = 120000;
@@ -61,7 +63,11 @@ export class SourceWorkerHost implements WorkerHost {
     rpc.handle('page.decision', (value) => {
       const { page, decision, abort } = value as { page: number; decision: string; abort: boolean };
 
-      this.pages.get(page)?.page.decide?.(decision, abort);
+      const open = this.pages.get(page);
+
+      if (open && !open.check) {
+        open.page.decide?.(decision, abort);
+      }
     });
   }
 
@@ -207,11 +213,13 @@ export class SourceWorkerHost implements WorkerHost {
       request,
       collect,
       validate,
+      automatic,
     } = value as {
       binding: string;
       request: { url: string; origin: string; reason: string; reference: JsonObject; timeoutMs: number; operationId?: string };
       collect: number;
       validate: number;
+      automatic?: { checks: SiteCheck[]; collect: number };
     };
     const binding = this.binding(key);
     const browser = binding.context.browser;
@@ -220,25 +228,33 @@ export class SourceWorkerHost implements WorkerHost {
       throw new UnsupportedCapabilityError('browser');
     }
 
-    const resolved = browser.resolve({
-      ...request,
-      signal,
-      collect: async (page, collecting) => {
-        const id = this.nextPage++;
+    const collecting = async (callback: number, opened: Pick<OpenPage, 'check' | 'page'>, running: AbortSignal) => {
+      const id = this.nextPage++;
 
-        this.pages.set(id, { worker, page, observers: new Map() });
+      this.pages.set(id, { ...opened, worker, observers: new Map() } as OpenPage);
 
-        try {
-          return (await rpc.call('callback', { id: collect, args: [id] }, collecting)) as never;
-        } finally {
-          this.releasePage(id);
-        }
-      },
-      validate: async (result) => (await rpc.call('callback', { id: validate, args: [result] })) === true,
-    });
+      try {
+        return (await rpc.call('callback', { id: callback, args: [id] }, running)) as never;
+      } finally {
+        this.releasePage(id);
+      }
+    };
 
     try {
-      return await resolved;
+      return await browser.resolve({
+        ...request,
+        signal,
+        collect: (page, running) => collecting(collect, { check: false, page }, running),
+        validate: async (result) => (await rpc.call('callback', { id: validate, args: [result] })) === true,
+        ...(automatic
+          ? {
+              automatic: {
+                checks: automatic.checks,
+                collect: (page, running) => collecting(automatic.collect, { check: true, page }, running),
+              },
+            }
+          : {}),
+      });
     } finally {
       this.announceSession(rpc, binding);
     }
@@ -286,7 +302,7 @@ export class SourceWorkerHost implements WorkerHost {
       run: async (page, running) => {
         const id = this.nextPage++;
 
-        this.pages.set(id, { worker, page, observers: new Map() });
+        this.pages.set(id, { check: false, worker, page, observers: new Map() });
 
         try {
           return (await rpc.call('callback', { id: run, args: [id] }, running)) as JsonValue;
@@ -360,6 +376,7 @@ export class SourceWorkerHost implements WorkerHost {
         url?: string;
         script?: string;
         argument?: JsonValue;
+        check?: SiteCheck;
         observer?: string;
         filter?: { urlPrefix: string; maxBodyBytes?: number; maxResponses?: number };
       };
@@ -370,19 +387,35 @@ export class SourceWorkerHost implements WorkerHost {
       throw new RunnerError('BROWSER_LOST', 409, 'The browser page is no longer available');
     }
 
+    const { page } = open;
+
     switch (call.action) {
       case 'goto':
-        await open.page.goto(call.url!, signal);
+        await page.goto(call.url!, signal);
 
         return {};
-      case 'imageUrls':
-        return { urls: await open.page.imageUrls() };
       case 'evaluate':
-        if (!open.page.evaluate || typeof call.script !== 'string') {
+        if (!page.evaluate || typeof call.script !== 'string') {
           throw new UnsupportedCapabilityError('evaluate');
         }
 
-        return { value: await open.page.evaluate(call.script, call.argument, signal) };
+        return { value: await page.evaluate(call.script, call.argument, signal) };
+      case 'pass':
+        if (!open.check || !call.check) {
+          throw new UnsupportedCapabilityError('siteChecks');
+        }
+
+        return { passed: await open.page.pass(call.check, signal) };
+    }
+
+    // The browser of a site check observes nothing: a source records what it needs with its own script.
+    if (open.check) {
+      throw new UnsupportedCapabilityError(call.action);
+    }
+
+    switch (call.action) {
+      case 'imageUrls':
+        return { urls: await open.page.imageUrls() };
       case 'observeResources':
         open.observers.set(
           call.observer!,

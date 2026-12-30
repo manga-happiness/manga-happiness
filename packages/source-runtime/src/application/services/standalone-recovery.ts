@@ -26,6 +26,9 @@ import type { SolverWaitClass } from '../../domain/models/solver/solver-wait-cla
 import type { AddressFamily } from '../../domain/models/session/address-family.js';
 import { AddressFamilyTrial } from '../../domain/models/session/address-family-trial.js';
 import type { PageDelivery } from '../../domain/models/session/page-delivery.js';
+import type { SiteCheckBrowser } from '../ports/site-check-browser.js';
+import type { SiteCheckBrowsers } from '../ports/site-check-browsers.js';
+import { SolverAttemptError } from '../../domain/models/solver/solver-attempt-error.js';
 import type { SolverReference } from '../../domain/models/solver/solver-reference.js';
 import type { SolverReport } from '../../domain/models/solver/solver-report.js';
 import type { SolverSkip } from '../../domain/models/solver/solver-skip.js';
@@ -68,8 +71,8 @@ interface RecoveryEntry {
 
 /** What the solvers came to when the site refused the server with the solution of every one of them. */
 interface Refusal {
-  /** The first solver in order that opened the site, once any did. */
-  solver?: SolverReference;
+  /** The solvers that opened the site, in order. */
+  solvers: SolverReference[];
   opened: boolean;
   /** Whether a solver that opened the site met a challenge there; a person would then have one to solve. */
   challenged: boolean;
@@ -120,6 +123,9 @@ function endReasonOf(reason: unknown): InterventionEndReason {
     case 'CANCELLED':
     case 'STALE_SESSION':
       return 'CANCELLED';
+    // The operation ended with the site's own answer; no browser failed.
+    case 'SOURCE_LIMITED':
+      return 'NO_LONGER_NEEDED';
     default:
       return 'BROWSER_FAILED';
   }
@@ -146,6 +152,7 @@ export class StandaloneRecovery {
   private delivery: PageDelivery | undefined;
   private report: (report: SolverReport) => void;
   private skipped: (skip: SolverSkip) => void;
+  private siteChecks: SiteCheckBrowsers | undefined;
 
   constructor(
     private browser: BrowserController,
@@ -168,6 +175,8 @@ export class StandaloneRecovery {
       onSolver?: (report: SolverReport) => void;
       /** Receives why a verification asked no solver. */
       onSolversSkipped?: (skip: SolverSkip) => void;
+      /** The automatic browsers in which a source passes a check of its site, tried before a person. */
+      siteChecks?: SiteCheckBrowsers;
     } = {},
   ) {
     this.clock = options.clock ?? systemClock;
@@ -181,6 +190,7 @@ export class StandaloneRecovery {
     this.delivery = options.delivery;
     this.report = options.onSolver ?? (() => {});
     this.skipped = options.onSolversSkipped ?? (() => {});
+    this.siteChecks = options.siteChecks;
 
     if (![this.timeoutMs, this.pollIntervalMs, this.capacity].every((n) => Number.isSafeInteger(n) && n > 0)) {
       throw new RangeError('Intervention timeout, polling and capacity must be positive integers');
@@ -491,8 +501,14 @@ export class StandaloneRecovery {
   ): Promise<T> {
     options.signal?.throwIfAborted();
     const humanAvailable = this.browser.humanAvailable !== false;
+    const skip = error.code === 'CHALLENGE' ? undefined : this.checkSkip(session, browserRequest);
+    const automatic = error.code === 'CHALLENGE' ? this.automatic.canAttempt(session) : !skip;
 
-    if (!humanAvailable && (error.code !== 'CHALLENGE' || !this.automatic.canAttempt(session))) {
+    if (!humanAvailable && !automatic) {
+      if (skip) {
+        this.skipped({ sourceId: session.scope.sourceId, reason: skip });
+      }
+
       throw browserUnavailable();
     }
 
@@ -775,26 +791,7 @@ export class StandaloneRecovery {
         throw new SourceError('STALE_SESSION', 'Identity changed while completing browser validation');
       }
 
-      for (const [id, retained] of this.results) {
-        if (retained.expiresAt <= this.clock.now()) {
-          this.results.delete(id);
-        }
-      }
-
-      if (this.results.size >= 1000) {
-        this.results.delete(this.results.keys().next().value!);
-      }
-
-      this.results.set(candidate.id, {
-        operationId: candidate.id,
-        sessionId: entry.session.id,
-        generation: entry.session.generation,
-        interventionId: entry.id,
-        reference: structuredClone(request.reference),
-        result: structuredClone(result),
-        expiresAt: this.clock.now() + 300000,
-      });
-      this.publish(entry, { resultAvailable: true });
+      this.retain(entry, candidate.id, request, result);
     } else {
       entry.sessionValidated = true;
     }
@@ -802,18 +799,7 @@ export class StandaloneRecovery {
     entry.waiters.delete(candidate.id);
     candidate.dispose();
 
-    for (const waiter of entry.waiters.values()) {
-      if (waiter.browserRequest) {
-        continue;
-      }
-
-      entry.waiters.delete(waiter.id);
-      waiter.dispose();
-      const signal = waiter.signal ? AbortSignal.any([waiter.signal, entry.controller.signal]) : entry.controller.signal;
-
-      void waiter.operation(signal).then(waiter.resolve, waiter.reject);
-    }
-
+    this.repeatOperations(entry);
     const completed = !entry.waiters.size;
 
     if (completed) {
@@ -830,6 +816,45 @@ export class StandaloneRecovery {
     candidate.resolve(result);
 
     return completed;
+  }
+
+  /** Keeps the result of a browser verification for the operation that asked for it, in the session as it is now. */
+  private retain(entry: RecoveryEntry, operationId: string, request: BrowserRequest, result: JsonValue): void {
+    for (const [id, retained] of this.results) {
+      if (retained.expiresAt <= this.clock.now()) {
+        this.results.delete(id);
+      }
+    }
+
+    if (this.results.size >= 1000) {
+      this.results.delete(this.results.keys().next().value!);
+    }
+
+    this.results.set(operationId, {
+      operationId,
+      sessionId: entry.session.id,
+      generation: entry.session.generation,
+      interventionId: entry.id,
+      reference: structuredClone(request.reference),
+      result: structuredClone(result),
+      expiresAt: this.clock.now() + 300000,
+    });
+    this.publish(entry, { resultAvailable: true });
+  }
+
+  /** Repeats, with the session as it is now, the operations that waited for this verification without a browser of their own. */
+  private repeatOperations(entry: RecoveryEntry): void {
+    for (const waiter of entry.waiters.values()) {
+      if (waiter.browserRequest) {
+        continue;
+      }
+
+      entry.waiters.delete(waiter.id);
+      waiter.dispose();
+      const signal = waiter.signal ? AbortSignal.any([waiter.signal, entry.controller.signal]) : entry.controller.signal;
+
+      void waiter.operation(signal).then(waiter.resolve, waiter.reject);
+    }
   }
 
   private async run(entry: RecoveryEntry): Promise<void> {
@@ -858,17 +883,14 @@ export class StandaloneRecovery {
       const reason = entry.snapshot.reason;
       const challenge = reason === 'CHALLENGE';
 
-      entry.automatic = challenge;
-
-      if (!challenge) {
-        this.skipped({ sourceId: entry.session.scope.sourceId, reason: 'BROWSER_CHECK' });
-      }
-
+      entry.automatic = true;
       const refusal = challenge ? await this.trySolvers(entry, { start: startDeadline, stop: () => clearTimeout(timeout) }) : 'BROWSER';
 
-      if (refusal === 'DONE') {
+      if (refusal === 'DONE' || (refusal === 'BROWSER' && (await this.trySiteChecks(entry)))) {
         return;
       }
+
+      entry.automatic = challenge;
 
       // No solution got the server through, and the browser below presents its own User-Agent, never a solver's.
       await this.automatic.leaveSolution(entry.session);
@@ -1040,6 +1062,225 @@ export class StandaloneRecovery {
     }
   }
 
+  /** Why a check of the site asked by [request] goes straight to a person, or nothing when a solver may pass it. */
+  private checkSkip(session: RuntimeSession, request: BrowserRequest | undefined): SolverSkip['reason'] | undefined {
+    if (!request?.automatic?.checks.length) {
+      return 'NEEDS_PERSON';
+    }
+
+    if (session.identity.policy === 'fixed') {
+      return 'OWN_USER_AGENT';
+    }
+
+    return this.siteChecks?.available ? undefined : 'NO_SITE_CHECK_SOLVER';
+  }
+
+  /**
+   * Passes the checks the site itself asks for in the browsers of the solvers, one operation at a time and whoever waits
+   * on screen first. True when no operation is left waiting; false when a person has to go on with the others.
+   */
+  private async trySiteChecks(entry: RecoveryEntry): Promise<boolean> {
+    for (;;) {
+      entry.controller.signal.throwIfAborted();
+      const waiting = [...entry.waiters.values()].filter(({ browserRequest }) => browserRequest);
+      const waiter = waiting.find(({ wait }) => wait.wait === 'interactive') ?? waiting[0];
+
+      if (!waiter) {
+        break;
+      }
+
+      const reason = this.checkSkip(entry.session, waiter.browserRequest);
+
+      if (reason) {
+        this.skipped({ sourceId: entry.session.scope.sourceId, reason });
+
+        return false;
+      }
+
+      await this.transition(entry, 'AUTO_SOLVING');
+
+      if (!(await this.trySiteCheck(entry, waiter))) {
+        return false;
+      }
+    }
+
+    this.repeatOperations(entry);
+    entry.finished = true;
+    this.publish(entry, { state: 'RESOLVED', sessionValidated: false, endReason: 'RESOLVED' });
+    await entry.session.setStatus('UNVALIDATED');
+
+    return true;
+  }
+
+  /**
+   * One operation's check, in the first solver that gets as far as beginning it: the site counts every check that begins
+   * and does not end, so a second solver never repeats it. False when only a person is left to try.
+   */
+  private async trySiteCheck(entry: RecoveryEntry, waiter: Waiter): Promise<boolean> {
+    const request = waiter.browserRequest!;
+    const signal = waiter.signal ? AbortSignal.any([waiter.signal, entry.controller.signal]) : entry.controller.signal;
+    const { sourceId } = entry.session.scope;
+    const tried: string[] = [];
+
+    for (;;) {
+      const startedAt = this.clock.now();
+      let opened: Awaited<ReturnType<SiteCheckBrowsers['open']>>;
+
+      try {
+        opened = await this.siteChecks!.open(
+          entry.session,
+          {
+            url: request.url,
+            timeoutMs: request.timeoutMs,
+            wait: waiter.wait,
+            exclude: tried,
+            ...(this.language ? { language: this.language } : {}),
+          },
+          signal,
+        );
+      } catch (error) {
+        entry.controller.signal.throwIfAborted();
+
+        if (!entry.waiters.has(waiter.id)) {
+          return true;
+        }
+
+        if (!(error instanceof SolverAttemptError)) {
+          throw error;
+        }
+
+        if (!error.solver) {
+          if (!tried.length) {
+            this.skipped({ sourceId, reason: 'NO_SITE_CHECK_SOLVER' });
+          }
+
+          return false;
+        }
+
+        this.report({ sourceId, solver: error.solver, use: 'site-check', outcome: 'failed', durationMs: this.clock.now() - startedAt });
+        tried.push(error.solver.id);
+        continue;
+      }
+
+      const { solver, browser } = opened;
+      const report = (outcome: SolverReport['outcome']) =>
+        this.report({ sourceId, solver, use: 'site-check', outcome, durationMs: this.clock.now() - startedAt });
+      let begun = false;
+
+      try {
+        const result = await this.collectAutomatically(request, browser, signal, () => (begun = true));
+
+        // The identity moves before the source goes on, so what it authorizes next belongs to the session as it is then.
+        await this.automatic.adoptCheck(entry.session, { userAgent: browser.userAgent, cookies: await browser.cookies() });
+        signal.throwIfAborted();
+        entry.generation = entry.session.generation;
+        report('passed');
+        this.retain(entry, waiter.id, request, result);
+        entry.waiters.delete(waiter.id);
+        waiter.dispose();
+        waiter.resolve(result);
+
+        return true;
+      } catch (error) {
+        entry.controller.signal.throwIfAborted();
+
+        if (!entry.waiters.has(waiter.id)) {
+          return true;
+        }
+
+        const code = error instanceof SourceError ? error.code : undefined;
+
+        // The site makes this visitor wait, or refuses for a reason nobody could solve: that is the operation's answer.
+        if (code === 'SOURCE_LIMITED' || code === 'HTTP_ERROR' || code === 'STALE_SESSION') {
+          report(code === 'SOURCE_LIMITED' ? 'limited' : begun ? 'unpassed' : 'failed');
+
+          if (code !== 'HTTP_ERROR' || entry.waiters.size === 1) {
+            entry.endReason ??= code === 'STALE_SESSION' ? 'CANCELLED' : 'NO_LONGER_NEEDED';
+            this.publish(entry, { lastError: code });
+
+            throw error;
+          }
+
+          entry.waiters.delete(waiter.id);
+          waiter.dispose();
+          this.publish(entry, { lastError: code, operationIds: entry.snapshot.operationIds.filter((id) => id !== waiter.id) });
+          waiter.reject(error);
+
+          return true;
+        }
+
+        report(begun ? 'unpassed' : 'failed');
+        this.publish(entry, { lastError: code ?? 'VALIDATION_FAILED' });
+
+        if (begun) {
+          return false;
+        }
+
+        tried.push(solver.id);
+      } finally {
+        await browser.close().catch(() => {});
+      }
+    }
+  }
+
+  /** The valid result of the source's automatic way in [browser]; [begin] runs when it asks to pass a check. */
+  private async collectAutomatically(
+    request: BrowserRequest,
+    browser: SiteCheckBrowser,
+    signal: AbortSignal,
+    begin: () => void,
+  ): Promise<JsonValue> {
+    const { checks, collect } = request.automatic!;
+    const lost = new AbortController();
+    const stop = browser.onLost((reason) => lost.abort(reason));
+    const collecting = AbortSignal.any([signal, lost.signal]);
+    const ended = new Promise<never>((_, reject) => {
+      const abort = () => reject(collecting.reason);
+
+      collecting.addEventListener('abort', abort, { once: true });
+
+      if (collecting.aborted) {
+        abort();
+      }
+    });
+    const { page } = browser;
+
+    ended.catch(() => {});
+
+    try {
+      const result = await Promise.race([
+        collect.call(
+          request.automatic,
+          {
+            goto: (url, inner) => page.goto(url, inner),
+            evaluate: (script, argument, inner) => page.evaluate(script, argument, inner),
+            pass: async (check, inner) => {
+              if (!checks.includes(check)) {
+                throw new SourceError('INVALID_ARGUMENT', 'The source did not declare this check of the site');
+              }
+
+              begin();
+
+              return page.pass(check, inner);
+            },
+          },
+          collecting,
+        ),
+        ended,
+      ]);
+
+      assertJson(result);
+
+      if (!(await request.validate(result))) {
+        throw new SourceError('INVALID_RESPONSE', 'Source browser data did not satisfy its validation criterion');
+      }
+
+      return result;
+    } finally {
+      stop();
+    }
+  }
+
   /**
    * Tries the solvers in order until the operations get through with the solution of one: `DONE` when they all did,
    * `BROWSER` when only work that needs the verification browser is left, or what the solvers saw when the site refused
@@ -1051,10 +1292,10 @@ export class StandaloneRecovery {
     const recent = this.delivery?.refused(entry.snapshot.origin);
 
     if (recent) {
-      return { opened: true, challenged: recent.challenged };
+      return { solvers: [], opened: true, challenged: recent.challenged };
     }
 
-    const refusal: Refusal = { opened: false, challenged: false };
+    const refusal: Refusal = { solvers: [], opened: false, challenged: false };
     const tried: string[] = [];
 
     for (;;) {
@@ -1070,7 +1311,7 @@ export class StandaloneRecovery {
       const durationMs = this.clock.now() - startedAt;
       const report = (outcome: SolverReport['outcome']) => {
         if (attempt.solver) {
-          this.report({ sourceId: entry.session.scope.sourceId, solver: attempt.solver, outcome, durationMs });
+          this.report({ sourceId: entry.session.scope.sourceId, solver: attempt.solver, use: 'challenge', outcome, durationMs });
         }
       };
 
@@ -1080,8 +1321,8 @@ export class StandaloneRecovery {
         refusal.opened = true;
         refusal.challenged ||= attempt.challenge !== false;
 
-        if (attempt.solver && !refusal.solver) {
-          refusal.solver = attempt.solver;
+        if (attempt.solver) {
+          refusal.solvers.push(attempt.solver);
         }
 
         deadline.start();
@@ -1129,15 +1370,15 @@ export class StandaloneRecovery {
   }
 
   /**
-   * Lets the solver that opened the site deliver its pages, when the source allows it, and repeats the operations that
+   * Lets the solvers that opened the site deliver its pages, when the source allows it, and repeats the operations that
    * wait. True when none is left: those the solver cannot help, such as an image, go on with the verification.
    */
   private async startDelivery(entry: RecoveryEntry, refusal: Refusal): Promise<boolean> {
-    if (!refusal.solver || !this.delivery?.allowed) {
+    if (!refusal.solvers.length || !this.delivery?.allowed) {
       return false;
     }
 
-    this.delivery.start(entry.snapshot.origin, refusal.solver, refusal.challenged);
+    this.delivery.start(entry.snapshot.origin, refusal.solvers, refusal.challenged);
     await this.transition(entry, 'VALIDATING');
     const repeated = new Set<string>();
 
