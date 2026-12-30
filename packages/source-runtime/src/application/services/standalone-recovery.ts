@@ -28,6 +28,7 @@ import { AddressFamilyTrial } from '../../domain/models/session/address-family-t
 import type { PageDelivery } from '../../domain/models/session/page-delivery.js';
 import type { SolverReference } from '../../domain/models/solver/solver-reference.js';
 import type { SolverReport } from '../../domain/models/solver/solver-report.js';
+import type { SolverSkip } from '../../domain/models/solver/solver-skip.js';
 
 interface Waiter {
   id: string;
@@ -142,6 +143,7 @@ export class StandaloneRecovery {
   private paused = new Map<string, { generation: number; until: number; delivers: boolean }>();
   private delivery: PageDelivery | undefined;
   private report: (report: SolverReport) => void;
+  private skipped: (skip: SolverSkip) => void;
 
   constructor(
     private browser: BrowserController,
@@ -162,6 +164,8 @@ export class StandaloneRecovery {
       delivery?: PageDelivery;
       /** Receives the outcome of every solver of the list a verification tried. */
       onSolver?: (report: SolverReport) => void;
+      /** Receives why a verification asked no solver. */
+      onSolversSkipped?: (skip: SolverSkip) => void;
     } = {},
   ) {
     this.clock = options.clock ?? systemClock;
@@ -174,6 +178,7 @@ export class StandaloneRecovery {
     this.language = options.language;
     this.delivery = options.delivery;
     this.report = options.onSolver ?? (() => {});
+    this.skipped = options.onSolversSkipped ?? (() => {});
 
     if (![this.timeoutMs, this.pollIntervalMs, this.capacity].every((n) => Number.isSafeInteger(n) && n > 0)) {
       throw new RangeError('Intervention timeout, polling and capacity must be positive integers');
@@ -842,6 +847,11 @@ export class StandaloneRecovery {
       const challenge = reason === 'CHALLENGE';
 
       entry.automatic = challenge;
+
+      if (!challenge) {
+        this.skipped({ sourceId: entry.session.scope.sourceId, reason: 'BROWSER_CHECK' });
+      }
+
       const refusal = challenge ? await this.trySolvers(entry, { start: startDeadline, stop: () => clearTimeout(timeout) }) : 'BROWSER';
 
       if (refusal === 'DONE') {
@@ -1092,6 +1102,10 @@ export class StandaloneRecovery {
       }
 
       if (!attempt.solver) {
+        if (attempt.state === 'INTERVENTION_REQUIRED' && attempt.reason === 'OWN_USER_AGENT') {
+          this.skipped({ sourceId: entry.session.scope.sourceId, reason: 'OWN_USER_AGENT' });
+        }
+
         return refusal;
       }
 

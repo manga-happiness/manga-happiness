@@ -55,6 +55,7 @@
     "SolverReference": "type",
     "SolverReport": "type",
     "SolverRequest": "type",
+    "SolverSkip": "type",
     "SolverTicket": "type",
     "SolverWaitClass": "type",
     "StandaloneConfig": "type",

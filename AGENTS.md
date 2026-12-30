@@ -247,7 +247,8 @@ add APK execution or Suwayomi.
   operation with its solution, whether or not it met a challenge; each is tried once per verification, always in
   the administrator's order. An interactive wait gives each attempt an equal share of the time left among the
   solvers still to try. The refused `cf_clearance` is never sent to a solver. Each attempt is logged with the
-  solver's name and its outcome, never with an address, cookie or page.
+  solver's name and its outcome, never with an address, cookie or page. A verification the solvers do not apply to
+  (a source's own browser criterion, a `fixed` User-Agent) is logged with that reason.
 - The shared User-Agent is always the challenge browser's, the Chromium of the image, sent in `RunnerSettings`,
   without which the runner refuses source operations; no solver is asked for its own. The User-Agent of a solution
   belongs to the session it solved, persisted with its cookies until the network route changes, and never reaches

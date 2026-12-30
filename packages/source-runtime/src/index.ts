@@ -43,6 +43,7 @@ export type { SolverPage } from './domain/models/solver/solver-page.js';
 export type { SolverPageRequest } from './domain/models/solver/solver-page-request.js';
 export type { SolverReference } from './domain/models/solver/solver-reference.js';
 export type { SolverReport } from './domain/models/solver/solver-report.js';
+export type { SolverSkip } from './domain/models/solver/solver-skip.js';
 export type { SolverRequest } from './domain/models/solver/solver-request.js';
 export type { SolverWaitClass } from './domain/models/solver/solver-wait-class.js';
 export { AtomicFileSessionStore } from './infrastructure/sessions/atomic-file-session-store.js';

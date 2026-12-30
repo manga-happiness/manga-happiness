@@ -29,7 +29,7 @@
       <h2>{{ availability.sourceName(item.sourceId) }}</h2>
       @if (item.browserAvailable && (item.state === 'WAITING_FOR_HUMAN' || item.state === 'VALIDATING')) {
         <p>
-          {{ 'interventions.text05' | translate }}
+          {{ (item.reason === 'READER_VERIFICATION_REQUIRED' ? 'interventions.siteCheck' : 'interventions.text05') | translate }}
         </p>
         <p-button
           [label]="'interventions.text06' | translate"

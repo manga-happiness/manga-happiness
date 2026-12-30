@@ -13,6 +13,7 @@ import type {
   SolverPageRequest,
   SolverReport,
   SolverRequest,
+  SolverSkip,
   StandaloneContext,
 } from '../../index.js';
 
@@ -136,6 +137,7 @@ describe('challenge solvers in order', () => {
   let solvers: Solvers;
   let browsers: PersonBrowsers;
   let reports: Pick<SolverReport, 'solver' | 'outcome'>[];
+  let skips: SolverSkip[];
   let time: number;
   let allowed: boolean;
 
@@ -144,6 +146,7 @@ describe('challenge solvers in order', () => {
     solvers = new Solvers(outcomes.map((outcome, index) => ({ id: `s${index + 1}`, outcome })));
     browsers = new PersonBrowsers();
     reports = [];
+    skips = [];
     time = 1_000_000;
     allowed = delivers;
     // Waits advance the clock, so the request limits and the polling of a person's verification move on.
@@ -168,6 +171,7 @@ describe('challenge solvers in order', () => {
       timeoutMs: 300,
       pageDelivery: () => allowed,
       onSolver: ({ solver, outcome }) => reports.push({ solver, outcome }),
+      onSolversSkipped: (skip) => skips.push(skip),
     });
   }
 
@@ -271,6 +275,41 @@ describe('challenge solvers in order', () => {
     expect(browsers.opened).toEqual([{ userAgent: SHARED, sharesClearance: false }]);
     expect(site.requests.at(-1)!.userAgent).toBe(SHARED);
     expect(ending()).toMatchObject({ endReason: 'RESOLVED' });
+  });
+
+  it('says why no solver was asked, and nothing when one was', async () => {
+    await open(['good']);
+    await expect(
+      context.browser!.resolve({
+        url: `${SITE}/reader`,
+        origin: SITE,
+        reason: 'Reader verification required',
+        reference: {},
+        timeoutMs: 300,
+        collect: async () => 'reader data',
+        validate: (value) => value === 'reader data',
+      }),
+    ).resolves.toBe('reader data');
+    expect(solvers.solved).toEqual([]);
+    expect(browsers.opened).toHaveLength(1);
+    expect(skips).toEqual([{ sourceId: 'test.fallback', reason: 'BROWSER_CHECK' }]);
+
+    await expect(get(`${SITE}/search`)).resolves.toBe('direct /search');
+    expect(solvers.solved).toEqual(['s1']);
+    expect(skips).toHaveLength(1);
+    await context.close();
+
+    await open(['good']);
+    browsers.solve = () => (site.open = true);
+    await context.controls.configure({
+      expectedGeneration: context.session.generation,
+      userAgent: 'Own/1',
+      policy: 'fixed',
+      replaceCookies: true,
+    });
+    await expect(get(`${SITE}/search`)).resolves.toBe('direct /search');
+    expect(solvers.solved).toEqual([]);
+    expect(skips).toEqual([{ sourceId: 'test.fallback', reason: 'OWN_USER_AGENT' }]);
   });
 
   it('says that the site blocks the server only when no solver that opened it met a challenge', async () => {

@@ -14,7 +14,7 @@ import { parseSourceManifest, sourceContractSupport } from '@manga-happiness/ext
 import type { JsonObject } from '@manga-happiness/extractor-sdk';
 import type { RevisionLoad, SourceInfo, SourceNetworkRoute } from '@manga-happiness/runtime-protocol';
 import { proxyUrl } from '../relay/proxy-identity.js';
-import { solverRecord } from '../logging/solver-records.js';
+import { solverRecord, solverSkipRecord } from '../logging/solver-records.js';
 import type { RegistryOptions } from './registry-options.js';
 import { BindingReferences } from './binding-references.js';
 import type { SourceBindings } from '../../application/ports/source-bindings.js';
@@ -463,6 +463,7 @@ export class RevisionRegistry implements SourceBindings {
       ...(this.options.solver ? { solver: this.options.solver } : {}),
       pageDelivery: () => this.pageDeliverySources.has(sourceId),
       onSolver: (report) => this.options.log.write(solverRecord(report)),
+      onSolversSkipped: (skip) => this.options.log.write(solverSkipRecord(skip)),
       store: new AtomicFileSessionStore(resolve(directory, 'sessions')),
       browser: this.options.browser,
     });

@@ -11,6 +11,7 @@ import type { BrowserIdentityBinding } from '../application/ports/browser-identi
 import type { SolverClient } from '../application/ports/solver-client.js';
 import type { SolverQueue } from '../domain/models/solver/solver-queue.js';
 import type { SolverReport } from '../domain/models/solver/solver-report.js';
+import type { SolverSkip } from '../domain/models/solver/solver-skip.js';
 import { PageDelivery } from '../domain/models/session/page-delivery.js';
 import type { OperationWait } from '../application/models/operation-wait.js';
 import { InMemorySessionStore } from '../infrastructure/sessions/in-memory-session-store.js';
@@ -64,6 +65,8 @@ export async function createStandaloneContext(options: {
   pageDelivery?: () => boolean;
   /** Receives the outcome of every solver tried and of every page one was asked for. */
   onSolver?: (report: SolverReport) => void;
+  /** Receives why a verification asked no solver. */
+  onSolversSkipped?: (skip: SolverSkip) => void;
   waitOf?: (operationId: string) => OperationWait | undefined;
   pollIntervalMs?: number;
   timeoutMs?: number;
@@ -107,6 +110,7 @@ export async function createStandaloneContext(options: {
   const recovery = new StandaloneRecovery(browser, automatic, {
     delivery,
     ...(options.onSolver ? { onSolver: options.onSolver } : {}),
+    ...(options.onSolversSkipped ? { onSolversSkipped: options.onSolversSkipped } : {}),
     ...(options.waitOf ? { waitOf: options.waitOf } : {}),
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.pollIntervalMs !== undefined ? { pollIntervalMs: options.pollIntervalMs } : {}),
