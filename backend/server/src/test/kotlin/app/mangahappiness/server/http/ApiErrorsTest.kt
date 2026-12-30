@@ -2,7 +2,10 @@ package app.mangahappiness.server.http
 
 import io.ktor.http.HttpStatusCode
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.io.IOException
 
 class ApiErrorsTest {
     @Test
@@ -13,5 +16,16 @@ class ApiErrorsTest {
             """{"code":"SERVER_BLOCKED","operationId":null,"httpStatus":null,"message":null,"retryAfterSeconds":null,"pausedUntil":1800000000000}""",
             body,
         )
+    }
+
+    @Test
+    fun `an unexpected failure is described by its causes and place, never by its messages`() {
+        val cause = IOException("secret value")
+        val described = ApiErrors.describe(IllegalStateException("private detail", cause))
+        assertTrue(
+            described.startsWith("java.lang.IllegalStateException < java.io.IOException at ApiErrorsTest.kt:"),
+            described,
+        )
+        assertFalse(described.contains("secret") || described.contains("private"), described)
     }
 }

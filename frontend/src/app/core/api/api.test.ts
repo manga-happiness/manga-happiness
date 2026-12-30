@@ -31,6 +31,18 @@ it('maps public codes to translation keys without exposing private diagnostics',
   expect(errorCodeMessage(null)).toBe('errors.generic');
 });
 
+it('tells an internal failure of the server from an answer that did not come from it', () => {
+  const failure = (status: number) => ({ timestamp: '2026-12-29T00:00:00Z', status, error: 'Error', path: '/api/settings' });
+
+  expect(errorMessage(error(500, failure(500)))).toBe('errors.serverFailure');
+  expect(errorMessage(error(405, failure(405)))).toBe('errors.generic');
+  expect(errorMessage(error(403, '<html>Blocked by the proxy</html>'))).toBe('errors.foreignResponse');
+  expect(errorMessage(error(200, { error: new SyntaxError('Unexpected token'), text: '<html>Sign in</html>' }))).toBe(
+    'errors.foreignResponse',
+  );
+  expect(errorMessage(error(500))).toBe('errors.generic');
+});
+
 it('uses only sanitized numeric upstream statuses for repository diagnostics', () => {
   for (const [httpStatus, key] of [
     [401, 'HTTP_UNAUTHORIZED'],

@@ -100,6 +100,22 @@ object ApiErrors {
         call.respondJson(FrameworkError.serializer(), body, status)
     }
 
+    /**
+     * An unexpected failure for the log: the types of its causes and the place in the application it left,
+     * never their messages, which may quote saved values.
+     */
+    internal fun describe(error: Throwable): String {
+        val causes = generateSequence(error) { it.cause }.take(MAX_CAUSES).toList()
+        val types = causes.joinToString(" < ") { it.javaClass.name }
+        val place =
+            causes.asReversed().firstNotNullOfOrNull { cause ->
+                cause.stackTrace.firstOrNull { it.className.startsWith("app.mangahappiness.") }
+            }
+        return types + place?.let { " at ${it.fileName}:${it.lineNumber}" }.orEmpty()
+    }
+
+    private const val MAX_CAUSES = 5
+
     private fun invalid(): ApiError = ApiError("INVALID_REQUEST")
 
     fun StatusPagesConfig.install() {
@@ -237,7 +253,7 @@ object ApiErrors {
         exception<Throwable> { call, error ->
             // A client that leaves cancels its call; that is not a server failure.
             if (error is kotlinx.coroutines.CancellationException) throw error
-            logger.error("{} {} failed: {}", call.request.httpMethod.value, call.receivedPath(), error.javaClass.name)
+            logger.error("{} {} failed: {}", call.request.httpMethod.value, call.receivedPath(), describe(error))
             framework(call, HttpStatusCode.InternalServerError)
         }
         // Only bare statuses (no route, no handler body) get the framework body; route answers keep theirs.

@@ -22,6 +22,7 @@ const codes: Record<string, string> = {
   TOO_MANY_SOLVERS: 'runner.errors.TOO_MANY_SOLVERS',
   INVALID_OVERFLOW_QUOTA: 'runner.errors.INVALID_OVERFLOW_QUOTA',
   INVALID_STALLED_CLIENT: 'runner.errors.INVALID_STALLED_CLIENT',
+  INVALID_ONLINE_IMAGES_PER_READING: 'runner.errors.INVALID_ONLINE_IMAGES_PER_READING',
   RUNNER_RELEASES_DEVELOPMENT: 'runner.errors.RUNNER_RELEASES_DEVELOPMENT',
   RUNNER_RELEASES_NOT_CONFIGURED: 'runner.errors.RUNNER_RELEASES_NOT_CONFIGURED',
   RUNNER_RELEASE_KEY_MISSING: 'runner.errors.RUNNER_RELEASE_KEY_MISSING',
@@ -266,6 +267,21 @@ export function errorCodeMessage(code: string | null | undefined): string {
   return (code && codes[code]) || 'errors.generic';
 }
 
+/**
+ * Translation key for an answer without a public code: the application's own body of an unexpected failure, or
+ * text, which the application never answers an API request with, so something in front of it did.
+ */
+function uncodedMessage({ status, error: body }: HttpErrorResponse): string {
+  if (body && typeof body === 'object' && 'path' in body && 'timestamp' in body) {
+    return status >= 500 ? 'errors.serverFailure' : 'errors.generic';
+  }
+
+  // A page answered as a success fails while it is parsed as JSON, and Angular keeps its text apart.
+  const text: unknown = body && typeof body === 'object' && 'text' in body ? body.text : body;
+
+  return typeof text === 'string' && text.trim() ? 'errors.foreignResponse' : 'errors.generic';
+}
+
 /** Translation key for a failed request. */
 export function errorMessage(error: unknown): string {
   if (error instanceof HttpErrorResponse) {
@@ -286,6 +302,8 @@ export function errorMessage(error: unknown): string {
     if (error.status === 0) {
       return 'errors.connection';
     }
+
+    return uncodedMessage(error);
   }
 
   return 'errors.generic';

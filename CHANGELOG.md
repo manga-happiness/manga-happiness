@@ -21,6 +21,7 @@ All notable changes to Manga Happiness are documented here. The format follows [
 
 ### Fixed
 
+- A save or another action that fails without a known reason says whether the server hit an internal error, whose cause is in **Logs**, or whether the answer came from something in front of it, such as a reverse proxy or firewall, instead of only "Could not complete the operation". The log entry of an internal error names its causes and the place in the application.
 - **Update all** no longer leaves "Update requested" on the sources page after a source is updated. Each source shows one notice: the progress of its update, then the result.
 - Connecting MyAnimeList no longer ends in a password prompt that accepts nothing when the address of the server is missing from the app registered there. **Preferences > Trackers** now stays open and shows the exact redirect URL to register.
 - Screen readers announce the name of every drop-down in **Preferences** and **Server settings**, such as the period that synchronizes the whole library with a tracker, instead of only the chosen value.

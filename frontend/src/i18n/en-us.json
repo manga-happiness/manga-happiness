@@ -356,6 +356,8 @@
   "errors.INTERVENTION_EXPIRED": "This verification has ended or expired.",
   "errors.INTERVENTION_CANCEL_UNAVAILABLE": "The current runner version cannot stop this verification.",
   "errors.generic": "Could not complete the operation. Try again.",
+  "errors.serverFailure": "The server hit an internal error and did not complete the action. An administrator can find the cause in Logs.",
+  "errors.foreignResponse": "The answer did not come from the application. If a reverse proxy or firewall is in front of it, check whether it blocked the request.",
   "errors.connection": "No connection to the application. Try again.",
   "statuses.unknown": "Status unavailable",
   "metadata.order": "Order",

@@ -356,6 +356,8 @@
   "errors.INTERVENTION_EXPIRED": "Essa verificação já terminou ou expirou.",
   "errors.INTERVENTION_CANCEL_UNAVAILABLE": "A versão do runner em uso não permite interromper esta verificação.",
   "errors.generic": "Não foi possível concluir. Tente novamente.",
+  "errors.serverFailure": "O servidor encontrou um erro interno e não concluiu a ação. Um administrador encontra a causa em Logs.",
+  "errors.foreignResponse": "A resposta não veio da aplicação. Se houver um proxy reverso ou firewall na frente dela, confira se ele bloqueou a requisição.",
   "errors.connection": "Sem conexão com a aplicação. Tente novamente.",
   "statuses.unknown": "Estado indisponível",
   "metadata.order": "Ordem",
