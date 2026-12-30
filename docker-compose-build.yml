@@ -1,29 +1,29 @@
 name: manga-happiness-build
 
 # The runner is not a service: the application starts it (and its solver) as internal child
-# processes. FlareSolverr stays a separate container; set its address in
-# "Configurações do servidor" > Runner (http://flaresolverr:8191 in this Compose).
+# processes. Trawl stays a separate container; add it as a solver in
+# "Configurações do servidor" > Runner (http://trawl:8191 in this Compose).
 # Do not add `security_opt: [no-new-privileges]` to the application: the runner launcher needs
 # its file capabilities to switch to the runner user (the application refuses to start it).
 services:
-  flaresolverr:
-    image: '${FLARESOLVERR_IMAGE:-ghcr.io/flaresolverr/flaresolverr:v3.5.2}'
+  trawl:
+    image: ghcr.io/germondai/trawl:2.0.1
     environment:
-      LOG_LEVEL: warning
-      LOG_HTML: 'false'
-      LANG: ${FLARESOLVERR_LANG:-en-US,en}
-      TZ: America/Sao_Paulo
-    volumes:
-      - flare-config:/config
+      # Its default cache needs a Redis server.
+      SESSION_CACHE_DRIVER: memory
+      # Always use the browser: a plain request brings no verification cookie.
+      SCRAPE_MIN_TIER: '3'
+      # One browser, so its User-Agent stays the same.
+      BROWSER_POOL_SIZE: '1'
+      # Start the browser when it is needed and close it after 10 idle minutes: it takes about 1 GB of memory.
+      BROWSER_COLD_BOOT: 'true'
+      BROWSER_IDLE_TIMEOUT_MS: '600000'
+      BROWSER_LOCALE: ${TRAWL_LOCALE:-pt-BR}
+      # Your public IP address, only if trawl logs "Browser GeoIP lookup failed".
+      BROWSER_GEOIP_IP: ${TRAWL_GEOIP_IP:-}
     networks: [private]
     shm_size: 1gb
     restart: unless-stopped
-    healthcheck:
-      test: ['CMD', 'curl', '--fail', '--silent', 'http://127.0.0.1:8191/health']
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 30s
 
   application:
     image: manga-happiness-application:dev
@@ -49,15 +49,11 @@ services:
     init: true
     # Chromium of the solver runs in this container.
     shm_size: 1gb
-    depends_on:
-      flaresolverr:
-        condition: service_healthy
     restart: unless-stopped
 
 networks:
   private:
 
 volumes:
-  flare-config:
   runtime:
   business:

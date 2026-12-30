@@ -2,11 +2,22 @@ name: manga-happiness
 # The runner and its solver run inside the application container as child processes of the
 # backend, under their own user. Keep `no-new-privileges` off for the application.
 services:
-  flaresolverr:
-    image: '${FLARESOLVERR_IMAGE:-ghcr.io/flaresolverr/flaresolverr:v3.5.2}'
+  # Off unless the `trawl` profile is on; see compose.yaml.
+  trawl:
+    image: ghcr.io/germondai/trawl:2.0.1
+    profiles: [trawl]
     environment:
-      LOG_LEVEL: warning
-      LOG_HTML: 'false'
+      # Its default cache needs a Redis server.
+      SESSION_CACHE_DRIVER: memory
+      # Always use the browser: a plain request brings no verification cookie.
+      SCRAPE_MIN_TIER: '3'
+      # One browser, so its User-Agent stays the same.
+      BROWSER_POOL_SIZE: '1'
+      # Start the browser when it is needed and close it after 10 idle minutes: it takes about 1 GB of memory.
+      BROWSER_COLD_BOOT: 'true'
+      BROWSER_IDLE_TIMEOUT_MS: '600000'
+      BROWSER_LOCALE: ${TRAWL_LOCALE:-en-US}
+      BROWSER_GEOIP_IP: ${TRAWL_GEOIP_IP:-}
     networks: [private]
     shm_size: 1gb
     restart: unless-stopped

@@ -5,9 +5,6 @@
 # the application's network namespace, so every fixture address is loopback for the backend and
 # the runner.
 services:
-  flaresolverr:
-    # The fixture answers FlareSolverr requests; the real one is not started.
-    profiles: [real-flaresolverr]
   application:
     image: '${MANGA_E2E_IMAGE:-manga-happiness-application:dev}'
     pull_policy: never

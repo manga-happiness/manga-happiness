@@ -334,7 +334,6 @@ try {
           image: applicationImage,
           environment: { MANGA_ALLOW_LOCAL_DISTRIBUTION: 'true' },
         },
-        flaresolverr: { profiles: ['unused'] },
       },
     }),
   );
