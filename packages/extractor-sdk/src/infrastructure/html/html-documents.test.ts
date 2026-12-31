@@ -1,3 +1,4 @@
+import { COMMENT_NODE } from 'ultrahtml';
 import { describe, expect, it } from 'vitest';
 import { htmlAttribute, htmlText, parseHtml, selectAll, selectFirst } from './html-documents.js';
 
@@ -45,5 +46,41 @@ describe('SDK HTML documents', () => {
     expect(selectAll(root, '.x').map(htmlText)).toEqual(['Resumo “longo” ã']);
     expect(htmlText(root)).toBe('A & B Resumo “longo” ã bloco');
     expect(htmlText(undefined)).toBe('');
+  });
+
+  it.each([
+    ['<h1>Capítulo <!-- -->12<!-- --> - <!-- -->Fim</h1>', 'Capítulo 12 - Fim'],
+    ['a<!-- x -->b', 'ab'],
+    ['<b>1</b> <!-- x --><b>2</b>', '1 2'],
+    ['a</b>c<!-- x -->d', 'acd'],
+    [' a <!doctype html><p>b</p>', 'a b'],
+    ['<br>a<!-- <p>hidden</p> --><p>b<!---->', 'a b'],
+  ])('keeps the text before a comment or doctype: %s', (markup, text) => {
+    expect(htmlText(parseHtml(markup))).toBe(text);
+  });
+
+  it('leaves scripts and styles as they are, comments included', () => {
+    const script = 'var a = "x<!-- y --><p>";';
+    const style = 'p{}<!-- z -->';
+    const root = parseHtml(`t<!-- c --><script>${script}</script>u<!-- c --><style>${style}</style>`);
+
+    expect((selectFirst(root, 'script')!.children as { value: string }[]).map(({ value }) => value).join('')).toBe(script);
+    expect((selectFirst(root, 'style')!.children as { value: string }[]).map(({ value }) => value).join('')).toBe(style);
+    expect(htmlText(root)).toBe('tu');
+  });
+
+  it.each([
+    ['a</p>', 'a', []],
+    ['</p>a', 'a', []],
+    ['a</p><p>b</p>', 'a b', ['b']],
+    ['</html>', '', []],
+    ['1 < 2</P ><p>b</p></p><p class="x">c</p>', '1 < 2 b c', ['b', 'c']],
+    ['a</br/><p>b</p>', 'a b', ['b']],
+  ])('ignores a closing tag that comes before any other tag: %s', (markup, text, paragraphs) => {
+    const root = parseHtml(markup);
+
+    expect(htmlText(root)).toBe(text);
+    expect(selectAll(root, 'p').map(htmlText)).toEqual(paragraphs);
+    expect((root.children as { type: number }[]).every(({ type }) => type !== COMMENT_NODE)).toBe(true);
   });
 });

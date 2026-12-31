@@ -42,9 +42,55 @@ const BLOCK = new Set([
 
 const isElement = (node: HtmlNode | undefined): node is HtmlElement => node?.type === ELEMENT_NODE;
 
-/** Parse markup as inert data with ultrahtml; nothing runs and nothing is fetched. */
+/** A tag (closing slash, name, self-closing slash), comment or doctype, as ultrahtml 1.7.0 recognizes them. */
+const MARKUP = /<(\/?)([a-z][a-z0-9:-]*)(?:\s[^>]*?)?((?:\s*\/)?)>|<!--[\s\S]*?-->|<![\s\S]*?>/i;
+/** Elements whose content ultrahtml keeps as text. */
+const RAW = new Set(['script', 'style']);
+const LEADING_COMMENT = '<!---->';
+/** A closing tag nothing opens: ultrahtml ends the text before it and ignores it. */
+const TEXT_END = '</mh-text-end>';
+
+/** ultrahtml drops the text right before a comment or doctype, so each such text gets a `TEXT_END`. */
+function endTextBeforeComments(markup: string): string {
+  if (!markup.includes('<!')) return markup;
+  const parts: string[] = [];
+  let raw: string | undefined;
+  let copied = 0;
+  let end = 0;
+
+  for (const match of markup.matchAll(new RegExp(MARKUP, 'gi'))) {
+    const [token, closing, name, selfClosing] = match;
+
+    if (raw) {
+      if (closing && name === raw) raw = undefined;
+    } else if (name) {
+      if (!closing && !selfClosing && RAW.has(name)) raw = name;
+    } else if (match.index > end) {
+      parts.push(markup.slice(copied, match.index), TEXT_END);
+      copied = match.index;
+    }
+
+    end = match.index + token.length;
+  }
+
+  return parts.join('') + markup.slice(copied);
+}
+
+/**
+ * Parse markup as inert data with ultrahtml; nothing runs and nothing is fetched. Text before a comment is kept, and a
+ * closing tag that was never opened is ignored, as browsers do. ultrahtml fails when such a tag is the first one, because
+ * it compares it with the node before it, so that markup gets an empty comment to compare with, removed from the result.
+ * The positions of the nodes (`loc`) follow the document order but are not offsets of `markup`.
+ */
 export function parseHtml(markup: string): HtmlNode {
-  return parse(markup) as HtmlNode;
+  const prepared = endTextBeforeComments(markup);
+
+  if (!MARKUP.exec(prepared)?.[1]) return parse(prepared) as HtmlNode;
+  const root = parse(LEADING_COMMENT + prepared) as HtmlNode;
+
+  (root.children as HtmlNode[]).shift();
+
+  return root;
 }
 
 interface SelectorStep {
